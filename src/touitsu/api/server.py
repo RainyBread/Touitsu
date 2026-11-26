@@ -144,6 +144,7 @@ def create_app(
         groups: str = "",
         dicts: str = "",
         use_deinflect: bool = True,
+        mode: str = "full",
     ):
         tag_filter = list(filter(None, tags.split(",")))
         group_filter = set(filter(None, groups.split(",")))
@@ -160,18 +161,21 @@ def create_app(
         tried = [q]
         for d in targets:
             css_name = Path(d["css_path"]).name if d["css_path"] else None
-            hits = lookup.lookup_exact(d["mdx_path"], q, str(index_dir))
             matched_via = None
-            if not hits and use_deinflect:
-                for cand in deinflect(q)[1:]:
-                    hits = lookup.lookup_exact(
-                        d["mdx_path"], cand["word"], str(index_dir)
-                    )
-                    if hits:
-                        matched_via = cand
-                        if cand["word"] not in tried:
-                            tried.append(cand["word"])
-                        break
+            if mode in ("prefix", "suffix"):
+                hits = lookup.lookup_by_mode(d["mdx_path"], q, str(index_dir), mode)
+            else:
+                hits = lookup.lookup_exact(d["mdx_path"], q, str(index_dir))
+                if not hits and use_deinflect:
+                    for cand in deinflect(q)[1:]:
+                        hits = lookup.lookup_exact(
+                            d["mdx_path"], cand["word"], str(index_dir)
+                        )
+                        if hits:
+                            matched_via = cand
+                            if cand["word"] not in tried:
+                                tried.append(cand["word"])
+                            break
             for h in hits:
                 results.append(
                     {

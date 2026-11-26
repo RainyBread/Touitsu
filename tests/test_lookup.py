@@ -1,8 +1,10 @@
 from touitsu.core.lookup import (
     dictionary_info,
     get_resource,
+    lookup_by_mode,
     lookup_exact,
     lookup_prefix,
+    lookup_suffix,
 )
 
 
@@ -53,3 +55,21 @@ def test_redirect_link(tmp_path, index_dir):
     assert len(res) == 1
     assert "real content" in res[0]["html"]
     assert "@@@LINK" not in res[0]["html"]
+
+
+def test_lookup_suffix(sample_mdx, index_dir):
+    assert set(lookup_suffix(str(sample_mdx), "げる", str(index_dir))) == {
+        "引き上げる",
+        "ひきあげる",
+    }
+    assert set(lookup_suffix(str(sample_mdx), "こ", str(index_dir))) == {"ネコ"}
+
+
+def test_lookup_by_mode(sample_mdx, index_dir):
+    full = lookup_by_mode(str(sample_mdx), "猫", str(index_dir), "full")
+    assert full[0]["key"] == "猫"
+    pre = lookup_by_mode(str(sample_mdx), "テ", str(index_dir), "prefix")
+    assert [r["key"] for r in pre] == ["テスト"]
+    suf = lookup_by_mode(str(sample_mdx), "げる", str(index_dir), "suffix")
+    assert {r["key"] for r in suf} == {"引き上げる", "ひきあげる"}
+    assert any("to raise" in r["html"] for r in suf)

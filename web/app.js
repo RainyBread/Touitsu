@@ -108,6 +108,7 @@ async function loadDicts() {
   renderChips();
   renderSelectedBar();
   renderTagMode();
+  renderMatchMode();
   renderEmptyState();
 }
 
@@ -185,6 +186,11 @@ function renderSelectedBar() {
 function renderTagMode() {
   document.querySelectorAll("#tag-mode button").forEach((b) => {
     b.classList.toggle("on", b.dataset.mode === state.ui.tagMode);
+  });
+}
+function renderMatchMode() {
+  document.querySelectorAll("#match-mode button").forEach((b) => {
+    b.classList.toggle("on", b.dataset.mode === state.ui.matchMode);
   });
 }
 
@@ -289,11 +295,13 @@ function makeSection(dictName, tags, via, htmls) {
   return sec;
 }
 
+let searchSeq = 0;
 async function doSearch(q) {
   if (!q) {
     renderEmptyState();
     return;
   }
+  const seq = ++searchSeq;
   $("#suggest").classList.add("hidden");
   $("#empty-state").classList.add("hidden");
   state.ui.recents = TouitsuState.pushRecent(state.ui.recents, q);
@@ -304,16 +312,18 @@ async function doSearch(q) {
     params.set("tag_mode", state.ui.tagMode);
   }
   if (state.ui.group) params.set("groups", state.ui.group);
+  params.set("mode", state.ui.matchMode);
   params.set("use_deinflect", $("#use-deinflect").checked ? "true" : "false");
   $("#status").textContent = "查询中…";
-  $("#results").innerHTML = "";
   let data;
   try {
     data = await (await fetch("/api/lookup?" + params)).json();
   } catch {
-    $("#status").textContent = "查询失败：服务未响应";
+    if (seq === searchSeq) $("#status").textContent = "查询失败：服务未响应";
     return;
   }
+  if (seq !== searchSeq) return; // a newer search superseded this one
+  $("#results").innerHTML = "";
   const byDict = new Map();
   data.results.forEach((r) => {
     if (!byDict.has(r.dict_id)) byDict.set(r.dict_id, { ...r, htmls: [] });
@@ -395,6 +405,16 @@ document.querySelectorAll("#tag-mode button").forEach((b) => {
     saveUI(); renderTagMode(); rerunIfQuery();
   };
 });
+document.querySelectorAll("#match-mode button").forEach((b) => {
+  b.onclick = () => {
+    state.ui.matchMode = b.dataset.mode;
+    saveUI(); renderMatchMode(); rerunIfQuery();
+  };
+});
+$("#match-reset").onclick = () => {
+  state.ui.matchMode = "full";
+  saveUI(); renderMatchMode(); rerunIfQuery();
+};
 
 /* ---- dictionary manager (redesigned in P5) ---- */
 function renderManager() {

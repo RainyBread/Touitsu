@@ -111,3 +111,12 @@ def test_lookup_tag_mode(client):
     assert any_r["results"]
     assert all_r["results"]
     assert none_r["results"] == []
+
+
+def test_lookup_match_mode(client):
+    full = client.get("/api/lookup", params={"q": "猫", "mode": "full"}).json()
+    assert full["results"][0]["key"] == "猫"
+    pre = client.get("/api/lookup", params={"q": "引", "mode": "prefix"}).json()
+    assert [r["key"] for r in pre["results"]] == ["引き上げる"]
+    suf = client.get("/api/lookup", params={"q": "げる", "mode": "suffix"}).json()
+    assert [r["key"] for r in suf["results"]] == ["引き上げる"]

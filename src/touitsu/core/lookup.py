@@ -81,6 +81,50 @@ def get_resource(mdd_path: str, name: str) -> bytes | None:
     return get_reader(mdd_path).get_resource(name)
 
 
+def _escape_like(text: str) -> str:
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+@atomic
+def lookup_suffix(mdx_path: str, suffix: str, index_dir: str, limit: int = 50) -> list[str]:
+    """List headwords ending with a suffix (normalized match included)."""
+    db = ensure_key_index(mdx_path, index_dir)
+    con = open_index(db)
+    like = "%" + _escape_like(suffix)
+    nlike = "%" + _escape_like(norm_key(suffix))
+    rows = con.execute(
+        "SELECT DISTINCT key FROM keys WHERE key LIKE ? ESCAPE '\\' "
+        "OR key_norm LIKE ? ESCAPE '\\' LIMIT ?",
+        (like, nlike, limit),
+    ).fetchall()
+    con.close()
+    return [r["key"] for r in rows]
+
+
+@atomic
+def lookup_by_mode(
+    mdx_path: str, word: str, index_dir: str, mode: str = "full", limit: int = 50
+) -> list[dict]:
+    """Unified headword lookup: full (smart exact), prefix, or suffix.
+
+    'full' uses exact + normalized match (deinflection is applied by the
+    caller). 'prefix'/'suffix' return entries whose headword starts/ends
+    with the query, capped at `limit` keys.
+    """
+    if mode == "prefix":
+        keys = lookup_prefix(mdx_path, word, index_dir, limit)
+    elif mode == "suffix":
+        keys = lookup_suffix(mdx_path, word, index_dir, limit)
+    else:
+        return lookup_exact(mdx_path, word, index_dir)
+    reader = get_reader(mdx_path)
+    results = []
+    for key in keys:
+        for html in reader.get_html(key):
+            results.append({"key": key, "html": _resolve_link(reader, html)})
+    return results
+
+
 @atomic
 def deinflect_word(word: str) -> list[dict]:
     """Generate dictionary-form candidates for an inflected word."""

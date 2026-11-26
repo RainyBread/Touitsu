@@ -40,6 +40,15 @@
       </div>
     </div>
     <div class="adv-row">
+      <span class="adv-label">匹配模式</span>
+      <div class="seg" id="match-mode" role="group" aria-label="匹配模式">
+        <button data-mode="full" class="on">全文</button>
+        <button data-mode="prefix">前方</button>
+        <button data-mode="suffix">后方</button>
+      </div>
+      <button id="match-reset" class="link-btn">重置默认</button>
+    </div>
+    <div class="adv-row">
       <select id="group-select" aria-label="词典分组"><option value="">全部分组</option></select>
       <label class="deinflect-toggle"><input type="checkbox" id="use-deinflect" checked> 活用还原</label>
     </div>
