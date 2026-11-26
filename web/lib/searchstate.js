@@ -19,6 +19,7 @@
       group: "",
       recents: [],
       advancedOpen: false,
+      theme: "light",
     };
   }
 
@@ -46,6 +47,7 @@
       group: typeof raw.group === "string" ? raw.group : base.group,
       recents: uniq(asArray(raw.recents)).slice(0, MAX_RECENTS),
       advancedOpen: typeof raw.advancedOpen === "boolean" ? raw.advancedOpen : base.advancedOpen,
+      theme: raw.theme === "dark" ? "dark" : "light",
     };
   }
 

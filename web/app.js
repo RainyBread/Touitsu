@@ -7,8 +7,15 @@ const state = {
   libFilter: "",
   shelfCollapsed: {},
   addPreview: null,
+  history: TouitsuHistory.empty(),
 };
 const $ = (sel) => document.querySelector(sel);
+
+function applyTheme() {
+  document.documentElement.dataset.theme = state.ui.theme === "dark" ? "dark" : "";
+  const b = $("#btn-theme");
+  if (b) b.textContent = state.ui.theme === "dark" ? "浅色" : "深色";
+}
 
 function loadUI() {
   try {
@@ -31,7 +38,7 @@ function applyChipColor(el, internal) {
 }
 function rerunIfQuery() {
   const q = $("#query").value.trim();
-  if (q) doSearch(q);
+  if (q) doSearch(q, false);
 }
 
 const INJECT = `<script>
@@ -284,6 +291,20 @@ function makeSection(dictName, tags, via, htmls) {
   const arrow = document.createElement("span");
   arrow.className = "arrow";
   arrow.textContent = "▼";
+  const copy = document.createElement("button");
+  copy.className = "link-btn card-copy";
+  copy.textContent = "复制";
+  copy.title = "复制释义文本";
+  copy.onclick = (e) => {
+    e.stopPropagation();
+    const doc = iframe.contentDocument;
+    const text = doc ? doc.body.innerText : "";
+    navigator.clipboard.writeText(text).then(
+      () => toast("已复制释义"),
+      () => toast("复制失败")
+    );
+  };
+  head.appendChild(copy);
   head.appendChild(arrow);
   head.onclick = () => {
     sec.classList.toggle("collapsed");
@@ -300,7 +321,7 @@ function makeSection(dictName, tags, via, htmls) {
 }
 
 let searchSeq = 0;
-async function doSearch(q) {
+async function doSearch(q, record = true) {
   if (!q) {
     renderEmptyState();
     return;
@@ -309,7 +330,9 @@ async function doSearch(q) {
   $("#suggest").classList.add("hidden");
   $("#empty-state").classList.add("hidden");
   state.ui.recents = TouitsuState.pushRecent(state.ui.recents, q);
+  if (record) state.history = TouitsuHistory.push(state.history, q);
   saveUI();
+  renderBreadcrumb();
   const params = new URLSearchParams({ q });
   if (state.ui.selectedTags.length) {
     params.set("tags", state.ui.selectedTags.join(","));
@@ -340,6 +363,87 @@ async function doSearch(q) {
   $("#status").textContent = data.results.length
     ? `共 ${data.results.length} 条结果，来自 ${byDict.size} 部词典 ${tried}`
     : `未找到「${q}」${tried}`;
+  if (!data.results.length) renderNoResult(q);
+}
+
+function renderNoResult(q) {
+  const box = document.createElement("div");
+  box.className = "no-result";
+  const h = document.createElement("div");
+  h.className = "empty-h";
+  h.textContent = "没找到？试试放宽条件：";
+  box.appendChild(h);
+  const row = document.createElement("div");
+  row.className = "empty-row";
+  const mk = (label, fn) => {
+    const b = document.createElement("button");
+    b.className = "chip";
+    b.textContent = label;
+    b.onclick = fn;
+    row.appendChild(b);
+  };
+  if (state.ui.selectedTags.length)
+    mk("清空标签", () => {
+      state.ui.selectedTags = [];
+      saveUI(); renderChips(); renderSelectedBar(); doSearch(q, false);
+    });
+  if (state.ui.matchMode !== "full")
+    mk("切到全文模式", () => {
+      state.ui.matchMode = "full";
+      saveUI(); renderMatchMode(); doSearch(q, false);
+    });
+  if (state.ui.group)
+    mk("扩大词典范围", () => {
+      state.ui.group = "";
+      $("#group-select").value = "";
+      saveUI(); doSearch(q, false);
+    });
+  mk("查相近词（前方匹配）", () => {
+    state.ui.matchMode = "prefix";
+    saveUI(); renderMatchMode(); doSearch(q.slice(0, 2), false);
+  });
+  box.appendChild(row);
+  $("#results").appendChild(box);
+}
+
+function renderBreadcrumb() {
+  const bar = $("#nav-bar");
+  if (!bar) return;
+  $("#nav-back").disabled = !TouitsuHistory.canBack(state.history);
+  $("#nav-forward").disabled = !TouitsuHistory.canForward(state.history);
+  const trail = $("#breadcrumb");
+  trail.innerHTML = "";
+  state.history.stack.forEach((w, i) => {
+    const b = document.createElement("button");
+    b.className = "crumb" + (i === state.history.index ? " current" : "");
+    b.textContent = w;
+    b.onclick = () => {
+      state.history = { stack: state.history.stack, index: i };
+      $("#query").value = w;
+      doSearch(w, false);
+    };
+    trail.appendChild(b);
+    if (i < state.history.stack.length - 1) {
+      const sep = document.createElement("span");
+      sep.className = "crumb-sep";
+      sep.textContent = "›";
+      trail.appendChild(sep);
+    }
+  });
+}
+function navBack() {
+  const r = TouitsuHistory.back(state.history);
+  if (!r.word) return;
+  state.history = r.hist;
+  $("#query").value = r.word;
+  doSearch(r.word, false);
+}
+function navForward() {
+  const r = TouitsuHistory.forward(state.history);
+  if (!r.word) return;
+  state.history = r.hist;
+  $("#query").value = r.word;
+  doSearch(r.word, false);
 }
 
 /* ---- suggest ---- */
@@ -710,5 +814,28 @@ function switchTab(name) {
   if (name === "manage") renderManager();
 }
 
+$("#btn-theme").onclick = () => {
+  state.ui.theme = state.ui.theme === "dark" ? "light" : "dark";
+  saveUI();
+  applyTheme();
+};
+$("#nav-back").onclick = navBack;
+$("#nav-forward").onclick = navForward;
+document.addEventListener("keydown", (e) => {
+  const inField = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+  if (e.key === "/" && !inField) {
+    e.preventDefault();
+    switchTab("search");
+    $("#query").focus();
+  } else if (e.altKey && e.key === "ArrowLeft") {
+    e.preventDefault();
+    navBack();
+  } else if (e.altKey && e.key === "ArrowRight") {
+    e.preventDefault();
+    navForward();
+  }
+});
+
+applyTheme();
 setAdvanced(state.ui.advancedOpen);
 loadDicts();

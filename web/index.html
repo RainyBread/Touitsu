@@ -13,6 +13,7 @@
   <nav>
     <button id="tab-search" class="tab active">查词</button>
     <button id="tab-manage" class="tab">词典库</button>
+    <button id="btn-theme" class="tab" title="切换深色/浅色">深色</button>
   </nav>
 </header>
 
@@ -55,6 +56,11 @@
   </div>
 
   <div id="empty-state" class="empty-state hidden"></div>
+  <div id="nav-bar" class="nav-bar">
+    <button id="nav-back" class="link-btn" title="后退 (Alt+←)" disabled>←</button>
+    <button id="nav-forward" class="link-btn" title="前进 (Alt+→)" disabled>→</button>
+    <div id="breadcrumb" class="breadcrumb"></div>
+  </div>
   <div id="status" class="status"></div>
   <div id="results"></div>
 </section>
@@ -102,6 +108,7 @@
 <script src="lib/tags.js"></script>
 <script src="lib/searchstate.js"></script>
 <script src="lib/library.js"></script>
+<script src="lib/history.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

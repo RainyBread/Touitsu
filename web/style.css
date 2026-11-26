@@ -111,6 +111,21 @@ section { padding: var(--space-4) var(--space-5); max-width: 1100px; margin: 0 a
 .deinflect-toggle { font-size: var(--font-size-sm); color: var(--text-secondary); }
 .status { font-size: var(--font-size-sm); color: var(--text-secondary); margin-bottom: var(--space-2); min-height: 18px; }
 
+.nav-bar { display: flex; align-items: center; gap: var(--space-1); margin-bottom: var(--space-2); min-height: 28px; }
+.breadcrumb { display: flex; align-items: center; gap: var(--space-1); flex-wrap: wrap; overflow: hidden; }
+.crumb {
+  border: none; background: none; cursor: pointer; color: var(--text-secondary);
+  font-size: var(--font-size-sm); padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm); max-width: 160px; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap;
+}
+.crumb:hover { background: var(--bg-surface-hover); }
+.crumb.current { color: var(--text-primary); font-weight: var(--font-weight-semibold); background: var(--bg-selected); }
+.crumb-sep { color: var(--text-placeholder); }
+.no-result { background: var(--bg-surface); border: 1px solid var(--border-default); border-radius: var(--card-radius); padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); }
+.card-copy { margin-left: auto; }
+.dict-head .arrow { margin-left: var(--space-1); }
+
 .dict-section {
   background: var(--bg-surface); border: 1px solid var(--border-default);
   border-radius: var(--card-radius); margin-bottom: var(--space-3); overflow: hidden;
