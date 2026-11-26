@@ -132,3 +132,26 @@
 - 深色主题：上述组件随语义层重映射自动适配，不新增硬编码。
 - 可访问性：色带/连线不只靠颜色区分，必有可读文字或形状；对比度遵循第六节。
 - 落地：归入 P5（层板/热添加高亮/冲突标记）与 P6（相关性连线/相关词典簇）。
+
+## 九、星图 / 探索模式组件 token（待实现，先只读原型）
+
+| 组件 | 属性 | Token 映射 |
+|---|---|---|
+| 中心节点（center node） | 背景/描边 | `bg.selected` / `border.focus`，`radius.full` |
+| 分类节点 | 色带 | 取分类标签注册表 `color`/`bg` |
+| 词典节点 | 背景/边框 | `bg.surface` / `border.default`，`radius.md` |
+| 聚合节点「+N」 | 样式 | `bg.surfaceHover` / `text.secondary`，`radius.full`，可读文字「+N 部」 |
+| 边（edge） | 强相关 | 线宽 2px、不透明度 1、`border.focus` 或分类色 |
+| | 弱相关 | 线宽 1px、不透明度 0.35、`border.default`；极弱省略 |
+| | 跳转来源边 | 虚线（dashed）、`text.placeholder` |
+| 缩略摘要浮层（thumbnail） | 容器 | `bg.surface`、`shadow.md`、`radius.md`、内边距 `space.3` |
+| | 内容 | 词典名 `font.size.sm`/semibold + 词性 `xs`/secondary + 首义项 `sm` + 高亮 `bg.selected` |
+| | 定位 | 跟随节点，不遮挡边；`z.dropdown` |
+| 层级动画 | 逐层时长 | `motion.duration.base`（180ms）/层，层间 stagger `motion.duration.fast` |
+| | 缓动 | `motion.easing.standard`；边在节点后浮现 |
+| 焦点环 | 节点键盘焦点 | `focus.ring` |
+
+- **卡片高度阈值 token**：`--result-max-height: 75vh`（现有）；新增语义「内容高度 ≤ 阈值 → 完全展开、`overflow: hidden`（无滚动条）；> 阈值 → 限高 + `overflow: auto`」。短卡片不得出现多余滚动条。
+- 动效遵循 `prefers-reduced-motion`：关闭逐层生长动画，直接呈现最终布局。
+- 深色主题随语义层重映射；节点/边不只靠颜色区分（聚合节点有「+N」文字，强/弱有线宽差异）。
+- 落地：先只读原型（确定性径向布局 + 节点阈值），归入后续探索模式里程碑。
