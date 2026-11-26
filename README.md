@@ -65,10 +65,11 @@ Touitsu/
 
 | 路径 | 内容 | 生成 |
 |---|---|---|
-| `data/index/*.keys.db` | 每部词典的 **SQLite 键索引** | `mdxio.ensure_key_index` 按需构建 |
+| `data/index/*.keys.db` | 每部词典的 **SQLite 键索引**（+ 可选 `readings` 读音表） | `mdxio.ensure_key_index` / `readings.build_reading_index` |
 | `data/catalog.db` | 词典注册表（id/名称/路径/标签/分组/启用/优先级） | `catalog.scan_catalog` / `import_dictionaries` |
 | `data/tag_display.json` | 标签显示映射覆盖 | `tags.set_tag_display_mapping` |
 | `data/config.json` | 源根目录列表 | `config.set_config` |
+| `data/readings_cache.db` | 全局「词头→假名读音」缓存（跨词典共享） | `readings.ReadingEngine` |
 
 ### `data/index` 键索引
 
@@ -81,6 +82,15 @@ Touitsu/
 ## 词典热添加（P5）
 
 「添加词典」→ 指定文件夹 → `POST /api/scan` 预览（含冲突标记）→ 勾选 `POST /api/import` → 注册 + 增量索引 → 侧栏热挂载。不重启、不清空当前查词状态。冲突可选 `skip`/`overwrite`/`coexist`。详见 [docs/mdx-hot-add.md](docs/mdx-hot-add.md)。
+
+## 读音索引（UniDic，#6）
+
+解决「汉字词头无法按假名检索」。用 fugashi + 编译版 UniDic CWJ（`../unidic-cwj-202512`）为含汉字的词头生成假名读音，写入键索引的 `readings(key, reading_norm)` 表；查词时 `lookup_exact` 同时匹配键、规范化键与读音。
+
+- **MeCab 仅在显式构建时运行**；查词只读 SQLite，保持快速离线。
+- 全局缓存 `data/readings_cache.db` 跨词典共享，常用词头只分析一次。
+- 构建：`PYTHONPATH=src python -m touitsu.cli readings --all`（或单部 `readings <mdx>`）；API `POST /api/readings/build {dict_id}`。
+- 依赖：`pip install fugashi`（`[readings]` extra）；缺失时查词自动降级为仅键匹配，不报错。
 
 ## 原子操作契约
 

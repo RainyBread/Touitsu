@@ -157,3 +157,18 @@ def test_config_api(client, tmp_path):
     assert ok.status_code == 200
     bad = client.post("/api/config", json={"source_roots": [str(tmp_path / "missing")]})
     assert bad.status_code == 400
+
+
+def test_readings_build_api(client):
+    pytest.importorskip("fugashi")
+    from pathlib import Path
+
+    unidic = Path(__file__).resolve().parents[2] / "unidic-cwj-202512"
+    if not unidic.is_dir():
+        pytest.skip("UniDic not available")
+    did = client.get("/api/dictionaries").json()[0]["id"]
+    r = client.post("/api/readings/build", json={"dict_id": did})
+    assert r.status_code == 200
+    assert r.json()["total_readings"] >= 1
+    res = client.get("/api/lookup", params={"q": "ねこ"}).json()
+    assert "猫" in {x["key"] for x in res["results"]}

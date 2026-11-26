@@ -31,7 +31,10 @@ def dictionary_info(mdx_path: str) -> dict:
 
 @atomic
 def lookup_exact(mdx_path: str, word: str, index_dir: str) -> list[dict]:
-    """Look up a headword exactly (also matches kana/case-normalized keys)."""
+    """Look up a headword exactly (also matches kana/case-normalized keys
+    and kanji headwords via the UniDic reading index, when built)."""
+    from .readings import reading_matches
+
     db = ensure_key_index(mdx_path, index_dir)
     con = open_index(db)
     rows = con.execute(
@@ -39,12 +42,16 @@ def lookup_exact(mdx_path: str, word: str, index_dir: str) -> list[dict]:
         (word, norm_key(word)),
     ).fetchall()
     con.close()
+    keys = [row["key"] for row in rows]
+    for key in reading_matches(db, norm_key(word)):
+        if key not in keys:
+            keys.append(key)
     reader = get_reader(mdx_path)
     results = []
-    for row in rows:
-        for html in reader.get_html(row["key"]):
+    for key in keys:
+        for html in reader.get_html(key):
             html = _resolve_link(reader, html)
-            results.append({"key": row["key"], "html": html})
+            results.append({"key": key, "html": html})
     return results
 
 

@@ -46,5 +46,28 @@ def ls(catalog_db: str = "data/catalog.db"):
         typer.echo(f"[{flag}] {d['name']}  {','.join(d['tags'])}")
 
 
+@app.command()
+def readings(
+    mdx_path: str = typer.Argument(None),
+    index_dir: str = "data/index",
+    all_dicts: bool = typer.Option(False, "--all", help="Build for all enabled dictionaries"),
+    catalog_db: str = "data/catalog.db",
+):
+    """Build UniDic kanji->kana reading index (one mdx, or --all)."""
+    from .core import readings as rd
+
+    if all_dicts:
+        for d in catalog.list_dictionaries(catalog_db):
+            if d["enabled"]:
+                stats = rd.build_reading_index(d["mdx_path"], index_dir, cache_db="data/readings_cache.db")
+                typer.echo(f"{d['name']}: +{stats['added']} (total {stats['total_readings']})")
+    elif mdx_path:
+        stats = rd.build_reading_index(mdx_path, index_dir, cache_db="data/readings_cache.db")
+        typer.echo(f"+{stats['added']} (total {stats['total_readings']})")
+    else:
+        typer.echo("provide an mdx path or --all")
+        raise typer.Exit(1)
+
+
 if __name__ == "__main__":
     app()

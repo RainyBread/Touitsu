@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from ..core import catalog, config, lookup, tags
+from ..core import catalog, config, lookup, readings, tags
 from ..core.japanese import deinflect
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -86,6 +86,10 @@ class PriorityRequest(BaseModel):
 
 class ConfigRequest(BaseModel):
     source_roots: list[str]
+
+
+class ReadingBuildRequest(BaseModel):
+    dict_id: str
 
 
 def create_app(
@@ -190,6 +194,17 @@ def create_app(
     def api_info(dict_id: str):
         d = find_dict(dict_id)
         return lookup.dictionary_info(d["mdx_path"])
+
+    @app.post("/api/readings/build")
+    def api_build_readings(body: ReadingBuildRequest):
+        d = find_dict(body.dict_id)
+        cache_db = str(data_dir / "readings_cache.db")
+        try:
+            return readings.build_reading_index(
+                d["mdx_path"], str(index_dir), cache_db=cache_db
+            )
+        except ValueError as e:
+            raise HTTPException(400, str(e))
 
     @app.get("/api/lookup")
     def api_lookup(

@@ -17,6 +17,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest"]
+readings = ["fugashi"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
