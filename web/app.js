@@ -17,7 +17,16 @@ const $ = (sel) => document.querySelector(sel);
 const INJECT = `<script>
 (function () {
   function post(m) { parent.postMessage(m, '*'); }
-  function resize() { post({ type: 'resize', height: document.documentElement.scrollHeight }); }
+  function measure() {
+    // Force content-driven height so scrollHeight does not track the frame's
+    // own height (dictionary CSS often sets html,body{height:100%}, which
+    // caused an unbounded resize -> measure -> resize feedback loop).
+    var de = document.documentElement, b = document.body;
+    if (de) de.style.height = 'auto';
+    if (b) b.style.height = 'auto';
+    var h = b ? b.scrollHeight : (de ? de.scrollHeight : 0);
+    post({ type: 'measure', height: h });
+  }
   document.addEventListener('click', function (e) {
     var a = e.target.closest ? e.target.closest('a') : null;
     if (!a) return;
@@ -28,10 +37,13 @@ const INJECT = `<script>
       e.preventDefault(); post({ type: 'audio', url: href });
     }
   });
-  window.addEventListener('load', resize);
-  window.addEventListener('resize', resize);
-  setTimeout(resize, 300);
-  setTimeout(resize, 1200);
+  if (document.readyState === 'complete') measure();
+  else window.addEventListener('load', measure);
+  if (window.ResizeObserver && document.body) {
+    new ResizeObserver(function () { measure(); }).observe(document.body);
+  }
+  setTimeout(measure, 300);
+  setTimeout(measure, 1200);
 })();
 <\/script>`;
 
@@ -57,9 +69,18 @@ window.addEventListener("message", (e) => {
     doSearch(m.word);
   } else if (m.type === "audio") {
     playAudio(m.url);
-  } else if (m.type === "resize") {
+  } else if (m.type === "measure") {
     document.querySelectorAll("#results iframe").forEach((f) => {
-      if (f.contentWindow === e.source) f.style.height = m.height + 8 + "px";
+      if (f.contentWindow === e.source) {
+        const cur = parseInt(f.style.height || "0", 10) || 0;
+        const r = TouitsuMeasure.nextFrameHeight(m.height, {
+          current: cur,
+          max: 1200,
+          padding: 0,
+          epsilon: 2,
+        });
+        if (r.changed) f.style.height = r.height + "px";
+      }
     });
   }
 });
