@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from ..core import catalog, config, lookup, readings, tags
+from ..core import catalog, config, lookup, readings, repair, tags
 from ..core.japanese import deinflect
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -90,6 +90,10 @@ class ConfigRequest(BaseModel):
 
 class ReadingBuildRequest(BaseModel):
     dict_id: str
+
+
+class RepairRequest(BaseModel):
+    ops: list[str]
 
 
 def create_app(
@@ -202,6 +206,21 @@ def create_app(
         try:
             return readings.build_reading_index(
                 d["mdx_path"], str(index_dir), cache_db=cache_db
+            )
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
+    @app.get("/api/repair/diagnose/{dict_id}")
+    def api_diagnose(dict_id: str):
+        d = find_dict(dict_id)
+        return repair.diagnose_dictionary(d["mdx_path"])
+
+    @app.post("/api/repair/{dict_id}")
+    def api_repair(dict_id: str, body: RepairRequest):
+        d = find_dict(dict_id)
+        try:
+            return repair.repair_dictionary(
+                d["mdx_path"], body.ops, str(data_dir / "repair")
             )
         except ValueError as e:
             raise HTTPException(400, str(e))

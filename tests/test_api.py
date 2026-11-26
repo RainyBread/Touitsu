@@ -172,3 +172,15 @@ def test_readings_build_api(client):
     assert r.json()["total_readings"] >= 1
     res = client.get("/api/lookup", params={"q": "ねこ"}).json()
     assert "猫" in {x["key"] for x in res["results"]}
+
+
+def test_repair_api(client):
+    did = client.get("/api/dictionaries").json()[0]["id"]
+    diag = client.get(f"/api/repair/diagnose/{did}")
+    assert diag.status_code == 200
+    assert "findings" in diag.json()
+    rep = client.post(f"/api/repair/{did}", json={"ops": ["fix_entry_links", "drop_empty"]})
+    assert rep.status_code == 200
+    assert rep.json()["entries_after"] >= 1
+    bad = client.post(f"/api/repair/{did}", json={"ops": ["nope"]})
+    assert bad.status_code == 400

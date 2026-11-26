@@ -69,5 +69,29 @@ def readings(
         raise typer.Exit(1)
 
 
+@app.command()
+def diagnose(mdx_path: str):
+    """Report repairable issues in a dictionary (read-only)."""
+    from .core import repair
+
+    typer.echo(json.dumps(repair.diagnose_dictionary(mdx_path), ensure_ascii=False, indent=2))
+
+
+@app.command()
+def repair_cmd(
+    mdx_path: str,
+    ops: str = "fix_entry_links",
+    output_dir: str = "data/repair",
+):
+    """Repair a dictionary into a NEW mdx (source untouched)."""
+    from .core import repair as rp
+
+    res = rp.repair_dictionary(mdx_path, ops.split(","), output_dir)
+    typer.echo(json.dumps(
+        {k: res[k] for k in ("output_path", "stats", "entries_before", "entries_after")},
+        ensure_ascii=False, indent=2,
+    ))
+
+
 if __name__ == "__main__":
     app()
