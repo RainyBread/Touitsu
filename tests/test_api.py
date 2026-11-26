@@ -1,0 +1,88 @@
+import pytest
+from fastapi.testclient import TestClient
+from mdict_utils.base.writemdict import MDictWriter
+
+from touitsu.api.server import create_app, rewrite_html
+
+
+@pytest.fixture()
+def client(tmp_path):
+    dicts_root = tmp_path / "dicts"
+    d = dicts_root / "テスト辞典"
+    d.mkdir(parents=True)
+    entries = {
+        "猫": "ねこ<br>cat",
+        "引き上げる": "to raise",
+        "リンク": '<a href="entry://猫">猫へ</a>',
+    }
+    with open(d / "テスト辞典.mdx", "wb") as f:
+        MDictWriter(entries, title="T", description="").write(f)
+    with open(d / "テスト辞典.mdd", "wb") as f:
+        MDictWriter(
+            {"\\audio\\neko.mp3": b"FAKE_MP3"}, title="r", description="", is_mdd=True
+        ).write(f)
+    (d / "テスト辞典.css").write_text("body{color:blue}", encoding="utf-8")
+    app = create_app(data_dir=tmp_path / "data", source_dirs=[str(dicts_root)])
+    return TestClient(app)
+
+
+def test_dictionaries(client):
+    rows = client.get("/api/dictionaries").json()
+    assert len(rows) == 1
+    assert rows[0]["name"] == "テスト辞典"
+    assert rows[0]["mdd_path"] and rows[0]["css_path"]
+
+
+def test_lookup(client):
+    r = client.get("/api/lookup", params={"q": "猫"}).json()
+    assert len(r["results"]) == 1
+    assert "cat" in r["results"][0]["html"]
+    assert '<link rel="stylesheet"' in r["results"][0]["html"]
+
+
+def test_lookup_deinflect(client):
+    r = client.get("/api/lookup", params={"q": "引き上げて"}).json()
+    assert r["results"]
+    assert r["results"][0]["matched_via"]["word"] == "引き上げる"
+
+
+def test_lookup_entry_rewrite(client):
+    r = client.get("/api/lookup", params={"q": "リンク"}).json()
+    html = r["results"][0]["html"]
+    assert 'data-entry="猫"' in html
+    assert "entry://" not in html
+
+
+def test_resource_mdd(client):
+    did = client.get("/api/dictionaries").json()[0]["id"]
+    r = client.get(f"/api/resource/{did}", params={"name": "audio/neko.mp3"})
+    assert r.status_code == 200
+    assert r.content == b"FAKE_MP3"
+    assert r.headers["content-type"].startswith("audio/")
+
+
+def test_resource_external_css(client):
+    did = client.get("/api/dictionaries").json()[0]["id"]
+    r = client.get(f"/api/resource/{did}", params={"name": "テスト辞典.css"})
+    assert r.status_code == 200
+    assert "color:blue" in r.text
+
+
+def test_resource_missing(client):
+    did = client.get("/api/dictionaries").json()[0]["id"]
+    r = client.get(f"/api/resource/{did}", params={"name": "nope.bin"})
+    assert r.status_code == 404
+
+
+def test_disable_dictionary(client):
+    did = client.get("/api/dictionaries").json()[0]["id"]
+    client.post(f"/api/dictionaries/{did}", json={"enabled": False})
+    r = client.get("/api/lookup", params={"q": "猫"}).json()
+    assert r["results"] == []
+
+
+def test_rewrite_sound():
+    html = '<a href="sound://audio/x.mp3">play</a>'
+    out = rewrite_html(html, "abc", None)
+    assert "/api/resource/abc?name=audio%2Fx.mp3" in out
+    assert "sound://" not in out

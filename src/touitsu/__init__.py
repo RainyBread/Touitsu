@@ -1,0 +1,1 @@
+"""Touitsu: Japanese dictionary workstation."""

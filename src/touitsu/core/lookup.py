@@ -1,0 +1,87 @@
+from __future__ import annotations
+
+from collections import OrderedDict
+from pathlib import Path
+
+from .japanese import deinflect, norm_key
+from .mdxio import LazyMDict, ensure_key_index, open_index
+from .ops import atomic
+
+_READER_CACHE: OrderedDict[str, LazyMDict] = OrderedDict()
+_READER_CACHE_SIZE = 40
+
+
+def get_reader(path: str | Path) -> LazyMDict:
+    key = str(Path(path).resolve())
+    if key in _READER_CACHE:
+        _READER_CACHE.move_to_end(key)
+        return _READER_CACHE[key]
+    reader = LazyMDict(key)
+    _READER_CACHE[key] = reader
+    if len(_READER_CACHE) > _READER_CACHE_SIZE:
+        _READER_CACHE.popitem(last=False)
+    return reader
+
+
+@atomic
+def dictionary_info(mdx_path: str) -> dict:
+    """Read title/description/entry count from an mdx/mdd header."""
+    return get_reader(mdx_path).header_info()
+
+
+@atomic
+def lookup_exact(mdx_path: str, word: str, index_dir: str) -> list[dict]:
+    """Look up a headword exactly (also matches kana/case-normalized keys)."""
+    db = ensure_key_index(mdx_path, index_dir)
+    con = open_index(db)
+    rows = con.execute(
+        "SELECT DISTINCT key FROM keys WHERE key = ? OR key_norm = ? LIMIT 32",
+        (word, norm_key(word)),
+    ).fetchall()
+    con.close()
+    reader = get_reader(mdx_path)
+    results = []
+    for row in rows:
+        for html in reader.get_html(row["key"]):
+            html = _resolve_link(reader, html)
+            results.append({"key": row["key"], "html": html})
+    return results
+
+
+def _resolve_link(reader, html: str, depth: int = 0) -> str:
+    """Follow MDict @@@LINK= redirect entries to their target content."""
+    target = html.strip()
+    if depth >= 5 or not target.startswith("@@@LINK="):
+        return html
+    ref = target[len("@@@LINK="):].strip()
+    for cand in reader.get_html(ref):
+        return _resolve_link(reader, cand, depth + 1)
+    return html
+
+
+@atomic
+def lookup_prefix(mdx_path: str, prefix: str, index_dir: str, limit: int = 50) -> list[str]:
+    """List headwords starting with a prefix (normalized match included)."""
+    db = ensure_key_index(mdx_path, index_dir)
+    con = open_index(db)
+    like = prefix.replace("%", "\\%").replace("_", "\\_") + "%"
+    nlike = norm_key(prefix).replace("%", "\\%").replace("_", "\\_") + "%"
+    rows = con.execute(
+        "SELECT DISTINCT key FROM keys WHERE key LIKE ? ESCAPE '\\' "
+        "OR key_norm LIKE ? ESCAPE '\\' LIMIT ?",
+        (like, nlike, limit),
+    ).fetchall()
+    con.close()
+    return [r["key"] for r in rows]
+
+
+@atomic
+def get_resource(mdd_path: str, name: str) -> bytes | None:
+    """Fetch one audio/image/css resource from an mdd by name."""
+    return get_reader(mdd_path).get_resource(name)
+
+
+@atomic
+def deinflect_word(word: str) -> list[dict]:
+    """Generate dictionary-form candidates for an inflected word."""
+    return deinflect(word)

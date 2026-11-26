@@ -1,0 +1,1 @@
+"""FastAPI layer: REST endpoints map 1:1 to core atomic operations."""

@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Touitsu 統一辞書</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Touitsu <span class="sub">統一辞書</span></h1>
+  <nav>
+    <button id="tab-search" class="tab active">查词</button>
+    <button id="tab-manage" class="tab">词典库</button>
+  </nav>
+</header>
+
+<section id="view-search">
+  <div class="searchbar">
+    <input id="query" type="text" placeholder="输入单词 / 活用形 / 假名…" autocomplete="off">
+    <button id="btn-search">查询</button>
+    <div id="suggest" class="suggest hidden"></div>
+  </div>
+  <div id="filters">
+    <div id="tag-chips"></div>
+    <select id="group-select"><option value="">全部分组</option></select>
+    <label class="deinflect-toggle"><input type="checkbox" id="use-deinflect" checked> 活用还原</label>
+  </div>
+  <div id="status" class="status"></div>
+  <div id="results"></div>
+</section>
+
+<section id="view-manage" class="hidden">
+  <div class="manage-toolbar">
+    <button id="btn-rescan">重新扫描词典文件夹</button>
+    <span class="hint">词典源文件只读；标签与分组修改保存在 Touitsu/data/。</span>
+  </div>
+  <table id="dict-table">
+    <thead><tr><th>启用</th><th>词典</th><th>类型标签</th><th>分组</th><th>资源</th></tr></thead>
+    <tbody></tbody>
+  </table>
+</section>
+
+<div id="toast" class="toast hidden"></div>
+<script src="app.js"></script>
+</body>
+</html>

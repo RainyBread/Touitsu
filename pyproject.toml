@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "touitsu"
+version = "0.0.1"
+description = "Japanese dictionary workstation: reader, catalog, repair, build, agent tools"
+requires-python = ">=3.11"
+dependencies = [
+    "mdict-utils",
+    "beautifulsoup4",
+    "fastapi",
+    "uvicorn",
+    "typer",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
