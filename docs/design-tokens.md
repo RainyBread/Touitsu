@@ -152,6 +152,10 @@
 | 焦点环 | 节点键盘焦点 | `focus.ring` |
 
 - **卡片高度阈值 token**：`--result-max-height: 75vh`（现有）；新增语义「内容高度 ≤ 阈值 → 完全展开、`overflow: hidden`（无滚动条）；> 阈值 → 限高 + `overflow: auto`」。短卡片不得出现多余滚动条。
+- **卡片高度测量基线（实测钉死）**：iframe 高度必须等于**文档完整滚动高度** `documentElement.scrollHeight`（含 body 外边距）+ `2px` 余量。
+  - 病因：旧实现测 `body.scrollHeight`（不含 body 外边距），比文档实际滚动高度少约 `16px`（body 默认 margin 8px×2），导致短词条也出现内部滚动条；且 iframe 元素的 `overflow:hidden` 不能抑制 iframe **内部文档**的滚动条。
+  - 修复前实测基线：查「猫」20 部结果中，4 部短词条（内容 < 400px）误触发滚动条，frame 与 content 高度差 ≈ 16px。
+  - 修复后验收：内容 ≤ 阈值的词条 iframe 内部 `scrollHeight ≤ clientHeight`（无滚动条）；仅超阈值卡片内滚。
 - 动效遵循 `prefers-reduced-motion`：关闭逐层生长动画，直接呈现最终布局。
 - 深色主题随语义层重映射；节点/边不只靠颜色区分（聚合节点有「+N」文字，强/弱有线宽差异）。
 - 落地：先只读原型（确定性径向布局 + 节点阈值），归入后续探索模式里程碑。

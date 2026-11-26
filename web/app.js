@@ -48,7 +48,10 @@ const INJECT = `<script>
     var de = document.documentElement, b = document.body;
     if (de) de.style.height = 'auto';
     if (b) b.style.height = 'auto';
-    var h = b ? b.scrollHeight : (de ? de.scrollHeight : 0);
+    // Full document scroll height (includes body margin); body.scrollHeight
+    // alone misses the margin and leaves a ~16px gap -> spurious scrollbar.
+    var h = de ? de.scrollHeight : 0;
+    if (b && b.scrollHeight > h) h = b.scrollHeight;
     post({ type: 'measure', height: h });
   }
   document.addEventListener('click', function (e) {
@@ -96,7 +99,7 @@ window.addEventListener("message", (e) => {
     document.querySelectorAll("#results iframe").forEach((f) => {
       if (f.contentWindow === e.source) {
         const cur = parseInt(f.style.height || "0", 10) || 0;
-        const r = TouitsuMeasure.nextFrameHeight(m.height, { current: cur, max: 1200, padding: 0, epsilon: 2 });
+        const r = TouitsuMeasure.nextFrameHeight(m.height, { current: cur, max: 1200, padding: 2, epsilon: 2 });
         if (r.changed) f.style.height = r.height + "px";
         f.style.overflow = r.scroll ? "auto" : "hidden";
       }
