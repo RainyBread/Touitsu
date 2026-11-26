@@ -872,13 +872,98 @@ $("#batch-disable").onclick = () => batchSet(false);
 
 $("#tab-search").onclick = () => switchTab("search");
 $("#tab-manage").onclick = () => switchTab("manage");
+$("#tab-repair").onclick = () => switchTab("repair");
 function switchTab(name) {
-  $("#tab-search").classList.toggle("active", name === "search");
-  $("#tab-manage").classList.toggle("active", name === "manage");
-  $("#view-search").classList.toggle("hidden", name !== "search");
-  $("#view-manage").classList.toggle("hidden", name !== "manage");
+  ["search", "manage", "repair"].forEach((t) => {
+    $("#tab-" + t).classList.toggle("active", name === t);
+    $("#view-" + t).classList.toggle("hidden", name !== t);
+  });
   if (name === "manage") renderManager();
+  if (name === "repair") renderRepairDicts();
 }
+
+/* ---- repair workbench ---- */
+function renderRepairDicts() {
+  const sel = $("#repair-dict");
+  const cur = sel.value;
+  sel.innerHTML = "";
+  state.dicts.forEach((d) => {
+    const o = document.createElement("option");
+    o.value = d.id;
+    o.textContent = d.name;
+    sel.appendChild(o);
+  });
+  if (cur) sel.value = cur;
+}
+function renderFindings(report) {
+  const box = $("#repair-findings");
+  box.innerHTML = "";
+  const head = document.createElement("div");
+  head.className = "empty-h";
+  head.textContent = `词条 ${report.total_entries} · 链接 ${report.total_links}`;
+  box.appendChild(head);
+  report.findings.forEach((f) => {
+    const row = document.createElement("div");
+    row.className = "finding" + (f.count ? " has-issue" : "");
+    const label = document.createElement("span");
+    label.className = "finding-label";
+    label.textContent = f.label;
+    const count = document.createElement("span");
+    count.className = "finding-count";
+    count.textContent = f.count;
+    row.append(label, count);
+    if (f.count && f.samples.length) {
+      const s = document.createElement("div");
+      s.className = "finding-samples";
+      s.textContent = f.samples.slice(0, 5).join("；");
+      row.appendChild(s);
+    }
+    box.appendChild(row);
+  });
+  $("#btn-repair").disabled = false;
+}
+$("#btn-diagnose").onclick = async () => {
+  const id = $("#repair-dict").value;
+  if (!id) return;
+  $("#repair-findings").textContent = "诊断中…";
+  $("#repair-result").innerHTML = "";
+  const r = await fetch("/api/repair/diagnose/" + id);
+  renderFindings(await r.json());
+};
+$("#btn-repair").onclick = async () => {
+  const id = $("#repair-dict").value;
+  const ops = [...document.querySelectorAll(".repair-op:checked")].map((c) => c.value);
+  if (!id || !ops.length) { toast("请选择词典与修复算子"); return; }
+  $("#repair-result").textContent = "修复打包中…";
+  const r = await fetch("/api/repair/" + id, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ops }),
+  });
+  if (!r.ok) { $("#repair-result").textContent = (await r.json()).detail || "修复失败"; return; }
+  const res = await r.json();
+  const box = $("#repair-result");
+  box.innerHTML = "";
+  const h = document.createElement("div");
+  h.className = "empty-h";
+  h.textContent = `修复完成：词条 ${res.entries_before} → ${res.entries_after}`;
+  box.appendChild(h);
+  const cmp = document.createElement("div");
+  cmp.className = "repair-cmp";
+  res.after.findings.forEach((f) => {
+    const before = res.before.findings.find((b) => b.id === f.id);
+    const row = document.createElement("div");
+    row.className = "finding";
+    row.textContent = `${f.label}：${before ? before.count : "?"} → ${f.count}`;
+    cmp.appendChild(row);
+  });
+  box.appendChild(cmp);
+  const out = document.createElement("div");
+  out.className = "card-path";
+  out.textContent = "输出：" + res.output_path;
+  box.appendChild(out);
+  toast("修复完成，已生成新 mdx");
+};
 
 $("#btn-theme").onclick = () => {
   state.ui.theme = state.ui.theme === "dark" ? "light" : "dark";
@@ -924,6 +1009,7 @@ document.addEventListener("keydown", (e) => {
 const COMMANDS = [
   { id: "search", label: "聚焦搜索框", keywords: "search focus 搜索", run: () => { switchTab("search"); $("#query").focus(); } },
   { id: "library", label: "打开词典库", keywords: "library 词典库", run: () => switchTab("manage") },
+  { id: "repair", label: "打开修复工作台", keywords: "repair 修复", run: () => switchTab("repair") },
   { id: "add", label: "添加词典", keywords: "add import 添加", run: () => { switchTab("manage"); openAddModal(); } },
   { id: "theme", label: "切换深色/浅色", keywords: "dark theme 深色", run: () => $("#btn-theme").click() },
   { id: "clear-tags", label: "清空标签", keywords: "clear tags 清空", run: () => { state.ui.selectedTags = []; saveUI(); renderChips(); renderSelectedBar(); rerunIfQuery(); } },

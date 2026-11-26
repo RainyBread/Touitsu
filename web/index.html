@@ -13,6 +13,7 @@
   <nav>
     <button id="tab-search" class="tab active">查词</button>
     <button id="tab-manage" class="tab">词典库</button>
+    <button id="tab-repair" class="tab">修复</button>
     <button id="btn-theme" class="tab" title="切换深色/浅色">深色</button>
   </nav>
 </header>
@@ -80,6 +81,21 @@
     </div>
   </div>
   <div id="shelves"></div>
+</section>
+
+<section id="view-repair" class="hidden">
+  <div class="manage-toolbar">
+    <select id="repair-dict" aria-label="选择词典"></select>
+    <button id="btn-diagnose" class="primary-btn">诊断</button>
+    <span class="hint">修复生成新 mdx 到 data/repair/，源文件只读不改。</span>
+  </div>
+  <div id="repair-findings"></div>
+  <div class="repair-ops">
+    <label><input type="checkbox" class="repair-op" value="fix_entry_links" checked> 修复 entry:// 链接（别名化/去空格）</label>
+    <label><input type="checkbox" class="repair-op" value="drop_empty"> 移除空词条</label>
+    <button id="btn-repair" class="primary-btn" disabled>修复并打包</button>
+  </div>
+  <div id="repair-result"></div>
 </section>
 
 <div id="add-modal" class="modal hidden" role="dialog" aria-modal="true" aria-label="添加词典">
