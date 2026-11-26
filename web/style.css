@@ -136,23 +136,80 @@ section { padding: var(--space-4) var(--space-5); max-width: 1100px; margin: 0 a
 }
 .dict-section.collapsed .dict-body { display: none; }
 
-.manage-toolbar { display: flex; align-items: center; gap: var(--space-3); margin-bottom: var(--space-3); }
-#btn-rescan {
-  padding: var(--space-2) var(--space-3); border: 1px solid var(--border-focus);
-  color: var(--border-focus); background: var(--bg-surface);
-  border-radius: var(--radius-md); cursor: pointer; min-height: var(--tap-target);
+.manage-toolbar { display: flex; align-items: center; gap: var(--space-3); margin-bottom: var(--space-4); flex-wrap: wrap; }
+.primary-btn {
+  padding: var(--space-2) var(--space-4); border: none; border-radius: var(--radius-md);
+  background: var(--border-focus); color: var(--text-on-brand); cursor: pointer;
+  min-height: var(--tap-target); font-size: var(--font-size-md);
 }
+.primary-btn:disabled { opacity: .56; cursor: default; }
+#lib-filter {
+  height: var(--tap-target); padding: 0 var(--space-3); flex: 1; min-width: 160px;
+  border: 1px solid var(--border-default); border-radius: var(--radius-md);
+  background: var(--bg-surface); color: var(--text-primary);
+}
+.batch-actions { display: flex; align-items: center; gap: var(--space-1); }
 .hint { font-size: var(--font-size-xs); color: var(--text-secondary); }
-#dict-table { width: 100%; border-collapse: collapse; background: var(--bg-surface); }
-#dict-table th, #dict-table td {
-  text-align: left; padding: var(--space-2) var(--space-3);
-  border-bottom: 1px solid var(--border-default); font-size: var(--font-size-md);
+
+.shelf { margin-bottom: var(--space-6); }
+.shelf-head {
+  display: flex; align-items: center; gap: var(--space-2); cursor: pointer;
+  padding: var(--space-2) 0; min-height: var(--tap-target); user-select: none;
 }
-#dict-table input[type=text] {
-  width: 100%; border: 1px solid var(--border-default); border-radius: var(--radius-sm);
+.shelf-band { width: var(--space-1); height: 18px; border-radius: var(--radius-sm); background: var(--band, var(--text-secondary)); }
+.shelf-title { font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); color: var(--text-secondary); }
+.shelf-count { font-size: var(--font-size-xs); color: var(--text-placeholder); }
+.shelf-head .arrow { margin-left: auto; color: var(--text-placeholder); }
+.shelf-body { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.shelf-empty { font-size: var(--font-size-sm); color: var(--text-placeholder); padding: var(--space-3); }
+
+.dict-card {
+  --chip-color: var(--text-secondary); --chip-bg: var(--bg-surface-hover);
+  width: var(--card-min-width); flex: 0 1 var(--card-min-width);
+  background: var(--bg-surface); border: 1px solid var(--border-default);
+  border-radius: var(--card-radius); padding: var(--space-3);
+  transition: box-shadow var(--motion-duration-fast) var(--motion-easing-standard);
+}
+.dict-card:hover { background: var(--bg-surface-hover); box-shadow: var(--shadow-sm); }
+.dict-card.disabled { opacity: .56; }
+.dict-card.hot-added { border-color: var(--state-success); box-shadow: 0 0 0 2px var(--state-success); }
+.card-top { display: flex; align-items: flex-start; gap: var(--space-2); }
+.card-select { margin-top: var(--space-1); }
+.card-name { flex: 1; cursor: pointer; }
+.card-name .name { font-size: var(--font-size-md); font-weight: var(--font-weight-semibold); display: block; }
+.card-chips { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-top: var(--space-1); }
+.card-chips .tag {
+  font-size: var(--font-size-xs); background: var(--chip-bg); color: var(--chip-color);
+  padding: 0 var(--space-2); border-radius: var(--radius-full);
+}
+.switch {
+  width: 34px; height: 20px; border-radius: var(--radius-full); border: none; cursor: pointer;
+  background: var(--border-default); position: relative; flex-shrink: 0;
+}
+.switch::after {
+  content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px;
+  border-radius: 50%; background: var(--bg-surface); transition: left var(--motion-duration-fast);
+}
+.switch.on { background: var(--state-success); }
+.switch.on::after { left: 16px; }
+.card-path { font-size: var(--font-size-xs); color: var(--text-placeholder); margin-top: var(--space-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-edit { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); align-items: center; }
+.card-edit input[type=text] {
+  flex: 1; min-width: 120px; border: 1px solid var(--border-default); border-radius: var(--radius-sm);
   padding: var(--space-1) var(--space-2); background: var(--bg-surface); color: var(--text-primary);
 }
-.res-badge { font-size: var(--font-size-xs); color: var(--text-secondary); }
+
+.modal { position: fixed; inset: 0; background: rgba(23,27,32,.4); display: flex; align-items: center; justify-content: center; z-index: var(--z-modal); }
+.modal-card { background: var(--bg-surface); border-radius: var(--radius-xl); box-shadow: var(--shadow-lg); width: min(640px, 92vw); max-height: 86vh; display: flex; flex-direction: column; }
+.modal-head { display: flex; align-items: center; justify-content: space-between; padding: var(--space-4); border-bottom: 1px solid var(--border-default); }
+.modal-head h2 { margin: 0; font-size: var(--font-size-lg); }
+.modal-body { padding: var(--space-4); overflow: auto; display: flex; flex-direction: column; gap: var(--space-3); }
+.modal-body #add-path { flex: 1; height: var(--tap-target); padding: 0 var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-md); background: var(--bg-surface); color: var(--text-primary); }
+.modal-foot { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-3); padding: var(--space-4); border-top: 1px solid var(--border-default); }
+.error-text { color: var(--state-danger); font-size: var(--font-size-sm); }
+.preview-row { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2); border-bottom: 1px solid var(--border-default); }
+.preview-row .name { flex: 1; }
+.conflict-badge { font-size: var(--font-size-xs); color: var(--state-warning); border: 1px solid var(--state-warning); padding: 0 var(--space-2); border-radius: var(--radius-full); }
 
 .toast {
   position: fixed; bottom: var(--space-6); left: 50%; transform: translateX(-50%);

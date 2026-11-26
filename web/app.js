@@ -3,6 +3,10 @@ const state = {
   tagRegistry: {},
   ui: loadUI(),
   anchor: null,
+  libSelection: new Set(),
+  libFilter: "",
+  shelfCollapsed: {},
+  addPreview: null,
 };
 const $ = (sel) => document.querySelector(sel);
 
@@ -416,41 +420,167 @@ $("#match-reset").onclick = () => {
   saveUI(); renderMatchMode(); rerunIfQuery();
 };
 
-/* ---- dictionary manager (redesigned in P5) ---- */
+/* ---- dictionary library: shelf groups + batch + hot-add ---- */
 function renderManager() {
-  const tbody = $("#dict-table tbody");
-  tbody.innerHTML = "";
-  state.dicts.forEach((d) => {
-    const tr = document.createElement("tr");
-    const tdOn = document.createElement("td");
-    const cb = document.createElement("input");
-    cb.type = "checkbox";
-    cb.checked = d.enabled;
-    cb.onchange = () => saveDict(d.id, { enabled: cb.checked });
-    tdOn.appendChild(cb);
-    const tdName = document.createElement("td");
-    tdName.textContent = d.name;
-    const tdTags = document.createElement("td");
-    const tagIn = document.createElement("input");
-    tagIn.type = "text";
-    tagIn.value = d.tags.join(", ");
-    tagIn.onchange = () =>
-      saveDict(d.id, { tags: tagIn.value.split(/[,，]/).map((s) => s.trim()).filter(Boolean) });
-    tdTags.appendChild(tagIn);
-    const tdGroups = document.createElement("td");
-    const gIn = document.createElement("input");
-    gIn.type = "text";
-    gIn.value = d.groups.join(", ");
-    gIn.onchange = () =>
-      saveDict(d.id, { groups: gIn.value.split(/[,，]/).map((s) => s.trim()).filter(Boolean) });
-    tdGroups.appendChild(gIn);
-    const tdRes = document.createElement("td");
-    tdRes.className = "res-badge";
-    tdRes.textContent = [d.mdd_path ? "mdd" : "", d.css_path ? "css" : ""].filter(Boolean).join(" + ") || "—";
-    tr.append(tdOn, tdName, tdTags, tdGroups, tdRes);
-    tbody.appendChild(tr);
+  const wrap = $("#shelves");
+  wrap.innerHTML = "";
+  const filtered = TouitsuLibrary.filterDicts(state.dicts, state.libFilter);
+  const shelves = TouitsuLibrary.groupDictionaries(filtered, state.tagRegistry, true);
+  shelves.forEach((shelf) => {
+    const sec = document.createElement("div");
+    sec.className = "shelf";
+    const collapsed = !!state.shelfCollapsed[shelf.tag];
+    const head = document.createElement("div");
+    head.className = "shelf-head";
+    head.style.setProperty("--band", shelf.color);
+    head.innerHTML = "";
+    const band = document.createElement("span");
+    band.className = "shelf-band";
+    const title = document.createElement("span");
+    title.className = "shelf-title";
+    title.textContent = shelf.label;
+    const count = document.createElement("span");
+    count.className = "shelf-count";
+    count.textContent = shelf.dicts.length;
+    const arrow = document.createElement("span");
+    arrow.className = "arrow";
+    arrow.textContent = collapsed ? "▶" : "▼";
+    head.append(band, title, count, arrow);
+    head.onclick = () => {
+      state.shelfCollapsed[shelf.tag] = !collapsed;
+      renderManager();
+    };
+    sec.appendChild(head);
+    const body = document.createElement("div");
+    body.className = "shelf-body" + (collapsed ? " hidden" : "");
+    if (!shelf.dicts.length) {
+      const e = document.createElement("div");
+      e.className = "shelf-empty";
+      e.textContent = "空分类";
+      body.appendChild(e);
+    }
+    shelf.dicts.forEach((d) => body.appendChild(makeDictCard(d)));
+    sec.appendChild(body);
+    wrap.appendChild(sec);
   });
+  updateBatchBar();
 }
+
+function makeDictCard(d) {
+  const card = document.createElement("div");
+  card.className = "dict-card" + (d.enabled ? "" : " disabled");
+  card.dataset.id = d.id;
+  const top = document.createElement("div");
+  top.className = "card-top";
+  const sel = document.createElement("input");
+  sel.type = "checkbox";
+  sel.className = "card-select";
+  sel.checked = state.libSelection.has(d.id);
+  sel.setAttribute("aria-label", "选择 " + d.name);
+  sel.onclick = (e) => {
+    e.stopPropagation();
+    sel.checked ? state.libSelection.add(d.id) : state.libSelection.delete(d.id);
+    updateBatchBar();
+  };
+  top.appendChild(sel);
+  const nameWrap = document.createElement("div");
+  nameWrap.className = "card-name";
+  const nm = document.createElement("span");
+  nm.className = "name";
+  nm.textContent = d.name;
+  nameWrap.appendChild(nm);
+  const chips = document.createElement("span");
+  chips.className = "card-chips";
+  (d.tags || []).forEach((t) => {
+    const c = document.createElement("span");
+    c.className = "tag";
+    const dd = applyChipColor(c, t);
+    c.textContent = dd.label;
+    chips.appendChild(c);
+  });
+  nameWrap.appendChild(chips);
+  nameWrap.onclick = () => card.querySelector(".card-edit").classList.toggle("hidden");
+  top.appendChild(nameWrap);
+  const toggle = document.createElement("button");
+  toggle.className = "switch" + (d.enabled ? " on" : "");
+  toggle.setAttribute("aria-pressed", d.enabled ? "true" : "false");
+  toggle.title = d.enabled ? "启用中（点击禁用）" : "已禁用（点击启用）";
+  toggle.onclick = (e) => {
+    e.stopPropagation();
+    saveDict(d.id, { enabled: !d.enabled });
+  };
+  top.appendChild(toggle);
+  card.appendChild(top);
+  const path = document.createElement("div");
+  path.className = "card-path";
+  path.textContent = d.dir;
+  path.title = d.mdx_path;
+  card.appendChild(path);
+  const ed = document.createElement("div");
+  ed.className = "card-edit hidden";
+  const tagIn = document.createElement("input");
+  tagIn.type = "text";
+  tagIn.value = (d.tags || []).join(", ");
+  tagIn.placeholder = "标签（内部 id，逗号分隔）";
+  const gIn = document.createElement("input");
+  gIn.type = "text";
+  gIn.value = (d.groups || []).join(", ");
+  gIn.placeholder = "分组";
+  const save = document.createElement("button");
+  save.className = "link-btn";
+  save.textContent = "保存";
+  save.onclick = () =>
+    saveDict(d.id, {
+      tags: tagIn.value.split(/[,，]/).map((s) => s.trim()).filter(Boolean),
+      groups: gIn.value.split(/[,，]/).map((s) => s.trim()).filter(Boolean),
+    });
+  const up = document.createElement("button");
+  up.className = "link-btn";
+  up.textContent = "上移";
+  up.onclick = () => movePriority(d.id, -1);
+  const down = document.createElement("button");
+  down.className = "link-btn";
+  down.textContent = "下移";
+  down.onclick = () => movePriority(d.id, 1);
+  ed.append(tagIn, gIn, save, up, down);
+  card.appendChild(ed);
+  return card;
+}
+
+async function movePriority(id, delta) {
+  const ordered = [...state.dicts].sort((a, b) => (a.priority || 0) - (b.priority || 0));
+  const i = ordered.findIndex((d) => d.id === id);
+  const j = i + delta;
+  if (i < 0 || j < 0 || j >= ordered.length) return;
+  [ordered[i], ordered[j]] = [ordered[j], ordered[i]];
+  await fetch("/api/priority", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ordered_ids: ordered.map((d) => d.id) }),
+  });
+  await loadDicts();
+  renderManager();
+}
+
+function updateBatchBar() {
+  const n = state.libSelection.size;
+  $("#batch-enable").disabled = n === 0;
+  $("#batch-disable").disabled = n === 0;
+  $("#batch-count").textContent = n ? `已选 ${n} 部` : "";
+}
+async function batchSet(enabled) {
+  const ids = [...state.libSelection];
+  await fetch("/api/dictionaries/batch", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ids, enabled }),
+  });
+  state.libSelection.clear();
+  await loadDicts();
+  renderManager();
+  toast(enabled ? "已启用所选" : "已禁用所选");
+}
+
 async function saveDict(id, body) {
   await fetch("/api/dictionaries/" + id, {
     method: "POST",
@@ -459,13 +589,116 @@ async function saveDict(id, body) {
   });
   toast("已保存");
   await loadDicts();
+  renderManager();
 }
-$("#btn-rescan").onclick = async () => {
-  await fetch("/api/rescan", { method: "POST" });
+
+/* ---- hot-add modal (single entry) ---- */
+function openAddModal() {
+  $("#add-modal").classList.remove("hidden");
+  $("#add-path").focus();
+}
+function closeAddModal() {
+  $("#add-modal").classList.add("hidden");
+  state.addPreview = null;
+  $("#add-preview").innerHTML = "";
+  $("#add-error").classList.add("hidden");
+  $("#add-import").disabled = true;
+}
+async function scanAdd() {
+  const path = $("#add-path").value.trim();
+  if (!path) return;
+  $("#add-error").classList.add("hidden");
+  $("#add-preview").textContent = "扫描中…";
+  const r = await fetch("/api/scan", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ path }),
+  });
+  if (!r.ok) {
+    const e = await r.json();
+    $("#add-error").textContent = e.detail || "扫描失败";
+    $("#add-error").classList.remove("hidden");
+    $("#add-preview").innerHTML = "";
+    $("#add-import").disabled = true;
+    return;
+  }
+  state.addPreview = (await r.json()).items;
+  renderAddPreview();
+}
+function renderAddPreview() {
+  const box = $("#add-preview");
+  box.innerHTML = "";
+  state.addPreview.forEach((item, idx) => {
+    const row = document.createElement("label");
+    row.className = "preview-row";
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = !item.conflict;
+    cb.dataset.idx = idx;
+    row.appendChild(cb);
+    const nm = document.createElement("span");
+    nm.className = "name";
+    nm.textContent = item.name;
+    row.appendChild(nm);
+    const chips = document.createElement("span");
+    chips.className = "card-chips";
+    (item.tags || []).forEach((t) => {
+      const c = document.createElement("span");
+      c.className = "tag";
+      const dd = applyChipColor(c, t);
+      c.textContent = dd.label;
+      chips.appendChild(c);
+    });
+    row.appendChild(chips);
+    if (item.conflict) {
+      const badge = document.createElement("span");
+      badge.className = "conflict-badge";
+      badge.textContent = item.conflict === "duplicate" ? "重复" : "重名";
+      row.appendChild(badge);
+    }
+    box.appendChild(row);
+  });
+  $("#add-import").disabled = state.addPreview.length === 0;
+}
+async function importAdd() {
+  const boxes = [...document.querySelectorAll("#add-preview input[type=checkbox]")];
+  const items = boxes.filter((b) => b.checked).map((b) => state.addPreview[+b.dataset.idx]);
+  if (!items.length) {
+    toast("未选择词典");
+    return;
+  }
+  const r = await fetch("/api/import", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ items, conflict: $("#add-conflict").value }),
+  });
+  const res = await r.json();
+  closeAddModal();
   await loadDicts();
   renderManager();
-  toast("扫描完成");
+  toast(`导入 ${res.imported} 部，跳过 ${res.skipped}，覆盖 ${res.overwritten}`);
+  (res.ids || []).forEach((id) => {
+    const c = document.querySelector(`.dict-card[data-id="${id}"]`);
+    if (c) {
+      c.classList.add("hot-added");
+      setTimeout(() => c.classList.remove("hot-added"), 1600);
+    }
+  });
+}
+
+$("#btn-add-dict").onclick = openAddModal;
+$("#add-close").onclick = closeAddModal;
+$("#add-scan").onclick = scanAdd;
+$("#add-import").onclick = importAdd;
+$("#add-path").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") scanAdd();
+});
+$("#lib-filter").oninput = (e) => {
+  state.libFilter = e.target.value;
+  renderManager();
 };
+$("#batch-enable").onclick = () => batchSet(true);
+$("#batch-disable").onclick = () => batchSet(false);
 
 $("#tab-search").onclick = () => switchTab("search");
 $("#tab-manage").onclick = () => switchTab("manage");

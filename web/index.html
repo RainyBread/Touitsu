@@ -61,19 +61,47 @@
 
 <section id="view-manage" class="hidden">
   <div class="manage-toolbar">
-    <button id="btn-rescan">重新扫描词典文件夹</button>
-    <span class="hint">词典源文件只读；标签与分组修改保存在 Touitsu/data/。</span>
+    <button id="btn-add-dict" class="primary-btn">添加词典</button>
+    <input id="lib-filter" type="text" placeholder="过滤词典名…" autocomplete="off">
+    <div class="batch-actions">
+      <button id="batch-enable" class="link-btn" disabled>启用所选</button>
+      <button id="batch-disable" class="link-btn" disabled>禁用所选</button>
+      <span id="batch-count" class="hint"></span>
+    </div>
   </div>
-  <table id="dict-table">
-    <thead><tr><th>启用</th><th>词典</th><th>类型标签</th><th>分组</th><th>资源</th></tr></thead>
-    <tbody></tbody>
-  </table>
+  <div id="shelves"></div>
 </section>
+
+<div id="add-modal" class="modal hidden" role="dialog" aria-modal="true" aria-label="添加词典">
+  <div class="modal-card">
+    <div class="modal-head">
+      <h2>添加词典</h2>
+      <button id="add-close" class="link-btn" aria-label="关闭">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="adv-row">
+        <input id="add-path" type="text" placeholder="原始词典文件夹路径…" autocomplete="off">
+        <button id="add-scan" class="primary-btn">扫描</button>
+      </div>
+      <div id="add-error" class="error-text hidden"></div>
+      <div id="add-preview"></div>
+    </div>
+    <div class="modal-foot">
+      <select id="add-conflict" aria-label="重复处理">
+        <option value="skip">重复：跳过</option>
+        <option value="overwrite">重复：覆盖</option>
+        <option value="coexist">重复：并存</option>
+      </select>
+      <button id="add-import" class="primary-btn" disabled>导入所选</button>
+    </div>
+  </div>
+</div>
 
 <div id="toast" class="toast hidden"></div>
 <script src="lib/measure.js"></script>
 <script src="lib/tags.js"></script>
 <script src="lib/searchstate.js"></script>
+<script src="lib/library.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
