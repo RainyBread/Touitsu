@@ -120,3 +120,40 @@ def test_lookup_match_mode(client):
     assert [r["key"] for r in pre["results"]] == ["引き上げる"]
     suf = client.get("/api/lookup", params={"q": "げる", "mode": "suffix"}).json()
     assert [r["key"] for r in suf["results"]] == ["引き上げる"]
+
+
+def test_scan_import_api(client, tmp_path):
+    new = tmp_path / "extra" / "新辞典"
+    new.mkdir(parents=True)
+    (new / "新辞典.mdx").write_bytes(b"")
+    r = client.post("/api/scan", json={"path": str(tmp_path / "extra")})
+    assert r.status_code == 200
+    items = r.json()["items"]
+    assert len(items) == 1 and items[0]["conflict"] is None
+    imp = client.post("/api/import", json={"items": items}).json()
+    assert imp["imported"] == 1
+    names = [d["name"] for d in client.get("/api/dictionaries").json()]
+    assert "新辞典" in names
+
+
+def test_scan_missing_api(client, tmp_path):
+    r = client.post("/api/scan", json={"path": str(tmp_path / "nope")})
+    assert r.status_code == 400
+    assert "目录不存在" in r.json()["detail"]
+
+
+def test_batch_api(client):
+    did = client.get("/api/dictionaries").json()[0]["id"]
+    r = client.post("/api/dictionaries/batch", json={"ids": [did], "enabled": False})
+    assert r.json()["updated"] == 1
+    assert client.get("/api/dictionaries").json()[0]["enabled"] is False
+
+
+def test_config_api(client, tmp_path):
+    good = tmp_path / "good"
+    good.mkdir()
+    (good / "a.mdx").write_bytes(b"")
+    ok = client.post("/api/config", json={"source_roots": [str(good)]})
+    assert ok.status_code == 200
+    bad = client.post("/api/config", json={"source_roots": [str(tmp_path / "missing")]})
+    assert bad.status_code == 400

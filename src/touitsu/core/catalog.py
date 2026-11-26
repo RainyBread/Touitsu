@@ -68,6 +68,13 @@ def _connect(db_path: str | Path) -> sqlite3.Connection:
         "mdd_path TEXT, css_path TEXT, tags TEXT, groups TEXT, "
         "enabled INTEGER DEFAULT 1, user_modified INTEGER DEFAULT 0)"
     )
+    cols = {r["name"] for r in con.execute("PRAGMA table_info(dicts)")}
+    if "priority" not in cols:
+        con.execute("ALTER TABLE dicts ADD COLUMN priority INTEGER DEFAULT 0")
+        con.execute(
+            "UPDATE dicts SET priority = rowid WHERE priority = 0 OR priority IS NULL"
+        )
+        con.commit()
     return con
 
 
@@ -77,6 +84,7 @@ def _row_to_dict(row: sqlite3.Row) -> dict:
     d["groups"] = json.loads(d["groups"])
     d["enabled"] = bool(d["enabled"])
     d["user_modified"] = bool(d["user_modified"])
+    d["priority"] = d.get("priority", 0)
     return d
 
 
@@ -172,3 +180,142 @@ def update_dictionary(
     )
     con.close()
     return out
+
+
+def _bundle(mdx: Path, root: Path) -> dict:
+    mdd = mdx.with_suffix(".mdd")
+    css = mdx.with_suffix(".css")
+    name = mdx.stem
+    return {
+        "id": dict_id_for(mdx),
+        "name": name,
+        "dir": str(mdx.parent),
+        "mdx_path": str(mdx.resolve()),
+        "mdd_path": str(mdd.resolve()) if mdd.exists() else None,
+        "css_path": str(css.resolve()) if css.exists() else None,
+        "tags": infer_tags(name),
+        "groups": [root.name],
+    }
+
+
+@atomic
+def scan_folder(path: str, catalog_db: str | None = None) -> dict:
+    """Scan a folder (read-only) and return an import preview, no registration.
+
+    Raises ValueError with actionable messages for missing dir / no mdx /
+    permission errors. Marks conflicts against the existing catalog.
+    """
+    root = Path(path)
+    if not root.exists():
+        raise ValueError(f"目录不存在：{path}")
+    if not root.is_dir():
+        raise ValueError(f"不是文件夹：{path}")
+    try:
+        mdxs = sorted(root.rglob("*.mdx"))
+    except PermissionError:
+        raise ValueError(f"无法读取：{path}（权限不足）")
+    if not mdxs:
+        raise ValueError(f"未发现 .mdx 文件：{path}")
+    existing_ids, existing_names = set(), {}
+    if catalog_db:
+        con = _connect(catalog_db)
+        for r in con.execute("SELECT id, name FROM dicts"):
+            existing_ids.add(r["id"])
+            existing_names[r["name"]] = r["id"]
+        con.close()
+    items = []
+    for mdx in mdxs:
+        item = _bundle(mdx, root)
+        if item["id"] in existing_ids:
+            item["conflict"] = "duplicate"
+        elif item["name"] in existing_names:
+            item["conflict"] = "name_clash"
+        else:
+            item["conflict"] = None
+        items.append(item)
+    return {"folder": str(root.resolve()), "items": items, "count": len(items)}
+
+
+@atomic
+def import_dictionaries(
+    catalog_db: str, items: list[dict], conflict: str = "skip"
+) -> dict:
+    """Register selected preview items. conflict: skip | overwrite | coexist."""
+    con = _connect(catalog_db)
+    next_priority = (
+        con.execute("SELECT COALESCE(MAX(priority), 0) FROM dicts").fetchone()[0] + 1
+    )
+    imported, skipped, overwritten, ids = 0, 0, 0, []
+    used_names = {
+        r["name"] for r in con.execute("SELECT name FROM dicts")
+    }
+    for item in items:
+        mdx_path = item.get("mdx_path")
+        if not mdx_path:
+            skipped += 1
+            continue
+        did = dict_id_for(mdx_path)
+        action = item.get("conflict_action", conflict)
+        existing = con.execute("SELECT * FROM dicts WHERE id=?", (did,)).fetchone()
+        name = item.get("name") or Path(mdx_path).stem
+        tags = item.get("tags") or infer_tags(name)
+        groups = item.get("groups") or [Path(mdx_path).parent.parent.name]
+        if existing is not None:
+            if action == "overwrite":
+                con.execute(
+                    "UPDATE dicts SET name=?, tags=?, groups=?, user_modified=0 WHERE id=?",
+                    (name, json.dumps(tags, ensure_ascii=False),
+                     json.dumps(groups, ensure_ascii=False), did),
+                )
+                overwritten += 1
+                ids.append(did)
+            else:
+                skipped += 1
+            continue
+        if name in used_names and action == "coexist":
+            base, k = name, 2
+            while name in used_names:
+                name = f"{base} ({k})"
+                k += 1
+        mdd = item.get("mdd_path")
+        css = item.get("css_path")
+        con.execute(
+            "INSERT INTO dicts(id,name,dir,mdx_path,mdd_path,css_path,tags,groups,enabled,priority) "
+            "VALUES(?,?,?,?,?,?,?,?,1,?)",
+            (did, name, str(Path(mdx_path).parent), mdx_path, mdd, css,
+             json.dumps(tags, ensure_ascii=False), json.dumps(groups, ensure_ascii=False),
+             next_priority),
+        )
+        used_names.add(name)
+        next_priority += 1
+        imported += 1
+        ids.append(did)
+    con.commit()
+    con.close()
+    return {"imported": imported, "skipped": skipped, "overwritten": overwritten, "ids": ids}
+
+
+@atomic
+def batch_toggle(catalog_db: str, ids: list[str], enabled: bool) -> dict:
+    """Enable/disable many dictionaries at once."""
+    con = _connect(catalog_db)
+    n = 0
+    for did in ids:
+        cur = con.execute(
+            "UPDATE dicts SET enabled=?, user_modified=1 WHERE id=?", (int(enabled), did)
+        )
+        n += cur.rowcount
+    con.commit()
+    con.close()
+    return {"updated": n}
+
+
+@atomic
+def set_priority(catalog_db: str, ordered_ids: list[str]) -> dict:
+    """Persist drag order: priority = index in ordered_ids."""
+    con = _connect(catalog_db)
+    for i, did in enumerate(ordered_ids):
+        con.execute("UPDATE dicts SET priority=? WHERE id=?", (i, did))
+    con.commit()
+    con.close()
+    return {"updated": len(ordered_ids)}

@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from ..core import catalog, lookup, tags
+from ..core import catalog, config, lookup, tags
 from ..core.japanese import deinflect
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -66,6 +66,28 @@ class TagUpdate(BaseModel):
     order: int | None = None
 
 
+class ScanRequest(BaseModel):
+    path: str
+
+
+class ImportRequest(BaseModel):
+    items: list[dict]
+    conflict: str = "skip"
+
+
+class BatchRequest(BaseModel):
+    ids: list[str]
+    enabled: bool
+
+
+class PriorityRequest(BaseModel):
+    ordered_ids: list[str]
+
+
+class ConfigRequest(BaseModel):
+    source_roots: list[str]
+
+
 def create_app(
     data_dir: str | Path | None = None,
     source_dirs: list[str] | None = None,
@@ -75,8 +97,9 @@ def create_app(
     index_dir = data_dir / "index"
     catalog_db = str(data_dir / "catalog.db")
     tag_config = str(data_dir / "tag_display.json")
+    config_path = str(data_dir / "config.json")
     if source_dirs is None:
-        source_dirs = [str(ROOT.parent / "mdicts"), str(ROOT.parent / "mdict2")]
+        source_dirs = config.get_config(config_path)["source_roots"]
     catalog.scan_catalog(source_dirs, catalog_db)
 
     def warm_readers():
@@ -120,6 +143,10 @@ def create_app(
         except ValueError as e:
             raise HTTPException(400, str(e))
 
+    @app.post("/api/dictionaries/batch")
+    def api_batch(body: BatchRequest):
+        return catalog.batch_toggle(catalog_db, body.ids, body.enabled)
+
     @app.post("/api/dictionaries/{dict_id}")
     def api_update_dict(dict_id: str, body: DictUpdate):
         find_dict(dict_id)
@@ -130,6 +157,34 @@ def create_app(
     @app.post("/api/rescan")
     def api_rescan():
         return catalog.scan_catalog(source_dirs, catalog_db)
+
+    @app.post("/api/scan")
+    def api_scan(body: ScanRequest):
+        try:
+            return catalog.scan_folder(body.path, catalog_db)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
+    @app.post("/api/import")
+    def api_import(body: ImportRequest):
+        summary = catalog.import_dictionaries(catalog_db, body.items, body.conflict)
+        summary["dictionaries"] = get_dicts()
+        return summary
+
+    @app.post("/api/priority")
+    def api_priority(body: PriorityRequest):
+        return catalog.set_priority(catalog_db, body.ordered_ids)
+
+    @app.get("/api/config")
+    def api_get_config():
+        return config.get_config(config_path)
+
+    @app.post("/api/config")
+    def api_set_config(body: ConfigRequest):
+        try:
+            return config.set_config(config_path, body.source_roots)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
 
     @app.get("/api/info/{dict_id}")
     def api_info(dict_id: str):
