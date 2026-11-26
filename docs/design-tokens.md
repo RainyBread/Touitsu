@@ -105,3 +105,30 @@
 - 先定义 20–30 个核心语义 token；浅/深只切语义映射；组件不直接引用色值。✅ 首版已建。
 - 验收检查：是否仍有硬编码颜色/间距、是否出现内部标签字段、同一页面是否重复入口、卡片展开是否稳定、键盘焦点是否完整。
 - 追溯：旧 `style.css` 硬编码（`--bg/--panel/--ink/--accent/--line`）已替换为 token；保留为历史基线，新结论以本文件为准。
+
+## 八、侧栏书架 / 相关性 / 热添加组件 token（待实现 P5/P6）
+
+界面只消费语义/组件 token；分类与标签只显示用户可读名称（经标签注册表），不暴露 `ja_zh` 等内部字段。
+
+| 组件 | 属性 | Token 映射 |
+|---|---|---|
+| 分类层板（shelf） | 层板标题 | `font.size.sm` / `font.weight.semibold` / `text.secondary` |
+| | 层板间距 | `space.6` |
+| | 层板内卡片横排间距 | `space.3`，`flex-wrap`，卡片最小宽 `--card-min-width:240px` |
+| | 展开动画 | `motion.duration.base`，max-height/固定高度+内滚（不依赖高度测量循环） |
+| | 折叠把手点击区 | ≥ `--tap-target:32px` |
+| 分类色带（category band） | 色带颜色 | 取该分类标签注册表 `color`；浅底取 `bg` |
+| | 色带高度 | `space.1`（4px）细带，置于层板标题侧 |
+| 相关性连线/色带（relevance cue） | 连线色 | `border.default` 细线；强相关用分类 `color` 同色系 |
+| | 共享词条 chip | 同分类 `bg`/`color`，`radius.full` |
+| 相关词典簇（cluster） | 簇容器 | `bg.surface`、`radius.lg`、`border.default`、内边距 `space.4` |
+| | 簇内并置 | 横向 grid/flex，最多 N 栏（N 待确认），窄屏纵向 |
+| | 簇标题 | `font.size.sm` / `text.secondary` |
+| 热添加高亮（hot-add highlight） | 新书描边 | `state.success` 描边 + `bg.selected` 渐隐，`motion.duration.slow` 一次性 |
+| | 「新书上架」提示 | `state.success` 图标 + 可读文案 |
+| 冲突标记（conflict badge） | 标记色 | `state.warning` 色带 + 可读文案（重名/同源） |
+| | 动作 | 覆盖/并存/忽略（`link-btn`） |
+
+- 深色主题：上述组件随语义层重映射自动适配，不新增硬编码。
+- 可访问性：色带/连线不只靠颜色区分，必有可读文字或形状；对比度遵循第六节。
+- 落地：归入 P5（层板/热添加高亮/冲突标记）与 P6（相关性连线/相关词典簇）。
