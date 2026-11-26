@@ -46,3 +46,24 @@ test("filterDicts by name case-insensitive", () => {
   assert.equal(L.filterDicts(DICTS, "").length, 4);
   assert.equal(L.filterDicts(DICTS, "zzz").length, 0);
 });
+
+test("moveBefore reorders for drag", () => {
+  assert.deepEqual(L.moveBefore(["a", "b", "c", "d"], "d", "b"), ["a", "d", "b", "c"]);
+  assert.deepEqual(L.moveBefore(["a", "b", "c"], "a", "c"), ["b", "a", "c"]);
+  assert.deepEqual(L.moveBefore(["a", "b"], "a", "a"), ["a", "b"]);
+  assert.deepEqual(L.moveBefore(["a", "b"], "a", "zzz"), ["a", "b"]);
+});
+
+test("clusterResults groups by shared key", () => {
+  const results = [
+    { key: "猫", dict_id: "1" },
+    { key: "猫", dict_id: "2" },
+    { key: "根子", dict_id: "3" },
+  ];
+  const clusters = L.clusterResults(results);
+  assert.equal(clusters.length, 2);
+  assert.equal(clusters[0].key, "猫");
+  assert.equal(clusters[0].items.length, 2);
+  assert.equal(clusters[0].shared, true);
+  assert.equal(clusters[1].shared, false);
+});

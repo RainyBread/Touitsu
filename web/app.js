@@ -350,20 +350,52 @@ async function doSearch(q, record = true) {
     return;
   }
   if (seq !== searchSeq) return; // a newer search superseded this one
-  $("#results").innerHTML = "";
-  const byDict = new Map();
-  data.results.forEach((r) => {
-    if (!byDict.has(r.dict_id)) byDict.set(r.dict_id, { ...r, htmls: [] });
-    byDict.get(r.dict_id).htmls.push(r.html);
-  });
-  byDict.forEach((d) =>
-    $("#results").appendChild(makeSection(d.dict_name, d.tags, d.matched_via, d.htmls))
-  );
+  renderResults(data);
+  const dictCount = new Set(data.results.map((r) => r.dict_id)).size;
   const tried = data.tried.length > 1 ? `（尝试：${data.tried.join("、")}）` : "";
   $("#status").textContent = data.results.length
-    ? `共 ${data.results.length} 条结果，来自 ${byDict.size} 部词典 ${tried}`
+    ? `共 ${data.results.length} 条结果，来自 ${dictCount} 部词典 ${tried}`
     : `未找到「${q}」${tried}`;
   if (!data.results.length) renderNoResult(q);
+}
+
+function renderResults(data) {
+  $("#results").innerHTML = "";
+  if (state.ui.resultView === "cluster") {
+    TouitsuLibrary.clusterResults(data.results).forEach((cl) => {
+      const wrap = document.createElement("div");
+      wrap.className = "cluster" + (cl.shared ? " shared" : "");
+      const head = document.createElement("div");
+      head.className = "cluster-head";
+      const k = document.createElement("span");
+      k.className = "cluster-key";
+      k.textContent = cl.key;
+      head.appendChild(k);
+      if (cl.shared) {
+        const b = document.createElement("span");
+        b.className = "cluster-badge";
+        b.textContent = `共享词条 · ${cl.items.length} 部`;
+        head.appendChild(b);
+      }
+      wrap.appendChild(head);
+      const body = document.createElement("div");
+      body.className = "cluster-body";
+      cl.items.forEach((r) =>
+        body.appendChild(makeSection(r.dict_name, r.tags, r.matched_via, [r.html]))
+      );
+      wrap.appendChild(body);
+      $("#results").appendChild(wrap);
+    });
+  } else {
+    const byDict = new Map();
+    data.results.forEach((r) => {
+      if (!byDict.has(r.dict_id)) byDict.set(r.dict_id, { ...r, htmls: [] });
+      byDict.get(r.dict_id).htmls.push(r.html);
+    });
+    byDict.forEach((d) =>
+      $("#results").appendChild(makeSection(d.dict_name, d.tags, d.matched_via, d.htmls))
+    );
+  }
 }
 
 function renderNoResult(q) {
@@ -574,6 +606,24 @@ function makeDictCard(d) {
   const card = document.createElement("div");
   card.className = "dict-card" + (d.enabled ? "" : " disabled");
   card.dataset.id = d.id;
+  card.draggable = true;
+  card.ondragstart = (e) => {
+    e.dataTransfer.setData("text/plain", d.id);
+    e.dataTransfer.effectAllowed = "move";
+    card.classList.add("dragging");
+  };
+  card.ondragend = () => card.classList.remove("dragging");
+  card.ondragover = (e) => {
+    e.preventDefault();
+    card.classList.add("drag-over");
+  };
+  card.ondragleave = () => card.classList.remove("drag-over");
+  card.ondrop = (e) => {
+    e.preventDefault();
+    card.classList.remove("drag-over");
+    const dragged = e.dataTransfer.getData("text/plain");
+    if (dragged && dragged !== d.id) reorderDrag(dragged, d.id);
+  };
   const top = document.createElement("div");
   top.className = "card-top";
   const sel = document.createElement("input");
@@ -649,6 +699,21 @@ function makeDictCard(d) {
   ed.append(tagIn, gIn, save, up, down);
   card.appendChild(ed);
   return card;
+}
+
+async function reorderDrag(dragged, target) {
+  const ordered = [...state.dicts]
+    .sort((a, b) => (a.priority || 0) - (b.priority || 0))
+    .map((d) => d.id);
+  const next = TouitsuLibrary.moveBefore(ordered, dragged, target);
+  await fetch("/api/priority", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ordered_ids: next }),
+  });
+  await loadDicts();
+  renderManager();
+  toast("已调整优先级");
 }
 
 async function movePriority(id, delta) {
@@ -821,8 +886,26 @@ $("#btn-theme").onclick = () => {
 };
 $("#nav-back").onclick = navBack;
 $("#nav-forward").onclick = navForward;
+function renderResultView() {
+  document.querySelectorAll("#result-view button").forEach((b) => {
+    b.classList.toggle("on", b.dataset.view === state.ui.resultView);
+  });
+}
+document.querySelectorAll("#result-view button").forEach((b) => {
+  b.onclick = () => {
+    state.ui.resultView = b.dataset.view;
+    saveUI();
+    renderResultView();
+    rerunIfQuery();
+  };
+});
 document.addEventListener("keydown", (e) => {
   const inField = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+    e.preventDefault();
+    openPalette();
+    return;
+  }
   if (e.key === "/" && !inField) {
     e.preventDefault();
     switchTab("search");
@@ -836,6 +919,56 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
+/* ---- command palette (Ctrl+K) ---- */
+const COMMANDS = [
+  { id: "search", label: "聚焦搜索框", keywords: "search focus 搜索", run: () => { switchTab("search"); $("#query").focus(); } },
+  { id: "library", label: "打开词典库", keywords: "library 词典库", run: () => switchTab("manage") },
+  { id: "add", label: "添加词典", keywords: "add import 添加", run: () => { switchTab("manage"); openAddModal(); } },
+  { id: "theme", label: "切换深色/浅色", keywords: "dark theme 深色", run: () => $("#btn-theme").click() },
+  { id: "clear-tags", label: "清空标签", keywords: "clear tags 清空", run: () => { state.ui.selectedTags = []; saveUI(); renderChips(); renderSelectedBar(); rerunIfQuery(); } },
+  { id: "all-tags", label: "全选标签", keywords: "all tags 全选", run: () => { state.ui.selectedTags = TouitsuTags.selectAll(allTagIds()); saveUI(); renderChips(); renderSelectedBar(); rerunIfQuery(); } },
+  { id: "reset-mode", label: "重置匹配模式", keywords: "reset mode 重置", run: () => { state.ui.matchMode = "full"; saveUI(); renderMatchMode(); rerunIfQuery(); } },
+  { id: "cluster", label: "结果并置视图", keywords: "cluster 并置", run: () => { state.ui.resultView = "cluster"; saveUI(); renderResultView(); rerunIfQuery(); } },
+  { id: "list", label: "结果列表视图", keywords: "list 列表", run: () => { state.ui.resultView = "list"; saveUI(); renderResultView(); rerunIfQuery(); } },
+  { id: "back", label: "后退", keywords: "back 后退", run: navBack },
+  { id: "forward", label: "前进", keywords: "forward 前进", run: navForward },
+];
+let paletteSel = 0;
+function openPalette() {
+  $("#palette").classList.remove("hidden");
+  $("#palette-input").value = "";
+  paletteSel = 0;
+  renderPalette();
+  $("#palette-input").focus();
+}
+function closePalette() {
+  $("#palette").classList.add("hidden");
+}
+function renderPalette() {
+  const list = TouitsuCommands.filterCommands(COMMANDS, $("#palette-input").value);
+  const box = $("#palette-list");
+  box.innerHTML = "";
+  if (paletteSel >= list.length) paletteSel = 0;
+  list.forEach((c, i) => {
+    const row = document.createElement("div");
+    row.className = "palette-item" + (i === paletteSel ? " sel" : "");
+    row.textContent = c.label;
+    row.onclick = () => { closePalette(); c.run(); };
+    box.appendChild(row);
+  });
+  box._list = list;
+}
+$("#palette-input").addEventListener("input", () => { paletteSel = 0; renderPalette(); });
+$("#palette-input").addEventListener("keydown", (e) => {
+  const list = $("#palette-list")._list || [];
+  if (e.key === "ArrowDown") { e.preventDefault(); paletteSel = TouitsuCommands.moveSelection(paletteSel, 1, list.length); renderPalette(); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); paletteSel = TouitsuCommands.moveSelection(paletteSel, -1, list.length); renderPalette(); }
+  else if (e.key === "Enter") { e.preventDefault(); const c = list[paletteSel]; if (c) { closePalette(); c.run(); } }
+  else if (e.key === "Escape") { closePalette(); }
+});
+$("#palette").onclick = (e) => { if (e.target.id === "palette") closePalette(); };
+
 applyTheme();
+renderResultView();
 setAdvanced(state.ui.advancedOpen);
 loadDicts();

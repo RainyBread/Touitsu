@@ -123,6 +123,14 @@ section { padding: var(--space-4) var(--space-5); max-width: 1100px; margin: 0 a
 .crumb.current { color: var(--text-primary); font-weight: var(--font-weight-semibold); background: var(--bg-selected); }
 .crumb-sep { color: var(--text-placeholder); }
 .no-result { background: var(--bg-surface); border: 1px solid var(--border-default); border-radius: var(--card-radius); padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); }
+#result-view { margin-left: auto; }
+.cluster { margin-bottom: var(--space-4); border: 1px solid var(--border-default); border-radius: var(--radius-lg); padding: var(--space-3); background: var(--bg-page); }
+.cluster.shared { border-left: var(--space-1) solid var(--border-focus); }
+.cluster-head { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); }
+.cluster-key { font-size: var(--font-size-lg); font-weight: var(--font-weight-semibold); }
+.cluster-badge { font-size: var(--font-size-xs); color: var(--border-focus); background: var(--bg-selected); padding: 1px var(--space-2); border-radius: var(--radius-full); }
+.cluster-body { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: flex-start; }
+.cluster-body .dict-section { flex: 1 1 320px; min-width: 280px; margin-bottom: 0; }
 .card-copy { margin-left: auto; }
 .dict-head .arrow { margin-left: var(--space-1); }
 
@@ -188,6 +196,8 @@ section { padding: var(--space-4) var(--space-5); max-width: 1100px; margin: 0 a
 .dict-card:hover { background: var(--bg-surface-hover); box-shadow: var(--shadow-sm); }
 .dict-card.disabled { opacity: .56; }
 .dict-card.hot-added { border-color: var(--state-success); box-shadow: 0 0 0 2px var(--state-success); }
+.dict-card.dragging { opacity: .5; }
+.dict-card.drag-over { border-color: var(--border-focus); box-shadow: var(--focus-ring); }
 .card-top { display: flex; align-items: flex-start; gap: var(--space-2); }
 .card-select { margin-top: var(--space-1); }
 .card-name { flex: 1; cursor: pointer; }
@@ -225,6 +235,13 @@ section { padding: var(--space-4) var(--space-5); max-width: 1100px; margin: 0 a
 .preview-row { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2); border-bottom: 1px solid var(--border-default); }
 .preview-row .name { flex: 1; }
 .conflict-badge { font-size: var(--font-size-xs); color: var(--state-warning); border: 1px solid var(--state-warning); padding: 0 var(--space-2); border-radius: var(--radius-full); }
+
+.palette-card { background: var(--bg-surface); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); width: min(520px, 92vw); overflow: hidden; align-self: flex-start; margin-top: 12vh; }
+#palette-input { width: 100%; border: none; border-bottom: 1px solid var(--border-default); padding: var(--space-3) var(--space-4); font-size: var(--font-size-lg); background: var(--bg-surface); color: var(--text-primary); }
+#palette-input:focus { outline: none; }
+.palette-list { max-height: 50vh; overflow: auto; }
+.palette-item { padding: var(--space-2) var(--space-4); cursor: pointer; font-size: var(--font-size-md); }
+.palette-item.sel, .palette-item:hover { background: var(--bg-selected); }
 
 .toast {
   position: fixed; bottom: var(--space-6); left: 50%; transform: translateX(-50%);

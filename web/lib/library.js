@@ -64,10 +64,38 @@
     });
   }
 
+  /* Move dragged id to immediately before target id (drag reorder). */
+  function moveBefore(ids, dragged, target) {
+    if (dragged === target) return ids.slice();
+    var arr = ids.filter(function (x) { return x !== dragged; });
+    var i = arr.indexOf(target);
+    if (i < 0) return ids.slice();
+    arr.splice(i, 0, dragged);
+    return arr;
+  }
+
+  /* Group lookup results into related-dictionary clusters by shared key. */
+  function clusterResults(results) {
+    var byKey = {};
+    var order = [];
+    (results || []).forEach(function (r) {
+      if (!byKey[r.key]) {
+        byKey[r.key] = [];
+        order.push(r.key);
+      }
+      byKey[r.key].push(r);
+    });
+    return order.map(function (k) {
+      return { key: k, items: byKey[k], shared: byKey[k].length > 1 };
+    });
+  }
+
   return {
     UNGROUPED: UNGROUPED,
     primaryTag: primaryTag,
     groupDictionaries: groupDictionaries,
     filterDicts: filterDicts,
+    moveBefore: moveBefore,
+    clusterResults: clusterResults,
   };
 });
