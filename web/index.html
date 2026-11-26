@@ -22,6 +22,7 @@
   <div class="searchbar">
     <input id="query" type="text" placeholder="输入单词 / 活用形 / 假名…回车即搜" autocomplete="off">
     <button id="btn-search">查询</button>
+    <button id="btn-clipboard" class="adv-toggle" title="读取剪贴板查词">剪贴板</button>
     <button id="btn-advanced" class="adv-toggle" aria-expanded="false" aria-controls="advanced">高级设置</button>
     <div id="suggest" class="suggest hidden"></div>
   </div>
@@ -132,6 +133,7 @@
 </div>
 
 <div id="toast" class="toast hidden"></div>
+<div id="sel-bubble" class="sel-bubble hidden"></div>
 <div id="graph-tip" class="graph-tip hidden"></div>
 <div id="entry-panel" class="entry-panel hidden" role="dialog" aria-label="完整词条">
   <div class="entry-panel-head">

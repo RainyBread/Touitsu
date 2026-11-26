@@ -60,10 +60,19 @@
     return uniq([q].concat(recents)).slice(0, MAX_RECENTS);
   }
 
+  /* Normalize a text selection for lookup: collapse whitespace, trim,
+   * reject empty or over-long selections. Returns string or null. */
+  function cleanSelection(text) {
+    var t = (text || "").replace(/\s+/g, " ").trim();
+    if (!t || t.length > 40) return null;
+    return t;
+  }
+
   return {
     MAX_RECENTS: MAX_RECENTS,
     defaults: defaults,
     normalizeState: normalizeState,
     pushRecent: pushRecent,
+    cleanSelection: cleanSelection,
   };
 });

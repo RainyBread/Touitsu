@@ -64,6 +64,10 @@ const INJECT = `<script>
       e.preventDefault(); post({ type: 'audio', url: href });
     }
   });
+  document.addEventListener('mouseup', function () {
+    var sel = window.getSelection ? String(window.getSelection()) : '';
+    if (sel && sel.trim()) post({ type: 'selection', text: sel });
+  });
   if (document.readyState === 'complete') measure();
   else window.addEventListener('load', measure);
   if (window.ResizeObserver && document.body) {
@@ -88,6 +92,47 @@ function toast(msg) {
   t._timer = setTimeout(() => t.classList.add("hidden"), 2200);
 }
 
+let lastMouse = { x: 0, y: 0 };
+document.addEventListener("mousemove", (e) => { lastMouse = { x: e.clientX, y: e.clientY }; });
+function showSelBubble(text, x, y) {
+  const b = $("#sel-bubble");
+  b.textContent = "查 「" + text.slice(0, 12) + "」";
+  b.dataset.word = text;
+  b.classList.remove("hidden");
+  b.style.left = Math.min(x, window.innerWidth - 150) + "px";
+  b.style.top = y + 14 + "px";
+}
+function hideSelBubble() { $("#sel-bubble").classList.add("hidden"); }
+$("#sel-bubble").onclick = () => {
+  const w = $("#sel-bubble").dataset.word;
+  hideSelBubble();
+  $("#query").value = w;
+  switchTab("search");
+  doSearch(w);
+};
+document.addEventListener("mouseup", (e) => {
+  if (e.target.closest && e.target.closest("#sel-bubble")) return;
+  setTimeout(() => {
+    const sel = window.getSelection ? String(window.getSelection()) : "";
+    const t = TouitsuState.cleanSelection(sel);
+    if (t && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) showSelBubble(t, lastMouse.x, lastMouse.y);
+    else hideSelBubble();
+  }, 0);
+});
+document.addEventListener("scroll", hideSelBubble, true);
+async function clipboardLookup() {
+  try {
+    const t = TouitsuState.cleanSelection(await navigator.clipboard.readText());
+    if (!t) { toast("剪贴板无可查词文本"); return; }
+    $("#query").value = t;
+    switchTab("search");
+    doSearch(t);
+  } catch {
+    toast("无法读取剪贴板（需授权）");
+  }
+}
+$("#btn-clipboard").onclick = clipboardLookup;
+
 window.addEventListener("message", (e) => {
   const m = e.data || {};
   if (m.type === "entry") {
@@ -95,6 +140,9 @@ window.addEventListener("message", (e) => {
     doSearch(m.word);
   } else if (m.type === "audio") {
     playAudio(m.url);
+  } else if (m.type === "selection") {
+    const t = TouitsuState.cleanSelection(m.text);
+    if (t) showSelBubble(t, lastMouse.x, lastMouse.y);
   } else if (m.type === "measure") {
     document.querySelectorAll("#results iframe").forEach((f) => {
       if (f.contentWindow === e.source) {
@@ -400,9 +448,16 @@ function renderResults(data) {
       if (!byDict.has(r.dict_id)) byDict.set(r.dict_id, { ...r, htmls: [] });
       byDict.get(r.dict_id).htmls.push(r.html);
     });
-    byDict.forEach((d) =>
-      $("#results").appendChild(makeSection(d.dict_name, d.tags, d.matched_via, d.htmls))
-    );
+    let idx = 0;
+    byDict.forEach((d) => {
+      const sec = makeSection(d.dict_name, d.tags, d.matched_via, d.htmls);
+      if (idx >= 3) {
+        sec.classList.add("collapsed");
+        sec.querySelector(".arrow").textContent = "▶";
+      }
+      $("#results").appendChild(sec);
+      idx++;
+    });
   }
 }
 
@@ -1119,6 +1174,7 @@ document.addEventListener("keydown", (e) => {
 /* ---- command palette (Ctrl+K) ---- */
 const COMMANDS = [
   { id: "search", label: "聚焦搜索框", keywords: "search focus 搜索", run: () => { switchTab("search"); $("#query").focus(); } },
+  { id: "clipboard", label: "剪贴板查词", keywords: "clipboard paste 剪贴板", run: clipboardLookup },
   { id: "library", label: "打开词典库", keywords: "library 词典库", run: () => switchTab("manage") },
   { id: "repair", label: "打开修复工作台", keywords: "repair 修复", run: () => switchTab("repair") },
   { id: "add", label: "添加词典", keywords: "add import 添加", run: () => { switchTab("manage"); openAddModal(); } },

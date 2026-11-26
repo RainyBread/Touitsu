@@ -43,3 +43,12 @@ test("pushRecent dedupes, fronts, and caps", () => {
 test("pushRecent ignores empty", () => {
   assert.deepEqual(S.pushRecent(["a"], "  "), ["a"]);
 });
+
+test("cleanSelection normalizes and rejects bad selections", () => {
+  assert.equal(S.cleanSelection("  猫  "), "猫");
+  assert.equal(S.cleanSelection("引き\n上げる"), "引き 上げる");
+  assert.equal(S.cleanSelection(""), null);
+  assert.equal(S.cleanSelection("   "), null);
+  assert.equal(S.cleanSelection("x".repeat(41)), null);
+  assert.equal(S.cleanSelection(null), null);
+});
