@@ -1,0 +1,107 @@
+# 设计 Token 与标签注册表
+
+> 更新日期：2026-11-26 ｜ 状态：已落地首版（P2，`web/tokens.css` + `core/tags.py`，未提交）
+> 关联：[design-principles.md](design-principles.md)、[operation-logic.md](operation-logic.md)
+> 原则：三层结构「基础 → 语义 → 组件」，界面只消费语义/组件 token，**不硬编码色值/间距**。
+
+## 一、三层结构
+
+- **基础 token**：原始值（灰阶、品牌色、语义色、字体、间距、圆角、阴影、层级、动效）。
+- **语义 token**：角色映射（`bg.page`、`text.primary`、`border.default`、`state.success`…）。深色主题只重映射此层。
+- **组件 token**： usage 映射（搜索框、分段控件、chip、词典卡片、分组容器、结果展开、空状态）。
+
+落地文件：`web/tokens.css`（CSS 变量）；`web/style.css` 仅引用 `var(--…)`。
+
+## 二、基础 token（首版参考值）
+
+### 颜色
+| Token | 值 | 用途 |
+|---|---|---|
+| `color.gray.0` | `#FFFFFF` | 页面/卡片底色 |
+| `color.gray.50` | `#F7F8FA` | 页面/分组背景 |
+| `color.gray.100` | `#EEF0F3` | 悬停/弱分隔 |
+| `color.gray.200` | `#DDE1E6` | 边框/分隔线 |
+| `color.gray.400` | `#9AA3AE` | 占位符/次要图标 |
+| `color.gray.600` | `#5C6673` | 次要文字 |
+| `color.gray.800` | `#2B3138` | 主要文字 |
+| `color.gray.900` | `#171B20` | 标题/强调 |
+| `color.brand.500` | `#2F6FED` | 主按钮/选中/焦点 |
+| `color.brand.50` | `#EAF1FE` | 选中背景/轻提示 |
+| `color.success.500` | `#1F9D55` | 启用/成功 |
+| `color.warning.500` | `#C77700` | 冲突/重复 |
+| `color.danger.500` | `#D64545` | 删除/错误 |
+
+### 字体 / 间距 / 圆角 / 阴影 / 动效
+- 字体栈：`-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC", "Yu Gothic UI", "Meiryo", sans-serif`；正文 14px、辅助 12–13px、搜索框 16px、标题 20–24px。
+- 间距 4px 基数：`space.1=4 … space.10=40`。
+- 圆角：`sm=4 / md=8 / lg=12 / xl=16 / full=999`。
+- 阴影：`sm / md / lg`；层级 `z.dropdown=1000 / sticky=1100 / modal=1200 / toast=1300`。
+- 动效：`fast=120ms / base=180ms / slow=240ms`，`easing=cubic-bezier(.2,0,0,1)`；卡片展开只用 max-height/固定高度+内滚，180ms。
+
+## 三、语义 token（映射）
+
+| 语义 | 映射 | 用途 |
+|---|---|---|
+| `bg.page` | gray.50 | 页面背景 |
+| `bg.surface` | gray.0 | 卡片/面板 |
+| `bg.surfaceHover` | gray.100 | 卡片悬停 |
+| `bg.selected` | brand.50 | 已选标签/选中分组 |
+| `text.primary` | gray.900 | 标题/词条 |
+| `text.secondary` | gray.600 | 释义/辅助 |
+| `text.placeholder` | gray.400 | 搜索占位 |
+| `text.onBrand` | `#FFFFFF` | 主按钮文字 |
+| `border.default` | gray.200 | 卡片/输入边框 |
+| `border.focus` | brand.500 | 焦点环 |
+| `state.success/warning/danger` | 对应语义色 | 启用/重复/错误 |
+| `focus.ring` | `0 0 0 2px brand.50, 0 0 0 4px brand.500` | 键盘焦点 |
+
+**深色主题**（`:root[data-theme="dark"]`，仅重映射语义层）：`bg.page→#111418`、`bg.surface→#1A1F24`、`text.primary→#F2F4F7`、`border.default→#2E353D` 等。
+
+## 四、组件 token（节选）
+
+| 组件 | 关键 token |
+|---|---|
+| 搜索框 | 高 40px（紧凑 36）、`radius.lg`、`font.size.lg`、聚焦 `border.focus`+`focus.ring` |
+| 分段控件 | 高 32px、`radius.md`、默认 gray.100、选中 `bg.surface`+`shadow.sm` |
+| 标签 chip | 高 28px、`radius.full`、内边距 8/12、默认标签浅底+标签色字、选中标签色底+白字 |
+| 词典卡片 | `bg.surface`、`radius.md`、内边距 16、悬停 hover+`shadow.sm`、禁用 opacity .56 |
+| 分组容器 | 标题 sm/semibold/secondary、组距 24、卡片横排间距 12、`flex-wrap`、卡片最小宽 240 |
+| 结果展开 | 外层最大高度固定（`--result-max-height:75vh`）+ `overflow:auto`、展开 180ms |
+| 空状态/提示 | 标题 lg/semibold、说明 sm/secondary、主按钮 brand.500、错误 danger 图标+可操作文案 |
+
+## 五、标签注册表（internal → 显示）
+
+**UI 永不显示内部字段**；未知标签走 `unknown` 兜底。落地：`core/tags.py`（默认 + `data/tag_display.json` 覆盖）、`web/lib/tags.js`（`displayTag()` 纯函数）、`GET/POST /api/tags`。
+
+| 内部 id | 显示名 | 色值 | 浅底 | order |
+|---|---|---|---|---|
+| `ja_zh` | 日中 | `#D64545` | `#FDECEC` | 10 |
+| `zh_ja` | 中日 | `#2F6FED` | `#EAF1FE` | 20 |
+| `ja_ja` | 日日 | `#1F9D55` | `#E8F6EE` | 30 |
+| `dual` | 双解 | `#0E7C86` | `#E6F4F5` | 40 |
+| `grammar` | 语法 | `#8A5CF6` | `#F2EDFE` | 50 |
+| `pitch` | 音调 | `#C77700` | `#FFF3E0` | 60 |
+| `thesaurus` | 类语 | `#B5479A` | `#F8EDF5` | 70 |
+| `kanji` | 汉字 | `#5C6673` | `#EEF0F3` | 80 |
+| `etymology` | 语源 | `#7A6A2F` | `#F3F0E2` | 90 |
+| `other` | 其他 | `#5C6673` | `#EEF0F3` | 100 |
+| `unknown` | 未分类 | `#5C6673` | `#EEF0F3` | 999 |
+
+- 注册表字段：`label / color / bg / order`；`set_tag_display_mapping()` 校验颜色为 `#RGB/#RRGGBB`、label 非空，错误可操作。
+- chip 内必须有可读文字，不只靠颜色区分；文字与底色对比度 ≥ 4.5:1。
+- 运行时由 API 下发，UI 经 `displayTag()` 解析后以 `--chip-color/--chip-bg` 内联注入；未知 id 永不回显为 label。
+
+## 六、可访问性与交互 token
+
+1. 点击目标：桌面最小 28×28，推荐 32×32（`--tap-target:32px`）；移动 ≥ 44×44。
+2. 焦点可见：所有可交互元素有 `focus.ring`（`:focus-visible`），不只靠 hover。
+3. 对比度：正文/背景 ≥ 4.5:1，大字号 ≥ 3:1，标签文字/chip 底 ≥ 4.5:1。
+4. 禁用态：opacity .56 且保留文字对比度。
+5. 动效降级：`prefers-reduced-motion` 关闭非必要动画（token 时长归零）。
+6. 键盘：标签多选支持 Ctrl/Cmd、Shift、全选/清空；匹配模式方向键切换（待实现 P3）。
+
+## 七、落地与验收
+
+- 先定义 20–30 个核心语义 token；浅/深只切语义映射；组件不直接引用色值。✅ 首版已建。
+- 验收检查：是否仍有硬编码颜色/间距、是否出现内部标签字段、同一页面是否重复入口、卡片展开是否稳定、键盘焦点是否完整。
+- 追溯：旧 `style.css` 硬编码（`--bg/--panel/--ink/--accent/--line`）已替换为 token；保留为历史基线，新结论以本文件为准。
