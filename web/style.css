@@ -253,6 +253,13 @@ section { padding: var(--space-4) var(--space-5); max-width: 1100px; margin: 0 a
 
 .graph-wrap { background: var(--bg-surface); border: 1px solid var(--border-default); border-radius: var(--radius-lg); padding: var(--space-3); }
 .sel-bubble { position: fixed; z-index: var(--z-toast); background: var(--border-focus); color: var(--text-on-brand); padding: var(--space-1) var(--space-3); border-radius: var(--radius-full); font-size: var(--font-size-sm); cursor: pointer; box-shadow: var(--shadow-md); }
+.pitch-strip { display: flex; gap: var(--space-5); flex-wrap: wrap; align-items: flex-end; background: var(--bg-surface); border: 1px solid var(--border-default); border-radius: var(--radius-md); padding: var(--space-3) var(--space-4); margin-bottom: var(--space-2); }
+.pitch-word { display: flex; flex-direction: column; gap: var(--space-1); }
+.pitch-morae { display: flex; align-items: flex-end; gap: 2px; }
+.pitch-mora { display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 26px; padding: 0 var(--space-1); border: 1px solid var(--border-default); border-radius: var(--radius-sm); font-size: var(--font-size-sm); background: var(--bg-surface); }
+.pitch-mora.h { transform: translateY(-8px); border-top: 2px solid var(--border-focus); }
+.pitch-mora.nucleus { border-right: 2px solid var(--state-danger); }
+.pitch-meta { font-size: var(--font-size-xs); color: var(--text-secondary); }
 .graph-svg { width: 100%; height: auto; display: block; }
 .graph-edge { stroke: var(--border-default); stroke-width: 1; opacity: .6; }
 .graph-center { fill: var(--bg-selected); stroke: var(--border-focus); stroke-width: 2; }

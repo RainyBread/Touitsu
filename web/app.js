@@ -403,6 +403,7 @@ async function doSearch(q, record = true) {
   }
   if (seq !== searchSeq) return; // a newer search superseded this one
   renderResults(data);
+  renderPitch(q, seq);
   const dictCount = new Set(data.results.map((r) => r.dict_id)).size;
   const tried = data.tried.length > 1 ? `（尝试：${data.tried.join("、")}）` : "";
   $("#status").textContent = data.results.length
@@ -459,6 +460,46 @@ function renderResults(data) {
       idx++;
     });
   }
+}
+
+async function renderPitch(q, seq) {
+  const strip = $("#pitch-strip");
+  let data;
+  try {
+    data = await (await fetch("/api/pitch?q=" + encodeURIComponent(q))).json();
+  } catch {
+    return;
+  }
+  if (seq !== searchSeq) return;
+  strip.innerHTML = "";
+  const usable = (data.morphemes || []).filter((m) => m.nucleus != null && m.pron);
+  if (!data.available || !usable.length) {
+    strip.classList.add("hidden");
+    return;
+  }
+  strip.classList.remove("hidden");
+  usable.forEach((m) => {
+    const morae = TouitsuPitch.splitMorae(m.pron);
+    const pattern = TouitsuPitch.pitchPattern(morae.length, m.nucleus);
+    const label = TouitsuPitch.typeLabel(morae.length, m.nucleus);
+    const word = document.createElement("div");
+    word.className = "pitch-word";
+    const row = document.createElement("div");
+    row.className = "pitch-morae";
+    morae.forEach((mo, i) => {
+      const cell = document.createElement("span");
+      cell.className = "pitch-mora " + (pattern[i] === "H" ? "h" : "l");
+      if (m.nucleus > 0 && i === m.nucleus - 1) cell.classList.add("nucleus");
+      cell.textContent = mo;
+      row.appendChild(cell);
+    });
+    word.appendChild(row);
+    const meta = document.createElement("span");
+    meta.className = "pitch-meta";
+    meta.textContent = `${m.surface}・${label}型 [${m.nucleus}]`;
+    word.appendChild(meta);
+    strip.appendChild(word);
+  });
 }
 
 function stripHtml(html) {
