@@ -1,20 +1,39 @@
-const state = { tags: new Set(), group: "", dicts: [], tagRegistry: {} };
+const state = {
+  dicts: [],
+  tagRegistry: {},
+  ui: loadUI(),
+  anchor: null,
+};
 const $ = (sel) => document.querySelector(sel);
 
+function loadUI() {
+  try {
+    return TouitsuState.normalizeState(JSON.parse(localStorage.getItem("touitsu.ui.v1") || "null"));
+  } catch {
+    return TouitsuState.defaults();
+  }
+}
+function saveUI() {
+  localStorage.setItem("touitsu.ui.v1", JSON.stringify(state.ui));
+}
+function allTagIds() {
+  return TouitsuTags.sortedTags(state.tagRegistry);
+}
 function applyChipColor(el, internal) {
   const d = TouitsuTags.displayTag(internal, state.tagRegistry);
   el.style.setProperty("--chip-color", d.color);
   el.style.setProperty("--chip-bg", d.bg);
   return d;
 }
+function rerunIfQuery() {
+  const q = $("#query").value.trim();
+  if (q) doSearch(q);
+}
 
 const INJECT = `<script>
 (function () {
   function post(m) { parent.postMessage(m, '*'); }
   function measure() {
-    // Force content-driven height so scrollHeight does not track the frame's
-    // own height (dictionary CSS often sets html,body{height:100%}, which
-    // caused an unbounded resize -> measure -> resize feedback loop).
     var de = document.documentElement, b = document.body;
     if (de) de.style.height = 'auto';
     if (b) b.style.height = 'auto';
@@ -47,7 +66,6 @@ function playAudio(url) {
   audioEl.src = url;
   audioEl.play().catch(() => toast("音频播放失败"));
 }
-
 function toast(msg) {
   const t = $("#toast");
   t.textContent = msg;
@@ -67,12 +85,7 @@ window.addEventListener("message", (e) => {
     document.querySelectorAll("#results iframe").forEach((f) => {
       if (f.contentWindow === e.source) {
         const cur = parseInt(f.style.height || "0", 10) || 0;
-        const r = TouitsuMeasure.nextFrameHeight(m.height, {
-          current: cur,
-          max: 1200,
-          padding: 0,
-          epsilon: 2,
-        });
+        const r = TouitsuMeasure.nextFrameHeight(m.height, { current: cur, max: 1200, padding: 0, epsilon: 2 });
         if (r.changed) f.style.height = r.height + "px";
       }
     });
@@ -91,26 +104,151 @@ async function loadDicts() {
     o.textContent = g;
     sel.appendChild(o);
   });
+  sel.value = state.ui.group;
   renderChips();
+  renderSelectedBar();
+  renderTagMode();
+  renderEmptyState();
 }
 
+/* ---- tag panel + selected bar ---- */
 function renderChips() {
   const box = $("#tag-chips");
   box.innerHTML = "";
-  TouitsuTags.sortedTags(state.tagRegistry).forEach((tag) => {
+  const all = allTagIds();
+  all.forEach((tag) => {
     const c = document.createElement("button");
-    c.className = "chip" + (state.tags.has(tag) ? " on" : "");
+    c.className = "chip" + (state.ui.selectedTags.includes(tag) ? " on" : "");
+    c.setAttribute("aria-pressed", state.ui.selectedTags.includes(tag) ? "true" : "false");
     const d = applyChipColor(c, tag);
     c.textContent = d.label;
-    c.onclick = () => {
-      state.tags.has(tag) ? state.tags.delete(tag) : state.tags.add(tag);
+    c.onclick = (e) => {
+      const r = TouitsuTags.applyClick(
+        all, state.ui.selectedTags, tag,
+        { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey }, state.anchor
+      );
+      state.ui.selectedTags = r.selected;
+      state.anchor = r.anchor;
+      saveUI();
       renderChips();
-      if ($("#query").value.trim()) doSearch($("#query").value.trim());
+      renderSelectedBar();
+      rerunIfQuery();
     };
     box.appendChild(c);
   });
 }
 
+function renderSelectedBar() {
+  const bar = $("#selected-bar");
+  bar.innerHTML = "";
+  if (!state.ui.selectedTags.length) {
+    bar.classList.add("hidden");
+    return;
+  }
+  bar.classList.remove("hidden");
+  const label = document.createElement("span");
+  label.className = "sel-label";
+  label.textContent = "已选标签";
+  bar.appendChild(label);
+  state.ui.selectedTags.forEach((tag) => {
+    const c = document.createElement("button");
+    c.className = "chip on";
+    const d = applyChipColor(c, tag);
+    c.textContent = d.label + " ";
+    const x = document.createElement("span");
+    x.className = "x";
+    x.textContent = "×";
+    c.appendChild(x);
+    c.title = "点击移除";
+    c.onclick = () => {
+      state.ui.selectedTags = TouitsuTags.toggleTag(state.ui.selectedTags, tag);
+      saveUI();
+      renderChips();
+      renderSelectedBar();
+      rerunIfQuery();
+    };
+    bar.appendChild(c);
+  });
+  const clear = document.createElement("button");
+  clear.className = "link-btn";
+  clear.textContent = "清空";
+  clear.onclick = () => {
+    state.ui.selectedTags = TouitsuTags.clearSelection();
+    saveUI();
+    renderChips();
+    renderSelectedBar();
+    rerunIfQuery();
+  };
+  bar.appendChild(clear);
+}
+
+function renderTagMode() {
+  document.querySelectorAll("#tag-mode button").forEach((b) => {
+    b.classList.toggle("on", b.dataset.mode === state.ui.tagMode);
+  });
+}
+
+/* ---- empty state: recents + quick tags ---- */
+function renderEmptyState() {
+  const box = $("#empty-state");
+  const q = $("#query").value.trim();
+  if (q) {
+    box.classList.add("hidden");
+    return;
+  }
+  box.classList.remove("hidden");
+  box.innerHTML = "";
+  if (state.ui.recents.length) {
+    const h = document.createElement("div");
+    h.className = "empty-h";
+    h.textContent = "最近查询";
+    box.appendChild(h);
+    const row = document.createElement("div");
+    row.className = "empty-row";
+    state.ui.recents.forEach((w) => {
+      const b = document.createElement("button");
+      b.className = "chip";
+      b.textContent = w;
+      b.onclick = () => {
+        $("#query").value = w;
+        doSearch(w);
+      };
+      row.appendChild(b);
+    });
+    box.appendChild(row);
+  }
+  const h2 = document.createElement("div");
+  h2.className = "empty-h";
+  h2.textContent = "常用标签";
+  box.appendChild(h2);
+  const row2 = document.createElement("div");
+  row2.className = "empty-row";
+  allTagIds().slice(0, 8).forEach((tag) => {
+    const b = document.createElement("button");
+    b.className = "chip";
+    const d = applyChipColor(b, tag);
+    b.textContent = d.label;
+    b.onclick = () => {
+      state.ui.selectedTags = TouitsuTags.toggleTag(state.ui.selectedTags, tag);
+      saveUI();
+      renderChips();
+      renderSelectedBar();
+      setAdvanced(true);
+    };
+    row2.appendChild(b);
+  });
+  box.appendChild(row2);
+}
+
+function setAdvanced(open) {
+  state.ui.advancedOpen = open;
+  saveUI();
+  $("#advanced").classList.toggle("hidden", !open);
+  $("#btn-advanced").setAttribute("aria-expanded", open ? "true" : "false");
+  $("#btn-advanced").classList.toggle("on", open);
+}
+
+/* ---- results ---- */
 function makeSection(dictName, tags, via, htmls) {
   const sec = document.createElement("div");
   sec.className = "dict-section";
@@ -152,11 +290,20 @@ function makeSection(dictName, tags, via, htmls) {
 }
 
 async function doSearch(q) {
-  if (!q) return;
+  if (!q) {
+    renderEmptyState();
+    return;
+  }
   $("#suggest").classList.add("hidden");
+  $("#empty-state").classList.add("hidden");
+  state.ui.recents = TouitsuState.pushRecent(state.ui.recents, q);
+  saveUI();
   const params = new URLSearchParams({ q });
-  if (state.tags.size) params.set("tags", [...state.tags].join(","));
-  if (state.group) params.set("groups", state.group);
+  if (state.ui.selectedTags.length) {
+    params.set("tags", state.ui.selectedTags.join(","));
+    params.set("tag_mode", state.ui.tagMode);
+  }
+  if (state.ui.group) params.set("groups", state.ui.group);
   params.set("use_deinflect", $("#use-deinflect").checked ? "true" : "false");
   $("#status").textContent = "查询中…";
   $("#results").innerHTML = "";
@@ -181,14 +328,17 @@ async function doSearch(q) {
     : `未找到「${q}」${tried}`;
 }
 
+/* ---- suggest ---- */
 let suggestTimer = null;
 $("#query").addEventListener("input", () => {
   clearTimeout(suggestTimer);
   const q = $("#query").value.trim();
   if (!q) {
     $("#suggest").classList.add("hidden");
+    renderEmptyState();
     return;
   }
+  $("#empty-state").classList.add("hidden");
   suggestTimer = setTimeout(async () => {
     const rows = await (await fetch("/api/suggest?q=" + encodeURIComponent(q))).json();
     const box = $("#suggest");
@@ -221,11 +371,32 @@ document.addEventListener("click", (e) => {
   if (!e.target.closest(".searchbar")) $("#suggest").classList.add("hidden");
 });
 $("#btn-search").onclick = () => doSearch($("#query").value.trim());
+$("#btn-advanced").onclick = () => setAdvanced(!state.ui.advancedOpen);
 $("#group-select").onchange = (e) => {
-  state.group = e.target.value;
-  if ($("#query").value.trim()) doSearch($("#query").value.trim());
+  state.ui.group = e.target.value;
+  saveUI();
+  rerunIfQuery();
 };
+$("#tag-all").onclick = () => {
+  state.ui.selectedTags = TouitsuTags.selectAll(allTagIds());
+  saveUI(); renderChips(); renderSelectedBar(); rerunIfQuery();
+};
+$("#tag-invert").onclick = () => {
+  state.ui.selectedTags = TouitsuTags.invertSelection(allTagIds(), state.ui.selectedTags);
+  saveUI(); renderChips(); renderSelectedBar(); rerunIfQuery();
+};
+$("#tag-clear").onclick = () => {
+  state.ui.selectedTags = TouitsuTags.clearSelection();
+  saveUI(); renderChips(); renderSelectedBar(); rerunIfQuery();
+};
+document.querySelectorAll("#tag-mode button").forEach((b) => {
+  b.onclick = () => {
+    state.ui.tagMode = b.dataset.mode;
+    saveUI(); renderTagMode(); rerunIfQuery();
+  };
+});
 
+/* ---- dictionary manager (redesigned in P5) ---- */
 function renderManager() {
   const tbody = $("#dict-table tbody");
   tbody.innerHTML = "";
@@ -255,14 +426,11 @@ function renderManager() {
     tdGroups.appendChild(gIn);
     const tdRes = document.createElement("td");
     tdRes.className = "res-badge";
-    tdRes.textContent = [d.mdd_path ? "mdd" : "", d.css_path ? "css" : ""]
-      .filter(Boolean)
-      .join(" + ") || "—";
+    tdRes.textContent = [d.mdd_path ? "mdd" : "", d.css_path ? "css" : ""].filter(Boolean).join(" + ") || "—";
     tr.append(tdOn, tdName, tdTags, tdGroups, tdRes);
     tbody.appendChild(tr);
   });
 }
-
 async function saveDict(id, body) {
   await fetch("/api/dictionaries/" + id, {
     method: "POST",
@@ -272,7 +440,6 @@ async function saveDict(id, body) {
   toast("已保存");
   await loadDicts();
 }
-
 $("#btn-rescan").onclick = async () => {
   await fetch("/api/rescan", { method: "POST" });
   await loadDicts();
@@ -290,4 +457,5 @@ function switchTab(name) {
   if (name === "manage") renderManager();
 }
 
+setAdvanced(state.ui.advancedOpen);
 loadDicts();

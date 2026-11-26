@@ -140,11 +140,12 @@ def create_app(
     def api_lookup(
         q: str = Query(min_length=1),
         tags: str = "",
+        tag_mode: str = "any",
         groups: str = "",
         dicts: str = "",
         use_deinflect: bool = True,
     ):
-        tag_filter = set(filter(None, tags.split(",")))
+        tag_filter = list(filter(None, tags.split(",")))
         group_filter = set(filter(None, groups.split(",")))
         id_filter = set(filter(None, dicts.split(",")))
         targets = [
@@ -152,7 +153,7 @@ def create_app(
             for d in get_dicts()
             if d["enabled"]
             and (not id_filter or d["id"] in id_filter)
-            and (not tag_filter or tag_filter & set(d["tags"]))
+            and catalog.tags_match(d["tags"], tag_filter, tag_mode)
             and (not group_filter or group_filter & set(d["groups"]))
         ]
         results = []

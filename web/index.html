@@ -18,15 +18,34 @@
 
 <section id="view-search">
   <div class="searchbar">
-    <input id="query" type="text" placeholder="输入单词 / 活用形 / 假名…" autocomplete="off">
+    <input id="query" type="text" placeholder="输入单词 / 活用形 / 假名…回车即搜" autocomplete="off">
     <button id="btn-search">查询</button>
+    <button id="btn-advanced" class="adv-toggle" aria-expanded="false" aria-controls="advanced">高级设置</button>
     <div id="suggest" class="suggest hidden"></div>
   </div>
-  <div id="filters">
-    <div id="tag-chips"></div>
-    <select id="group-select"><option value="">全部分组</option></select>
-    <label class="deinflect-toggle"><input type="checkbox" id="use-deinflect" checked> 活用还原</label>
+
+  <div id="selected-bar" class="selected-bar hidden"></div>
+
+  <div id="advanced" class="advanced hidden">
+    <div class="adv-row">
+      <div id="tag-chips" class="tag-panel"></div>
+      <div class="tag-toolbar">
+        <button id="tag-all" class="link-btn">全选</button>
+        <button id="tag-invert" class="link-btn">反选</button>
+        <button id="tag-clear" class="link-btn">清空</button>
+        <div class="seg" id="tag-mode" role="group" aria-label="标签匹配方式">
+          <button data-mode="any" class="on">任一</button>
+          <button data-mode="all">全部</button>
+        </div>
+      </div>
+    </div>
+    <div class="adv-row">
+      <select id="group-select" aria-label="词典分组"><option value="">全部分组</option></select>
+      <label class="deinflect-toggle"><input type="checkbox" id="use-deinflect" checked> 活用还原</label>
+    </div>
   </div>
+
+  <div id="empty-state" class="empty-state hidden"></div>
   <div id="status" class="status"></div>
   <div id="results"></div>
 </section>
@@ -45,6 +64,7 @@
 <div id="toast" class="toast hidden"></div>
 <script src="lib/measure.js"></script>
 <script src="lib/tags.js"></script>
+<script src="lib/searchstate.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -4,8 +4,17 @@ from touitsu.core.catalog import (
     infer_tags,
     list_dictionaries,
     scan_catalog,
+    tags_match,
     update_dictionary,
 )
+
+
+def test_tags_match_any_all():
+    assert tags_match(["grammar", "pitch"], [], "any") is True
+    assert tags_match(["grammar"], ["grammar", "pitch"], "any") is True
+    assert tags_match(["grammar"], ["grammar", "pitch"], "all") is False
+    assert tags_match(["grammar", "pitch"], ["grammar", "pitch"], "all") is True
+    assert tags_match(["other"], ["grammar"], "any") is False
 
 
 @pytest.fixture()

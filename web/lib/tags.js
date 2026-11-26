@@ -1,6 +1,8 @@
-/* Tag display helpers (pure). UMD: browser window.TouitsuTags + CommonJS.
- * The UI resolves every internal tag through displayTag(); raw internal
- * ids never reach the screen. */
+/* Tag display + selection helpers (pure). UMD: window.TouitsuTags + CommonJS.
+ * Display: the UI resolves every internal tag through displayTag(); raw
+ * internal ids never reach the screen.
+ * Selection: ordered-array reducers for efficient multi-select (toggle,
+ * ctrl/cmd, shift-range, select-all/clear/invert). */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory();
   else root.TouitsuTags = factory();
@@ -28,5 +30,66 @@
       });
   }
 
-  return { displayTag: displayTag, sortedTags: sortedTags, UNKNOWN: UNKNOWN };
+  /* ---- selection reducers (selected is an ordered array of tag ids) ---- */
+
+  function toggleTag(selected, tag) {
+    var i = selected.indexOf(tag);
+    if (i >= 0) {
+      return selected.slice(0, i).concat(selected.slice(i + 1));
+    }
+    return selected.concat([tag]);
+  }
+
+  function selectAll(allTags) {
+    return allTags.slice();
+  }
+
+  function clearSelection() {
+    return [];
+  }
+
+  function invertSelection(allTags, selected) {
+    return allTags.filter(function (t) { return selected.indexOf(t) < 0; });
+  }
+
+  function rangeBetween(allTags, anchor, target) {
+    var a = allTags.indexOf(anchor);
+    var b = allTags.indexOf(target);
+    if (a < 0 || b < 0) return [target];
+    var lo = Math.min(a, b), hi = Math.max(a, b);
+    return allTags.slice(lo, hi + 1);
+  }
+
+  function union(selected, extra) {
+    var out = selected.slice();
+    extra.forEach(function (t) { if (out.indexOf(t) < 0) out.push(t); });
+    return out;
+  }
+
+  /* Main click reducer.
+   * mods: { ctrl: bool (ctrl/cmd), shift: bool }, anchor: last clicked tag.
+   * - shift + anchor: range select (ctrl => union, else replace).
+   * - otherwise: toggle the tag (plain click toggles, keeping others).
+   * Returns { selected, anchor }. */
+  function applyClick(allTags, selected, tag, mods, anchor) {
+    mods = mods || {};
+    if (mods.shift && anchor != null && allTags.indexOf(anchor) >= 0) {
+      var range = rangeBetween(allTags, anchor, tag);
+      var next = mods.ctrl ? union(selected, range) : range;
+      return { selected: next, anchor: anchor };
+    }
+    return { selected: toggleTag(selected, tag), anchor: tag };
+  }
+
+  return {
+    UNKNOWN: UNKNOWN,
+    displayTag: displayTag,
+    sortedTags: sortedTags,
+    toggleTag: toggleTag,
+    selectAll: selectAll,
+    clearSelection: clearSelection,
+    invertSelection: invertSelection,
+    rangeBetween: rangeBetween,
+    applyClick: applyClick,
+  };
 });

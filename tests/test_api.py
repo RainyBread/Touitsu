@@ -100,3 +100,14 @@ def test_set_tag_endpoint(client):
     assert r.json()["label"] == "日中辞典"
     bad = client.post("/api/tags/ja_zh", json={"color": "red"})
     assert bad.status_code == 400
+
+
+def test_lookup_tag_mode(client):
+    did = client.get("/api/dictionaries").json()[0]["id"]
+    client.post(f"/api/dictionaries/{did}", json={"tags": ["grammar", "pitch"]})
+    any_r = client.get("/api/lookup", params={"q": "猫", "tags": "grammar,pitch", "tag_mode": "any"}).json()
+    all_r = client.get("/api/lookup", params={"q": "猫", "tags": "grammar,pitch", "tag_mode": "all"}).json()
+    none_r = client.get("/api/lookup", params={"q": "猫", "tags": "grammar,kanji", "tag_mode": "all"}).json()
+    assert any_r["results"]
+    assert all_r["results"]
+    assert none_r["results"] == []

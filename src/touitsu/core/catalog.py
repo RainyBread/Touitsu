@@ -38,6 +38,21 @@ def infer_tags(name: str) -> list[str]:
     return tags or ["other"]
 
 
+def tags_match(dict_tags: list[str], wanted: list[str], mode: str = "any") -> bool:
+    """Pure: does a dictionary's tags satisfy the wanted filter?
+
+    mode 'any' => intersection non-empty; 'all' => wanted is a subset.
+    Empty wanted always matches.
+    """
+    if not wanted:
+        return True
+    have = set(dict_tags)
+    want = set(wanted)
+    if mode == "all":
+        return want <= have
+    return bool(want & have)
+
+
 def dict_id_for(mdx_path: str | Path) -> str:
     return hashlib.sha1(str(Path(mdx_path).resolve()).encode("utf-8")).hexdigest()[:12]
 
