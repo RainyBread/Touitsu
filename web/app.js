@@ -1,18 +1,12 @@
-const TAG_LABELS = {
-  pitch: "音调",
-  thesaurus: "类语",
-  ja_ja: "日日",
-  ja_zh: "日中",
-  zh_ja: "中日",
-  dual: "双解",
-  grammar: "语法",
-  kanji: "汉字",
-  etymology: "语源",
-  other: "其他",
-};
-
-const state = { tags: new Set(), group: "", dicts: [] };
+const state = { tags: new Set(), group: "", dicts: [], tagRegistry: {} };
 const $ = (sel) => document.querySelector(sel);
+
+function applyChipColor(el, internal) {
+  const d = TouitsuTags.displayTag(internal, state.tagRegistry);
+  el.style.setProperty("--chip-color", d.color);
+  el.style.setProperty("--chip-bg", d.bg);
+  return d;
+}
 
 const INJECT = `<script>
 (function () {
@@ -87,6 +81,7 @@ window.addEventListener("message", (e) => {
 
 async function loadDicts() {
   state.dicts = await (await fetch("/api/dictionaries")).json();
+  state.tagRegistry = await (await fetch("/api/tags")).json();
   const groups = [...new Set(state.dicts.flatMap((d) => d.groups))];
   const sel = $("#group-select");
   sel.innerHTML = '<option value="">全部分组</option>';
@@ -102,10 +97,11 @@ async function loadDicts() {
 function renderChips() {
   const box = $("#tag-chips");
   box.innerHTML = "";
-  Object.entries(TAG_LABELS).forEach(([tag, label]) => {
+  TouitsuTags.sortedTags(state.tagRegistry).forEach((tag) => {
     const c = document.createElement("button");
     c.className = "chip" + (state.tags.has(tag) ? " on" : "");
-    c.textContent = label;
+    const d = applyChipColor(c, tag);
+    c.textContent = d.label;
     c.onclick = () => {
       state.tags.has(tag) ? state.tags.delete(tag) : state.tags.add(tag);
       renderChips();
@@ -127,7 +123,8 @@ function makeSection(dictName, tags, via, htmls) {
   tags.forEach((t) => {
     const s = document.createElement("span");
     s.className = "tag";
-    s.textContent = TAG_LABELS[t] || t;
+    const d = applyChipColor(s, t);
+    s.textContent = d.label;
     head.appendChild(s);
   });
   if (via) {

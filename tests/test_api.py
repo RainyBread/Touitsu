@@ -86,3 +86,17 @@ def test_rewrite_sound():
     out = rewrite_html(html, "abc", None)
     assert "/api/resource/abc?name=audio%2Fx.mp3" in out
     assert "sound://" not in out
+
+
+def test_tags_endpoint(client):
+    reg = client.get("/api/tags").json()
+    assert reg["ja_zh"]["label"] == "日中"
+    assert "unknown" in reg
+
+
+def test_set_tag_endpoint(client):
+    r = client.post("/api/tags/ja_zh", json={"label": "日中辞典", "color": "#AA0000"})
+    assert r.status_code == 200
+    assert r.json()["label"] == "日中辞典"
+    bad = client.post("/api/tags/ja_zh", json={"color": "red"})
+    assert bad.status_code == 400

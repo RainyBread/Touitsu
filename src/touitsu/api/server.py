@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from ..core import catalog, lookup
+from ..core import catalog, lookup, tags
 from ..core.japanese import deinflect
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -59,6 +59,13 @@ class DictUpdate(BaseModel):
     enabled: bool | None = None
 
 
+class TagUpdate(BaseModel):
+    label: str | None = None
+    color: str | None = None
+    bg: str | None = None
+    order: int | None = None
+
+
 def create_app(
     data_dir: str | Path | None = None,
     source_dirs: list[str] | None = None,
@@ -67,6 +74,7 @@ def create_app(
     data_dir.mkdir(parents=True, exist_ok=True)
     index_dir = data_dir / "index"
     catalog_db = str(data_dir / "catalog.db")
+    tag_config = str(data_dir / "tag_display.json")
     if source_dirs is None:
         source_dirs = [str(ROOT.parent / "mdicts"), str(ROOT.parent / "mdict2")]
     catalog.scan_catalog(source_dirs, catalog_db)
@@ -98,6 +106,19 @@ def create_app(
     @app.get("/api/dictionaries")
     def api_dictionaries():
         return get_dicts()
+
+    @app.get("/api/tags")
+    def api_tags():
+        return tags.get_tag_display(tag_config)
+
+    @app.post("/api/tags/{internal}")
+    def api_set_tag(internal: str, body: TagUpdate):
+        try:
+            return tags.set_tag_display_mapping(
+                tag_config, internal, body.label, body.color, body.bg, body.order
+            )
+        except ValueError as e:
+            raise HTTPException(400, str(e))
 
     @app.post("/api/dictionaries/{dict_id}")
     def api_update_dict(dict_id: str, body: DictUpdate):
