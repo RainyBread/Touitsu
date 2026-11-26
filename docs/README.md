@@ -13,6 +13,7 @@
 | [search-experience.md](search-experience.md) | 候选词分区、防抖异步、内联释义、多词典并列、划词跳转、历史栈、频率权重、性能降级 | 设计方向（部分待实现） |
 | [side-panels.md](side-panels.md) | 侧栏/抽屉/轨道/上下文面板的职责边界、书架层板次序、相关性线索、状态记忆、桌面/移动降级、键盘可达性 | 设计方向（待实现） |
 | [mdx-hot-add.md](mdx-hot-add.md) | MDX 热添加全链路：扫描→元数据→注册→增量索引→热挂载层板→高亮；不重启/不打断、冲突处理、异常提示、索引迁移 | 设计方向（待实现 P5） |
+| [migration-cloudflare.md](migration-cloudflare.md) | Cloudflare Pages 静态迁移：架构拆分、版权红线、导出管线+客户端检索、部署步骤、准备清单 | 准备中（关键项待确认） |
 | [open-questions.md](open-questions.md) | 仍需产品确认的决策项 | 待确认 |
 
 ## 实现状态图例

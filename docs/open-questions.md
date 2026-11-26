@@ -30,6 +30,11 @@
 | 23 | 移动端探索模式降级 | 纵向树 / 抽屉式层级 | 分步纵向树/抽屉，不做缩小星图 | design-principles 八 |
 | 24 | 是否允许用户固定节点位置 | 允许拖拽固定 / 纯确定性布局 | 首版纯确定性，不允许自由拖拽 | design-principles 八 |
 | 25 | 卡片高度阈值取值 | 75vh / 固定 px / 自适应 | 沿用 --result-max-height:75vh，低于则全展开无滚动条 | design-tokens 九 |
+| 26 | 公开站词典范围（版权，阻塞） | 仅开放许可（Wiktionary/JMdict）/ 全部（侵权风险） | 仅开放许可词典，商业词典留本地 | migration-cloudflare 二 |
+| 27 | 静态检索引擎 | A: FlexSearch+JSON / B: SQLite-wasm | A 轻量；大词典/全文倾向 B | migration-cloudflare 三 |
+| 28 | 静态站音频处理 | 仅开放词典音频 / 压缩外链 / 省略 | 受 25MiB/文件限制，先省略或外链 | migration-cloudflare 三 |
+| 29 | 静态站功能范围 | 仅查词 / 含星图并置 / 含全文 | 查词+星图并置；修复/热添加/管理留本地 | migration-cloudflare 一 |
+| 30 | 部署方式 | wrangler CLI / Git 集成 | CLI 先行 | migration-cloudflare 四 |
 
 ## 组件职责边界与降级形态（每引入新组件须登记）
 
