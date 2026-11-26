@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from ..core import catalog, config, lookup, readings, repair, tags
+from ..core import catalog, config, frequency, lookup, readings, repair, tags
 from ..core.japanese import deinflect
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -215,6 +215,12 @@ def create_app(
         d = find_dict(dict_id)
         return repair.diagnose_dictionary(d["mdx_path"])
 
+    @app.post("/api/frequency/build")
+    def api_build_frequency():
+        return frequency.build_frequency_index(
+            str(index_dir), catalog_db, str(data_dir / "frequency.db")
+        )
+
     @app.post("/api/repair/{dict_id}")
     def api_repair(dict_id: str, body: RepairRequest):
         d = find_dict(dict_id)
@@ -280,18 +286,21 @@ def create_app(
 
     @app.get("/api/suggest")
     def api_suggest(q: str = Query(min_length=1), limit: int = 12):
+        freq_db = str(data_dir / "frequency.db")
+        frequency.ensure_frequency_index(str(index_dir), catalog_db, freq_db)
+        fmap = frequency.frequency_map(freq_db)
         out = []
         seen = set()
+        cap = max(limit * 5, 60)
         for d in get_dicts():
             if not d["enabled"]:
                 continue
-            for key in lookup.lookup_prefix(d["mdx_path"], q, str(index_dir), limit):
+            for key in lookup.lookup_prefix(d["mdx_path"], q, str(index_dir), cap):
                 if key not in seen:
                     seen.add(key)
                     out.append({"key": key, "dict_name": d["name"]})
-                if len(out) >= limit:
-                    return out
-        return out
+        out = frequency.rank_by_frequency(out, fmap, lambda x: x["key"])
+        return out[:limit]
 
     @app.get("/api/resource/{dict_id}")
     def api_resource(dict_id: str, name: str):

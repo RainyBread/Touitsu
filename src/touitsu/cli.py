@@ -93,5 +93,13 @@ def repair_cmd(
     ))
 
 
+@app.command()
+def frequency(index_dir: str = "data/index", catalog_db: str = "data/catalog.db", output_db: str = "data/frequency.db"):
+    """Build word-frequency (dictionary-coverage) index for ranking."""
+    from .core import frequency as fq
+
+    typer.echo(json.dumps(fq.build_frequency_index(index_dir, catalog_db, output_db), ensure_ascii=False))
+
+
 if __name__ == "__main__":
     app()
