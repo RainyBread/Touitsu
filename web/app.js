@@ -365,6 +365,10 @@ async function doSearch(q, record = true) {
 
 function renderResults(data) {
   $("#results").innerHTML = "";
+  if (state.ui.resultView === "graph") {
+    renderGraph(data);
+    return;
+  }
   if (state.ui.resultView === "cluster") {
     TouitsuLibrary.clusterResults(data.results).forEach((cl) => {
       const wrap = document.createElement("div");
@@ -401,6 +405,109 @@ function renderResults(data) {
     );
   }
 }
+
+function stripHtml(html) {
+  const tmp = document.createElement("div");
+  tmp.innerHTML = html;
+  return (tmp.textContent || "").replace(/\s+/g, " ").trim();
+}
+function showGraphTip(evt, d) {
+  const tip = $("#graph-tip");
+  tip.innerHTML = "";
+  const name = document.createElement("div");
+  name.className = "tip-name";
+  name.textContent = d.name;
+  const key = document.createElement("div");
+  key.className = "tip-key";
+  key.textContent = d.key;
+  const snip = document.createElement("div");
+  snip.className = "tip-snip";
+  snip.textContent = stripHtml(d.html).slice(0, 60);
+  tip.append(name, key, snip);
+  tip.classList.remove("hidden");
+  tip.style.left = evt.clientX + 12 + "px";
+  tip.style.top = evt.clientY + 12 + "px";
+}
+function hideGraphTip() {
+  $("#graph-tip").classList.add("hidden");
+}
+function openEntryPanel(d) {
+  $("#entry-panel-title").textContent = d.name + " · " + d.key;
+  const f = $("#entry-panel-frame");
+  f.srcdoc = d.html + INJECT;
+  $("#entry-panel").classList.remove("hidden");
+  $("#entry-panel-close").focus();
+}
+function closeEntryPanel() {
+  $("#entry-panel").classList.add("hidden");
+}
+function renderGraph(data) {
+  const NS = "http://www.w3.org/2000/svg";
+  const g = TouitsuGraph.radialLayout(data.results, state.tagRegistry, {
+    query: data.query, width: 900, height: 620, cap: 6,
+  });
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", `0 0 ${g.width} ${g.height}`);
+  svg.setAttribute("class", "graph-svg");
+  const pos = { center: [g.cx, g.cy] };
+  g.categories.forEach((c) => {
+    pos["cat:" + c.tag] = [c.x, c.y];
+    c.dicts.forEach((d, j) => (pos["dict:" + d.dict_id + ":" + j] = [d.x, d.y]));
+  });
+  g.edges.forEach((e) => {
+    const a = pos[e.from], b = pos[e.to];
+    if (!a || !b) return;
+    const ln = document.createElementNS(NS, "line");
+    ln.setAttribute("x1", a[0]); ln.setAttribute("y1", a[1]);
+    ln.setAttribute("x2", b[0]); ln.setAttribute("y2", b[1]);
+    ln.setAttribute("class", "graph-edge");
+    svg.appendChild(ln);
+  });
+  const mkNode = (x, y, r, cls, fill) => {
+    const c = document.createElementNS(NS, "circle");
+    c.setAttribute("cx", x); c.setAttribute("cy", y); c.setAttribute("r", r);
+    c.setAttribute("class", cls);
+    if (fill) c.setAttribute("fill", fill);
+    return c;
+  };
+  const mkText = (x, y, text, cls) => {
+    const t = document.createElementNS(NS, "text");
+    t.setAttribute("x", x); t.setAttribute("y", y);
+    t.setAttribute("class", cls);
+    t.textContent = text;
+    return t;
+  };
+  svg.appendChild(mkNode(g.cx, g.cy, 30, "graph-center"));
+  svg.appendChild(mkText(g.cx, g.cy + 4, g.query.slice(0, 6), "graph-center-label"));
+  g.categories.forEach((c) => {
+    svg.appendChild(mkNode(c.x, c.y, 20, "graph-cat", c.color));
+    svg.appendChild(mkText(c.x, c.y + 4, c.label, "graph-cat-label"));
+    c.dicts.forEach((d) => {
+      const grp = document.createElementNS(NS, "g");
+      grp.setAttribute("class", "graph-dict");
+      grp.appendChild(mkNode(d.x, d.y, 12, "graph-dict-node"));
+      grp.appendChild(mkText(d.x, d.y - 16, d.name.slice(0, 10), "graph-dict-label"));
+      grp.addEventListener("mousemove", (e) => showGraphTip(e, d));
+      grp.addEventListener("mouseleave", hideGraphTip);
+      grp.addEventListener("click", () => { hideGraphTip(); openEntryPanel(d); });
+      svg.appendChild(grp);
+    });
+    if (c.aggregate) {
+      const a = c.aggregate;
+      svg.appendChild(mkNode(a.x, a.y, 14, "graph-aggregate"));
+      svg.appendChild(mkText(a.x, a.y + 4, "+" + a.count, "graph-aggregate-label"));
+    }
+  });
+  const wrap = document.createElement("div");
+  wrap.className = "graph-wrap";
+  wrap.appendChild(svg);
+  const hint = document.createElement("div");
+  hint.className = "hint";
+  hint.textContent = "星图（只读原型）：中心=查询词，第一圈=分类，第二圈=词典；悬停看摘要，点击进完整词条。";
+  wrap.appendChild(hint);
+  $("#results").appendChild(wrap);
+}
+$("#entry-panel-close").onclick = closeEntryPanel;
 
 function renderNoResult(q) {
   const box = document.createElement("div");
@@ -990,6 +1097,7 @@ document.querySelectorAll("#result-view button").forEach((b) => {
 });
 document.addEventListener("keydown", (e) => {
   const inField = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+  if (e.key === "Escape") { closeEntryPanel(); }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
     e.preventDefault();
     openPalette();

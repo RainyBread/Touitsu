@@ -64,6 +64,7 @@
     <div class="seg" id="result-view" role="group" aria-label="结果布局">
       <button data-view="list" class="on">列表</button>
       <button data-view="cluster">并置</button>
+      <button data-view="graph">星图</button>
     </div>
   </div>
   <div id="status" class="status"></div>
@@ -131,12 +132,21 @@
 </div>
 
 <div id="toast" class="toast hidden"></div>
+<div id="graph-tip" class="graph-tip hidden"></div>
+<div id="entry-panel" class="entry-panel hidden" role="dialog" aria-label="完整词条">
+  <div class="entry-panel-head">
+    <span id="entry-panel-title" class="name"></span>
+    <button id="entry-panel-close" class="link-btn" aria-label="关闭">×</button>
+  </div>
+  <iframe id="entry-panel-frame" title="完整词条"></iframe>
+</div>
 <script src="lib/measure.js"></script>
 <script src="lib/tags.js"></script>
 <script src="lib/searchstate.js"></script>
 <script src="lib/library.js"></script>
 <script src="lib/history.js"></script>
 <script src="lib/commands.js"></script>
+<script src="lib/graph.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

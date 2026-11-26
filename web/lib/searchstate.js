@@ -49,7 +49,7 @@
       recents: uniq(asArray(raw.recents)).slice(0, MAX_RECENTS),
       advancedOpen: typeof raw.advancedOpen === "boolean" ? raw.advancedOpen : base.advancedOpen,
       theme: raw.theme === "dark" ? "dark" : "light",
-      resultView: raw.resultView === "cluster" ? "cluster" : "list",
+      resultView: ["cluster", "graph"].indexOf(raw.resultView) >= 0 ? raw.resultView : "list",
     };
   }
 

@@ -251,6 +251,28 @@ section { padding: var(--space-4) var(--space-5); max-width: 1100px; margin: 0 a
 .palette-item { padding: var(--space-2) var(--space-4); cursor: pointer; font-size: var(--font-size-md); }
 .palette-item.sel, .palette-item:hover { background: var(--bg-selected); }
 
+.graph-wrap { background: var(--bg-surface); border: 1px solid var(--border-default); border-radius: var(--radius-lg); padding: var(--space-3); }
+.graph-svg { width: 100%; height: auto; display: block; }
+.graph-edge { stroke: var(--border-default); stroke-width: 1; opacity: .6; }
+.graph-center { fill: var(--bg-selected); stroke: var(--border-focus); stroke-width: 2; }
+.graph-center-label { fill: var(--text-primary); font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); text-anchor: middle; }
+.graph-cat { stroke: var(--bg-surface); stroke-width: 2; }
+.graph-cat-label { fill: var(--text-on-brand); font-size: var(--font-size-xs); text-anchor: middle; }
+.graph-dict { cursor: pointer; }
+.graph-dict-node { fill: var(--bg-surface); stroke: var(--border-focus); stroke-width: 1.5; }
+.graph-dict:hover .graph-dict-node { fill: var(--bg-selected); }
+.graph-dict-label { fill: var(--text-secondary); font-size: var(--font-size-xs); text-anchor: middle; }
+.graph-aggregate { fill: var(--bg-surface-hover); stroke: var(--text-placeholder); stroke-dasharray: 3 2; }
+.graph-aggregate-label { fill: var(--text-secondary); font-size: var(--font-size-xs); text-anchor: middle; }
+.graph-tip { position: fixed; z-index: var(--z-dropdown); background: var(--bg-surface); border: 1px solid var(--border-default); border-radius: var(--radius-md); box-shadow: var(--shadow-md); padding: var(--space-2) var(--space-3); max-width: 280px; pointer-events: none; }
+.tip-name { font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); }
+.tip-key { font-size: var(--font-size-xs); color: var(--text-secondary); }
+.tip-snip { font-size: var(--font-size-xs); color: var(--text-secondary); margin-top: var(--space-1); }
+.entry-panel { position: fixed; top: 0; right: 0; height: 100vh; width: min(560px, 94vw); background: var(--bg-surface); box-shadow: var(--shadow-lg); z-index: var(--z-modal); display: flex; flex-direction: column; border-left: 1px solid var(--border-default); }
+.entry-panel-head { display: flex; align-items: center; justify-content: space-between; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border-default); }
+.entry-panel-head .name { font-weight: var(--font-weight-semibold); }
+#entry-panel-frame { flex: 1; width: 100%; border: none; background: var(--bg-surface); }
+
 .toast {
   position: fixed; bottom: var(--space-6); left: 50%; transform: translateX(-50%);
   background: var(--color-gray-800); color: var(--text-on-brand);
