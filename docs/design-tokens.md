@@ -155,3 +155,24 @@
 - 动效遵循 `prefers-reduced-motion`：关闭逐层生长动画，直接呈现最终布局。
 - 深色主题随语义层重映射；节点/边不只靠颜色区分（聚合节点有「+N」文字，强/弱有线宽差异）。
 - 落地：先只读原型（确定性径向布局 + 节点阈值），归入后续探索模式里程碑。
+
+## 十、优先组件池 token（少按钮、多空间）
+
+组件池见 design-principles 十二。每个组件只消费语义/组件 token；引入前须过三问自检（省了哪一步/表达什么关系/收起是否安静），并在 open-questions 登记职责边界与降级形态。
+
+| 组件 | 关键 token | 收起/降级 |
+|---|---|---|
+| 可收起侧栏（collapsible sidebar） | `bg.surface`、`border.default`、宽 `space.10`×n、`z.sticky` | 收起为把手（≥`--tap-target`），记忆展开态 |
+| 横向 chip 轨道（chip rail） | chip 高 `--chip-height`、`radius.full`、`gap space.2`、横向 `overflow-x:auto` | 窄屏横滑不换行；溢出渐隐提示 |
+| 滑动分段控件（segmented） | 高 `--segment-height`、`radius.md`、选中 `bg.surface`+`shadow.sm` | 键盘方向键切换 |
+| 抽屉/侧滑面板（drawer/slide-over） | `bg.surface`、`shadow.lg`、`z.modal`、宽 min(480px,92vw) | 移动端底部抽屉；Esc 关闭、焦点陷阱 |
+| 分栏对比（split compare） | `gap space.3`、栏最小宽 280px、`flex-wrap` | 窄屏纵向折叠 |
+| 径向关系图（radial graph） | 节点/边 token 见第九节 | 移动端纵向树；reduced-motion 直出 |
+| 命令面板（command palette） | `bg.surface`、`shadow.lg`、`radius.lg`、`z.modal` | Ctrl+K 唤出，Esc 关闭 |
+| 上下文浮层（context popover） | `bg.surface`、`shadow.md`、`radius.md`、`z.dropdown` | 点击外部/Esc 关闭，不常驻 |
+| 聚合节点「+N」（aggregate） | `bg.surfaceHover`、`text.secondary`、`radius.full`、可读「+N 部」 | 点击展开子节点 |
+
+- 动效统一 `motion.duration.fast/base`、`motion.easing.standard`；`prefers-reduced-motion` 归零。
+- 焦点环 `focus.ring` 覆盖所有可交互组件；点击目标 ≥ `--tap-target`。
+- 深色随语义层重映射；不新增硬编码色值/间距。
+- 安静原则：侧板/浮层收起后不占视觉空间，主区保持默认克制密度。
