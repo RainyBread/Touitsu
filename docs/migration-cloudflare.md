@@ -1,6 +1,6 @@
 # 迁移到 Cloudflare Pages（静态查询站）
 
-> 更新日期：2026-11-26 ｜ 状态：准备中（关键项待确认，见 open-questions）
+> 更新日期：2026-11-26 ｜ 状态：准备中（关键项已确认：仅开放许可词典 / FlexSearch+JSON / 首版省略音频）
 > 目标：把 Touitsu 作为**静态网页**部署到 Cloudflare Pages，供他人在线查词。
 
 ## 一、根本约束：静态 vs 现有架构
