@@ -51,3 +51,9 @@ test("REGRESSION: repeated identical measurements never accumulate padding", () 
   }
   assert.equal(current, 300);
 });
+
+test("short content fully expands without scroll; tall content scrolls", () => {
+  assert.equal(nextFrameHeight(300, { max: 1200 }).scroll, false);
+  assert.equal(nextFrameHeight(1200, { max: 1200 }).scroll, false);
+  assert.equal(nextFrameHeight(5000, { max: 1200 }).scroll, true);
+});

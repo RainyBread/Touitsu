@@ -24,7 +24,8 @@
     var epsilon = opts.epsilon == null ? 2 : opts.epsilon;
     var target = Math.min(Math.max(measured + padding, min), max);
     var changed = Math.abs(target - current) > epsilon;
-    return { height: target, changed: changed };
+    var scroll = measured + padding > max;
+    return { height: target, changed: changed, scroll: scroll };
   }
 
   return { nextFrameHeight: nextFrameHeight };

@@ -155,7 +155,7 @@ section { padding: var(--space-4) var(--space-5); max-width: 1100px; margin: 0 a
 .dict-head .arrow { margin-left: auto; color: var(--text-placeholder); }
 .dict-body iframe {
   width: 100%; border: none; display: block; min-height: 60px;
-  max-height: var(--result-max-height); overflow: auto; background: var(--bg-surface);
+  max-height: var(--result-max-height); overflow: hidden; background: var(--bg-surface);
 }
 .dict-section.collapsed .dict-body { display: none; }
 

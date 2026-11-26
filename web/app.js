@@ -98,6 +98,7 @@ window.addEventListener("message", (e) => {
         const cur = parseInt(f.style.height || "0", 10) || 0;
         const r = TouitsuMeasure.nextFrameHeight(m.height, { current: cur, max: 1200, padding: 0, epsilon: 2 });
         if (r.changed) f.style.height = r.height + "px";
+        f.style.overflow = r.scroll ? "auto" : "hidden";
       }
     });
   }
