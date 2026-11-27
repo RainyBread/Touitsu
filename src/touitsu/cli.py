@@ -101,5 +101,33 @@ def frequency(index_dir: str = "data/index", catalog_db: str = "data/catalog.db"
     typer.echo(json.dumps(fq.build_frequency_index(index_dir, catalog_db, output_db), ensure_ascii=False))
 
 
+@app.command()
+def serve(port: int = 8765, data_dir: str = "data", host: str = typer.Option(None, help="覆盖绑定地址")):
+    """Start the server per network mode (localhost/lan/off) and print access info."""
+    import uvicorn
+    from pathlib import Path as _P
+    from .core import config as cfg, network
+    from .api.server import create_app
+
+    config_path = str(_P(data_dir) / "config.json")
+    net = cfg.get_config(config_path)["network"]
+    mode = net["mode"]
+    bind = host or network.resolve_bind(mode)
+    app = create_app(data_dir=data_dir)
+    if mode == "lan":
+        addr = network.lan_address()
+        token = network.get_pairing_token(data_dir)
+        typer.echo(f"模式: 局域网 (bind {bind}:{port})")
+        if addr:
+            typer.echo(f"局域网地址: http://{addr}:{port}")
+        typer.echo(f"mDNS 名: http://{net['mdns_name']}.local:{port}（需系统/路由支持）")
+        typer.echo(f"配对 token（写操作一次性配对）: {token}")
+        typer.echo("移动端默认只读；写操作需配对 token + 二次确认。不支持公网暴露/HTTPS 高级 API。")
+    else:
+        typer.echo(f"模式: {mode} (bind {bind}:{port})")
+        typer.echo(f"本地地址: http://127.0.0.1:{port}")
+    uvicorn.run(app, host=bind, port=port)
+
+
 if __name__ == "__main__":
     app()

@@ -52,6 +52,84 @@ function rerunIfQuery() {
   if (q) doSearch(q, false);
 }
 
+/* ---- network mode / pairing / config ---- */
+state.config = { ranking: { frequency: { enabled: false } } };
+state.network = { mode: "localhost", pairing_required: false };
+state.remote = false;
+state.readOnly = false;
+
+const _origFetch = window.fetch.bind(window);
+window.fetch = (url, opts = {}) => {
+  const method = (opts.method || "GET").toUpperCase();
+  const u = typeof url === "string" ? url : (url.url || "");
+  const isWrite = u.startsWith("/api/") && method !== "GET" && u !== "/api/scan";
+  if (isWrite && state.readOnly) {
+    toast("只读模式：请先配对设备");
+    return Promise.reject(new Error("readonly"));
+  }
+  if (isWrite && state.remote) {
+    if (!window.confirm("确认执行此写操作？")) return Promise.reject(new Error("cancelled"));
+    opts.headers = Object.assign({}, opts.headers, {
+      "X-Touitsu-Token": localStorage.getItem("touitsu.token") || "",
+    });
+  }
+  return _origFetch(url, opts);
+};
+
+async function loadConfig() {
+  try { state.config = await (await _origFetch("/api/config")).json(); } catch {}
+  try { state.network = await (await _origFetch("/api/network")).json(); } catch {}
+  const h = location.hostname;
+  state.remote = !["localhost", "127.0.0.1", "::1", ""].includes(h);
+  const paired = !!localStorage.getItem("touitsu.token");
+  state.readOnly = state.remote && state.network.pairing_required && !paired;
+  document.body.classList.toggle("readonly", state.readOnly);
+  renderPairBanner();
+  renderFreqToggle();
+}
+function renderPairBanner() {
+  $("#pair-banner").classList.toggle("hidden", !state.readOnly);
+}
+function renderFreqToggle() {
+  const cb = $("#freq-enabled");
+  if (cb) cb.checked = !!(state.config.ranking && state.config.ranking.frequency.enabled);
+}
+function idleFetchFrequency(q) {
+  if (!(state.config.ranking && state.config.ranking.frequency.enabled)) return;
+  const run = async () => {
+    try {
+      const data = await (await _origFetch("/api/ranking/frequency?q=" + encodeURIComponent(q))).json();
+      const box = $("#suggest");
+      if (!data.enabled || !data.items.length || box.classList.contains("hidden")) return;
+      const old = box.querySelector(".freq-ref");
+      if (old) old.remove();
+      const sec = document.createElement("div");
+      sec.className = "freq-ref";
+      const h = document.createElement("div");
+      h.className = "freq-ref-h";
+      h.textContent = "词频参考（异步 · 仅参考 · 不参与排序）";
+      sec.appendChild(h);
+      data.items.forEach((it) => {
+        const row = document.createElement("div");
+        row.className = "freq-ref-item";
+        row.textContent = `${it.headword} · ${it.count} 部`;
+        row.title = "点击直接查词";
+        row.onclick = () => {
+          $("#query").value = it.headword;
+          box.classList.add("hidden");
+          doSearch(it.headword);
+        };
+        sec.appendChild(row);
+      });
+      box.appendChild(sec);
+    } catch {}
+  };
+  // Defer until after the popup paints; setTimeout fires even in background
+  // tabs (requestIdleCallback is throttled there), so reference never blocks
+  // or stalls the candidate hot path.
+  setTimeout(run, 150);
+}
+
 const INJECT = `<script>
 (function () {
   function post(m) { parent.postMessage(m, '*'); }
@@ -791,6 +869,7 @@ $("#query").addEventListener("input", () => {
       box.appendChild(d);
     });
     box.classList.remove("hidden");
+    idleFetchFrequency(q);
   }, 250);
 });
 $("#query").addEventListener("keydown", (e) => {
@@ -1339,3 +1418,27 @@ applyTheme();
 renderResultView();
 setAdvanced(state.ui.advancedOpen);
 loadDicts();
+loadConfig();
+
+$("#pair-submit").onclick = () => {
+  const tok = $("#pair-token").value.trim();
+  if (!tok) return;
+  localStorage.setItem("touitsu.token", tok);
+  state.readOnly = false;
+  document.body.classList.remove("readonly");
+  renderPairBanner();
+  toast("已配对，写操作已解锁");
+};
+$("#freq-enabled").onchange = async (e) => {
+  try {
+    await fetch("/api/config/setting", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ key: "ranking.frequency.enabled", value: e.target.checked }),
+    });
+    state.config.ranking.frequency.enabled = e.target.checked;
+    toast(e.target.checked ? "词频参考已开启（异步）" : "词频参考已关闭");
+  } catch {
+    e.target.checked = !e.target.checked;
+  }
+};

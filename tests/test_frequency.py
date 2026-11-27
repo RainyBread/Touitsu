@@ -40,3 +40,27 @@ def test_build_frequency_coverage(tmp_path):
     assert fmap["猫"] == 2  # in both dictionaries
     assert fmap["犬"] == 1
     assert fmap["鳥"] == 1
+
+
+def test_frequency_reference_structure(tmp_path):
+    from touitsu.core.frequency import frequency_reference
+
+    root = tmp_path / "dicts"
+    d = root / "A"
+    d.mkdir(parents=True)
+    with open(d / "A.mdx", "wb") as f:
+        MDictWriter({"猫": "cat"}, title="A", description="").write(f)
+    catalog_db = str(tmp_path / "catalog.db")
+    rows = scan_catalog([str(root)], catalog_db)
+    index_dir = str(tmp_path / "index")
+    for r in rows:
+        ensure_key_index(r["mdx_path"], index_dir)
+    freq_db = str(tmp_path / "frequency.db")
+    build_frequency_index(index_dir, catalog_db, freq_db)
+    refs = frequency_reference(["猫"], freq_db, index_dir, catalog_db)
+    assert len(refs) == 1
+    item = refs[0]
+    assert item["headword"] == "猫"
+    assert item["count"] == 1
+    assert item["dict_id"] == rows[0]["id"]
+    assert item["source_anchor"] == f"{rows[0]['id']}:猫"

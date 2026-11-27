@@ -5,14 +5,15 @@ import mimetypes
 import re
 import threading
 from pathlib import Path
+from typing import Any
 from urllib.parse import quote, unquote
 
-from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse, Response
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from ..core import catalog, compat, config, frequency, lookup, pitch, readings, repair, tags
+from ..core import catalog, compat, config, frequency, lookup, network, pitch, readings, repair, tags
 from ..core.japanese import deinflect
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -21,6 +22,21 @@ _SOUND_RE = re.compile(r"""sound://([^"'\s>]+)""")
 _ENTRY_RE = re.compile(r"""(href=["'])entry://([^"']+)(["'])""", re.I)
 _IMG_RE = re.compile(r"""(<img\b[^>]*?\bsrc=["'])(?!https?:|data:|/api/)([^"']+)(["'])""", re.I)
 _LINK_RE = re.compile(r"<link\b[^>]*>", re.I)
+_CSS_URL_RE = re.compile(r"""url\(\s*(['"]?)([^'")]+)\1\s*\)""", re.I)
+
+
+def rewrite_css_urls(css: str, dict_id: str) -> str:
+    """Rewrite relative url() refs in dictionary CSS to the resource endpoint.
+
+    Without this, a CSS served at /api/resource/{id}?name=x.css resolves its
+    relative font/image urls against /api/resource/ -> malformed 422 requests.
+    """
+    def sub(m: re.Match) -> str:
+        ref = m.group(2).strip()
+        if ref.startswith(("http:", "https:", "data:", "/api/", "#")):
+            return m.group(0)
+        return f"url(/api/resource/{dict_id}?name={quote(ref, safe='')})"
+    return _CSS_URL_RE.sub(sub, css)
 
 
 def rewrite_html(html: str, dict_id: str, css_name: str | None) -> str:
@@ -88,6 +104,11 @@ class ConfigRequest(BaseModel):
     source_roots: list[str]
 
 
+class SettingRequest(BaseModel):
+    key: str
+    value: Any
+
+
 class ReadingBuildRequest(BaseModel):
     dict_id: str
 
@@ -124,6 +145,29 @@ def create_app(
     app.state.catalog_db = catalog_db
     app.state.index_dir = str(index_dir)
     app.state.source_dirs = source_dirs
+
+    net_cfg = config.get_config(config_path)["network"]
+    network_mode = net_cfg["mode"]
+    pairing_token = network.get_pairing_token(str(data_dir)) if network_mode == "lan" else None
+    app.state.network_mode = network_mode
+
+    @app.middleware("http")
+    async def guard_writes(request: Request, call_next):
+        if network_mode == "lan" and request.method in network.WRITE_METHODS:
+            client_host = request.client.host if request.client else None
+            if not network.is_local_host(client_host) and network.is_write_path(request.url.path):
+                if request.headers.get("X-Touitsu-Token") != pairing_token:
+                    return JSONResponse({"detail": "写操作需要配对 token"}, status_code=401)
+        return await call_next(request)
+
+    @app.get("/api/network")
+    def api_network():
+        return {
+            "mode": network_mode,
+            "pairing_required": network_mode == "lan",
+            "lan_address": network.lan_address() if network_mode == "lan" else None,
+            "mdns_name": net_cfg.get("mdns_name"),
+        }
 
     def get_dicts() -> list[dict]:
         return catalog.list_dictionaries(catalog_db)
@@ -295,12 +339,11 @@ def create_app(
 
     @app.get("/api/suggest")
     def api_suggest(q: str = Query(min_length=1), limit: int = 12):
-        freq_db = str(data_dir / "frequency.db")
-        frequency.ensure_frequency_index(str(index_dir), catalog_db, freq_db)
-        fmap = frequency.frequency_map(freq_db)
+        # Hot path: prefix candidates only. NO synchronous frequency counting
+        # (ranking.frequency.enabled defaults off; frequency is async reference).
         out = []
         seen = set()
-        cap = max(limit * 5, 60)
+        cap = max(limit * 2, 24)
         for d in get_dicts():
             if not d["enabled"]:
                 continue
@@ -308,25 +351,56 @@ def create_app(
                 if key not in seen:
                     seen.add(key)
                     out.append({"key": key, "dict_name": d["name"]})
-        out = frequency.rank_by_frequency(out, fmap, lambda x: x["key"])
-        return out[:limit]
+                    if len(out) >= limit:
+                        return out
+        return out
+
+    @app.get("/api/ranking/frequency")
+    def api_ranking_frequency(q: str = Query(min_length=1), limit: int = 12):
+        # Idle async reference: per-word PK lookups, never orders candidates.
+        cfg = config.get_config(config_path)
+        if not cfg["ranking"]["frequency"]["enabled"]:
+            return {"enabled": False, "items": []}
+        words = [r["key"] for r in api_suggest(q, limit)]
+        items = frequency.frequency_reference(
+            words, str(data_dir / "frequency.db"), str(index_dir), catalog_db
+        )
+        return {"enabled": True, "items": items}
+
+    @app.post("/api/config/setting")
+    def api_set_setting(body: SettingRequest):
+        try:
+            return config.set_setting(config_path, body.key, body.value)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
 
     @app.get("/api/resource/{dict_id}")
     def api_resource(dict_id: str, name: str):
         d = find_dict(dict_id)
         if d["css_path"] and name == Path(d["css_path"]).name:
-            return FileResponse(d["css_path"], media_type="text/css")
-        if not d["mdd_path"]:
-            raise HTTPException(404, "dictionary has no mdd")
-        data = lookup.get_resource(d["mdd_path"], name)
-        if data is None:
-            raise HTTPException(404, f"resource not found: {name}")
-        ctype = mimetypes.guess_type(name)[0] or "application/octet-stream"
-        return Response(
-            content=data,
-            media_type=ctype,
-            headers={"Cache-Control": "public, max-age=86400"},
-        )
+            css = Path(d["css_path"]).read_text(encoding="utf-8", errors="ignore")
+            return Response(
+                content=rewrite_css_urls(css, dict_id),
+                media_type="text/css",
+                headers={"Cache-Control": "public, max-age=86400"},
+            )
+        if d["mdd_path"]:
+            data = lookup.get_resource(d["mdd_path"], name)
+            if data is not None:
+                ctype = mimetypes.guess_type(name)[0] or "application/octet-stream"
+                return Response(
+                    content=data,
+                    media_type=ctype,
+                    headers={"Cache-Control": "public, max-age=86400"},
+                )
+        base = Path(d["dir"]).resolve()
+        target = (base / name).resolve()
+        if str(target).startswith(str(base)) and target.is_file():
+            return FileResponse(
+                target,
+                media_type=mimetypes.guess_type(name)[0] or "application/octet-stream",
+            )
+        raise HTTPException(404, f"resource not found: {name}")
 
     web_dir = ROOT / "web"
     if web_dir.is_dir():

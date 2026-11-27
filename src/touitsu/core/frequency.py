@@ -72,3 +72,66 @@ def frequency_map(freq_db: str | Path) -> dict:
 def rank_by_frequency(items: list, freq: dict, key_fn) -> list:
     """Pure: stable-sort items by descending frequency of key_fn(item)."""
     return sorted(items, key=lambda it: -freq.get(norm_key(key_fn(it)), 0))
+
+
+@atomic
+def frequency_reference(
+    words: list[str], freq_db: str, index_dir: str, catalog_db: str
+) -> list[dict]:
+    """Fast per-word reference (PK lookups, NOT full-map load).
+
+    Returns [{headword, dict_id, source_anchor, count}] for idle async display.
+    Reference only — never used to order the suggestion hot path.
+    """
+    from .catalog import list_dictionaries
+    from .mdxio import index_path_for
+
+    norms: dict[str, str] = {}
+    for w in words:
+        n = norm_key(w)
+        if n:
+            norms[n] = w
+    if not norms:
+        return []
+    counts: dict[str, int] = {}
+    p = Path(freq_db)
+    if p.exists():
+        con = sqlite3.connect(f"file:{p.as_posix()}?mode=ro", uri=True)
+        try:
+            ph = ",".join("?" * len(norms))
+            for kn, c in con.execute(
+                f"SELECT word_norm, dict_count FROM freq WHERE word_norm IN ({ph})",
+                list(norms),
+            ):
+                counts[kn] = c
+        finally:
+            con.close()
+    anchor: dict[str, str] = {}
+    for d in list_dictionaries(catalog_db):
+        if not d["enabled"]:
+            continue
+        remaining = [n for n in norms if n not in anchor]
+        if not remaining:
+            break
+        db = index_path_for(d["mdx_path"], index_dir)
+        if not db.exists():
+            continue
+        con = sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True)
+        try:
+            ph = ",".join("?" * len(remaining))
+            for (kn,) in con.execute(
+                f"SELECT key_norm FROM keys WHERE key_norm IN ({ph}) GROUP BY key_norm",
+                remaining,
+            ):
+                anchor[kn] = d["id"]
+        finally:
+            con.close()
+    return [
+        {
+            "headword": w,
+            "dict_id": anchor.get(n),
+            "source_anchor": f"{anchor.get(n) or ''}:{w}",
+            "count": counts.get(n, 0),
+        }
+        for n, w in norms.items()
+    ]

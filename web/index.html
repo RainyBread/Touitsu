@@ -21,6 +21,12 @@
   </button>
 </header>
 
+<div id="pair-banner" class="pair-banner hidden">
+  <span>局域网只读模式：配对后可执行写操作。</span>
+  <input id="pair-token" type="password" placeholder="输入启动时打印的配对 token" autocomplete="off">
+  <button id="pair-submit" class="primary-btn">配对</button>
+</div>
+
 <section id="view-search">
   <div class="searchbar">
     <input id="query" type="text" placeholder="输入单词 / 活用形 / 假名…回车即搜" autocomplete="off">
@@ -58,6 +64,7 @@
     <div class="adv-row">
       <select id="group-select" aria-label="词典分组"><option value="">全部分组</option></select>
       <label class="deinflect-toggle"><input type="checkbox" id="use-deinflect" checked> 活用还原</label>
+      <label class="deinflect-toggle"><input type="checkbox" id="freq-enabled"> 词频参考（异步·仅参考）</label>
     </div>
   </div>
 
