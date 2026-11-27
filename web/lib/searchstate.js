@@ -63,9 +63,11 @@
     var advancedOpen = advancedTouched && typeof raw.advancedOpen === "boolean"
       ? raw.advancedOpen
       : null;
+    var selectedTags = uniq(asArray(raw.selectedTags));
+    if (tagSelectMode === "single") selectedTags = selectedTags.slice(0, 1);
     return {
       uiVersion: 2,
-      selectedTags: uniq(asArray(raw.selectedTags)),
+      selectedTags: selectedTags,
       tagSelectMode: tagSelectMode,
       matchMode: matchMode,
       group: typeof raw.group === "string" ? raw.group : base.group,

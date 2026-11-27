@@ -3126,7 +3126,7 @@ const COMMANDS = [
   { id: "add", label: "添加词典", keywords: "add import 添加", run: () => { switchTab("manage"); openAddModal(); } },
   { id: "theme", label: "切换深色/浅色", keywords: "dark theme 深色", run: () => $("#btn-theme").click() },
   { id: "clear-tags", label: "清空标签", keywords: "clear tags 清空", run: () => { state.ui.selectedTags = []; saveUI(); renderChips(); renderSelectedBar(); rerunIfQuery(); } },
-  { id: "all-tags", label: "全选标签", keywords: "all tags 全选", run: () => { state.ui.selectedTags = TouitsuTags.selectAll(allTagIds()); saveUI(); renderChips(); renderSelectedBar(); rerunIfQuery(); } },
+  { id: "all-tags", label: "全选标签", keywords: "all tags 全选", run: () => { if (state.ui.tagSelectMode === "single") return; state.ui.selectedTags = TouitsuTags.selectAll(allTagIds()); saveUI(); renderChips(); renderSelectedBar(); rerunIfQuery(); } },
   { id: "reset-mode", label: "重置匹配模式", keywords: "reset mode 重置", run: () => { state.ui.matchMode = "full"; saveUI(); renderMatchMode(); rerunIfQuery(); } },
   { id: "cluster", label: "结果并置视图", keywords: "cluster 并置", run: () => { state.ui.resultView = "cluster"; saveUI(); renderResultView(); rerunIfQuery(); } },
   { id: "list", label: "结果列表视图", keywords: "list 列表", run: () => { state.ui.resultView = "list"; saveUI(); renderResultView(); rerunIfQuery(); } },

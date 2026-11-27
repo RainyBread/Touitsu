@@ -66,3 +66,7 @@ test("cleanSelection normalizes and rejects bad selections", () => {
   assert.equal(S.cleanSelection("x".repeat(41)), null);
   assert.equal(S.cleanSelection(null), null);
 });
+test("single tag mode normalizes persisted multi selection to one", () => {
+  const s = S.normalizeState({ tagSelectMode: "single", selectedTags: ["a", "b", "c"] });
+  assert.deepEqual(s.selectedTags, ["a"]);
+});
