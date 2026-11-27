@@ -46,3 +46,10 @@
 - 修复输出为 MDict 2.0；v3 输入会降级，StyleSheet/substyle/重复 key 可能丢失并 warning；不默认复制 MDD（体积大），只复制 CSS + manifest。
 - MDD 分卷与文件大小写混用依赖实际文件；资源缺失会在兼容性体检中报告。
 - HTML/CSS 是启发式重写，不保证所有畸形标记 100% 正确；以实际词典验收为准。
+
+## 索引格式 v3（2026-11-27）
+
+- 键索引新增 `key_rev` / `key_norm_rev` 反向列与索引，用于后方匹配的区间查询；`meta.schema_version=3`。
+- 旧 v2/legacy 索引仍可用于精确/前方查询；后方查询先回退 LIKE，并在后台单工作者队列中复制/升级。
+- `GET /api/index/status` 暴露 `schema_version`、`reverse_ready`、`legacy`；设置 → 数据维护可手动重建全部索引。
+- 升级失败保留旧索引；成功通过临时库 + `os.replace` 原子替换，readings 行保留。

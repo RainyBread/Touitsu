@@ -25,3 +25,12 @@
 | iframe/资源安全 | `web/lib/frame.js` + `/api/resource` | — | `frame.test.js`, `test_api.py` |
 | 并置布局 | `web/lib/masonry.js` | — | `masonry.test.js` |
 | 收录度条 | `web/lib/frequency.js` | — | `frequency.test.js` |
+| 标签单选/多选 | `catalog.tags_match`（并集）+ `web/lib/tags.js` | `GET /api/lookup`/`suggest`（`tag_mode=any`） | `test_api.py`, `test_catalog.py`, `tags.test.js` |
+| 选区递归回退 | `readings.short_units` + `trim.trim_candidates` | `GET /api/lookup?trim=true` | `test_trim.py`, `test_api.py` |
+| 自动查询/行内候选 | `web/lib/searchstate.js` + `app.js` | —（纯前端状态） | `searchstate.test.js`、浏览器 smoke |
+| 历史后退/前进 | `web/lib/history.js` | — | `history.test.js`、浏览器 smoke |
+| 词典排序 | `catalog.set_priority` | `POST /api/priority` | `test_import.py` |
+| 索引 v3 / 后方优化 | `mdxio.upgrade_index_schema` / `build_key_index` | `GET /api/index/status` | `test_mdxio.py`, `test_lookup_plans.py` |
+| 侧边单词索引 | `web/lib/resultindex.js` + iframe `scroll-entry` | — | `resultindex.test.js`、浏览器 smoke |
+| 测试词快照 | `core/testcorpus.py` | —（显式脚本） | `test_corpus.py` |
+| UniDic 后端 | `core/tokenizer.py` | `GET /api/setup/status` | `test_readings.py`, `test_pitch.py` |

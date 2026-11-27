@@ -30,3 +30,30 @@ non-2xx toast: request wrappers reject; manual 401 checks pending
 notes: UI smoke covered setup/settings/manage multi-select/dict detail/search suggest/result CSP.
        Index-heavy first suggest on a 31-dictionary cold data dir can be slow; import/onboarding jobs should build indexes first.
 ```
+
+## 2026-11-27 搜索体验补充验收
+
+| 指标 | 目标 | 验证 |
+|---|---|---|
+| 标签并集 | 单词只在 A 词典、同时选 A/B 标签仍返回 | `tests/test_api.py::test_lookup_union_across_dictionaries` |
+| 无结果历史 | 查询前后 history/recents 不变 | 浏览器 smoke / 纯逻辑检查 |
+| 选区回退 | `猫が好き` → `猫`；全失败才 toast | `tests/test_trim.py` + `test_api.py::test_lookup_selection_trim_fallback` |
+| 自动查询 | 默认关；开启后 400ms、≥2 字触发；不写历史 | 浏览器 smoke（inline + 浮层两种） |
+| 候选/结果 | 候选展开时结果降权；自动查询成功折叠候选 | 浏览器 computed class/`results-muted` |
+| 选词滚动 | 选候选后 `scrollY` 差 ≤50px | CDP：滚到中部 → 点候选 → 读 scrollY |
+| sticky 控制台 | 滚动 >160px 紧凑；结果卡片无 sticky | CDP computed style；`.cluster-head position:static` |
+| 侧边索引 | <6 唯一词隐藏；点击跳到词条；对比度 ≥4.5 | CDP DOM + computed color |
+| 390px | `scrollWidth==clientWidth`；三 tab 可达；高级设置可完整展开 | CDP 390×844 |
+| 前缀/后缀 | 查询计划 `SEARCH` 非 `SCAN`；热 API 目标 <300ms | `tests/test_lookup_plans.py` + 31 部实测（prefix≈0.34s，suffix≈0.28s） |
+| 索引 v3 | reverse 列/索引存在；旧库迁移保留 readings | `tests/test_mdxio.py` |
+| 测试词 | 快照脱敏、分层；刷新脚本可重复；真资产需 env | `pytest tests/test_corpus.py`；`TOUITSU_REAL_ASSETS=1` |
+
+### 2026-11-27 补充基线
+
+```
+prefix あ (31 dicts, limit 20/dict): 0.34–0.39s warm; first cold 11.45s (OS/file cache + HTML assembly)
+suffix ねこ (31 dicts, limit 20/dict): 0.24–0.32s warm
+smart exact 猫: ~0.11s warm
+prefix/suffix index only (1.09M keys): 0.1–7ms after range/reverse index; plans verified SEARCH
+390×844: docW=clientW=390; tabs visible; advanced display:none by default
+```

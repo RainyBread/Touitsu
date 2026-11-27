@@ -747,6 +747,7 @@ async function doSearch(q, recordOrOpts = true, fromSelectionArg = false) {
   if (!auto) {
     hideSuggest();
     setResultsMuted(false);
+    if (isInlineSuggest()) collapseSuggestForResults();
   }
   $("#empty-state").classList.add("hidden");
   const params = new URLSearchParams({ q });
@@ -1438,8 +1439,13 @@ function setSuggestActive(index) {
   const rows = [...document.querySelectorAll("#suggest .suggest-row")];
   if (!rows.length) return;
   if (!suggestVisible()) {
-    if (isInlineSuggest()) setSuggestExpanded(true, { persist: false });
-    else showSuggest();
+    if (isInlineSuggest()) {
+      state.suggestPaused = true;
+      cancelAutoSearch();
+      setSuggestExpanded(true, { persist: false });
+    } else {
+      showSuggest();
+    }
   }
   if (index < 0) index = rows.length - 1;
   if (index >= rows.length) index = 0;

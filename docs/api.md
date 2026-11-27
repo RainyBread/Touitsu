@@ -24,16 +24,20 @@
 - `POST /api/dictionaries/batch {ids, enabled}`。
 - `GET /api/dictionaries/removed`；`POST /api/dictionaries/delete {ids, cleanup_indexes?, hard?}`；`restore`；`allow-rediscover`。
 - `POST /api/tags {label,color?,bg?}` 创建自定义标签；`POST /api/tags/{internal}` 改显示。
-- `POST /api/priority {ordered_ids}`；`POST /api/rescan`。
-- `GET /api/config`；`POST /api/config {source_roots}`（保留其它键）。
+- `POST /api/priority {ordered_ids}`：重复 id 返回 400；`POST /api/rescan`。
+- `GET /api/config`；`POST /api/config {source_roots}`（保留其它键；只对新增根严格校验，失效的旧根丢弃并返回 `warnings`）。
 - `GET /api/info/{id}`；`GET /api/compat/{id}`。
 
 ## 搜索 / 候选 / 收录度
 
-- `GET /api/lookup?q=&tags=&tag_mode=&groups=&dicts=&use_deinflect=&mode=full|prefix|suffix`
-  - 返回 `results[{html,snippet,matched_via}]` 与 `errors`。
+- `GET /api/lookup?q=&tags=&tag_mode=&groups=&dicts=&use_deinflect=&mode=full|prefix|suffix&trim=`
+  - 标签过滤始终并集；`tag_mode=all` 仅作弃用别名（同样并集）。
+  - `trim=true`：完整 q 无结果时按 UniDic 短单位移除末尾 token 递归重试；返回 `used_query`、`trimmed_from`、`trim_attempts`、`token_source`（`unidic|fallback`）。
+  - 返回 `results[{html,snippet,matched_via}]` 与 `errors`；单部词典异常不拖垮整个请求。
+  - prefix/suffix 每部默认上限 20 条，避免 31 部 × 50 条的组装超时。
 - `GET /api/suggest?q=&limit=&tags=&tag_mode=&groups=&dicts=`
   - 返回 `items[{key,kind:exact|reading|deinflect|prefix,dict_count,dict_name,trace}]`、`total_enabled`、`errors`。
+  - deinflect 候选一次性批量解析（不再截断前 5 个）；长使役受身可命中词典形。
 - `GET /api/ranking/frequency?words=<newline>&q=&limit=`
   - `enabled/built/built_at/items[{headword,count}]/total_enabled`；不参与排序。
 
@@ -47,10 +51,10 @@
 
 ## 设置 / 存储
 
-- `GET /api/setup/status`：Python/平台/fugashi/UniDic/源根/词典/索引/读音/收录度/网络。
-- `POST /api/setup/unidic {path}`：校验 sys.dic/dicrc 并保存。
+- `GET /api/setup/status`：Python/平台/fugashi/MeCab/UniDic（实际路径、配置后端、实际后端、版本）/源根/词典/索引/读音/收录度/网络。
+- `POST /api/setup/unidic {path, backend?}`：校验 sys.dic/dicrc 并保存；`backend` = auto/fugashi/mecab。
 - `POST /api/migrate {action: dry-run|apply|rollback}`：备份/迁移/回滚。
-- `GET /api/index/status`：每词典索引/读音/过期。
+- `GET /api/index/status`：每词典索引/读音/过期/`schema_version`/`reverse_ready`/`legacy`。
 - `GET /api/fs/roots` / `GET /api/fs/list?path=`：本机/会话目录浏览器。
 
 ## 资源

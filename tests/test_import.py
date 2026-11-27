@@ -104,3 +104,22 @@ def test_priority_migration(tmp_path):
     con.close()
     rows = list_dictionaries(str(db))
     assert rows[0]["priority"] is not None
+
+def test_priority_rejects_duplicate_ids(tmp_path):
+    from touitsu.core.catalog import set_priority
+    from touitsu.core.catalog import list_dictionaries
+    from touitsu.core.catalog import scan_catalog
+
+    root = tmp_path / "dicts"
+    root.mkdir()
+    (root / "a.mdx").write_bytes(b"")
+    (root / "b.mdx").write_bytes(b"")
+    db = str(tmp_path / "catalog.db")
+    scan_catalog([str(root)], db)
+    ids = [d["id"] for d in list_dictionaries(db)]
+    try:
+        set_priority(db, [ids[0], ids[0]])
+        assert False, "duplicate ids should fail"
+    except ValueError:
+        pass
+    assert set_priority(db, list(reversed(ids)))["updated"] == len(ids)
