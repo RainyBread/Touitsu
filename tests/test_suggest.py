@@ -59,3 +59,11 @@ def test_suggest_reading(tmp_path):
     _add_reading(index_dir, "S", "猫", "ねこ")
     r = client.get("/api/suggest", params={"q": "ねこ"}).json()
     assert any(i["key"] == "猫" and i["kind"] == "reading" for i in r["items"])
+
+
+def test_suggest_long_causative_passive_reaches_dictionary_form(tmp_path):
+    client, _ = _client(tmp_path)
+    r = client.get("/api/suggest", params={"q": "食べさせられなかった"}).json()
+    item = next(i for i in r["items"] if i["key"] == "食べる")
+    assert item["kind"] == "deinflect"
+    assert item["trace"]

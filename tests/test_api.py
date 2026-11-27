@@ -189,12 +189,13 @@ def test_set_tag_endpoint(client):
     assert bad.status_code == 400
 
 
-def test_lookup_tag_mode(client):
+def test_lookup_tag_union_not_intersection(client):
     did = client.get("/api/dictionaries").json()[0]["id"]
     client.post(f"/api/dictionaries/{did}", json={"tags": ["grammar", "pitch"]})
     any_r = client.get("/api/lookup", params={"q": "猫", "tags": "grammar,pitch", "tag_mode": "any"}).json()
+    # Deprecated 'all' is an alias for union, not a word-in-every-dictionary filter.
     all_r = client.get("/api/lookup", params={"q": "猫", "tags": "grammar,pitch", "tag_mode": "all"}).json()
-    none_r = client.get("/api/lookup", params={"q": "猫", "tags": "grammar,kanji", "tag_mode": "all"}).json()
+    none_r = client.get("/api/lookup", params={"q": "猫", "tags": "kanji,thesaurus", "tag_mode": "all"}).json()
     assert any_r["results"]
     assert all_r["results"]
     assert none_r["results"] == []
@@ -298,3 +299,50 @@ def test_repair_api(client):
     assert rep.json()["entries_after"] >= 1
     bad = client.post(f"/api/repair/{did}", json={"ops": ["nope"]})
     assert bad.status_code == 400
+
+def test_lookup_selection_trim_fallback(tmp_path, monkeypatch):
+    from touitsu.api import server as server_mod
+    from touitsu.core import readings
+
+    root = tmp_path / "dicts"
+    d = root / "S"
+    d.mkdir(parents=True)
+    with open(d / "S.mdx", "wb") as f:
+        MDictWriter({"猫": "cat"}, title="S", description="").write(f)
+    app = create_app(data_dir=tmp_path / "data", source_dirs=[str(root)])
+    client = TestClient(app, client=("127.0.0.1", 12345))
+    monkeypatch.setattr(
+        readings, "short_units",
+        lambda text, **kw: (["猫", "が", "好き"], True),
+    )
+    r = client.get("/api/lookup", params={"q": "猫が好き", "trim": "true"}).json()
+    assert r["used_query"] == "猫"
+    assert r["results"]
+    assert r["token_source"] == "unidic"
+
+
+def test_lookup_union_across_dictionaries(tmp_path):
+    root = tmp_path / "dicts"
+    for name, entries, tags in [
+        ("A", {"猫": "cat"}, ["grammar"]),
+        ("B", {"犬": "dog"}, ["pitch"]),
+    ]:
+        d = root / name
+        d.mkdir(parents=True)
+        with open(d / f"{name}.mdx", "wb") as f:
+            MDictWriter(entries, title=name, description="").write(f)
+    app = create_app(data_dir=tmp_path / "data", source_dirs=[str(root)])
+    client = TestClient(app, client=("127.0.0.1", 12345))
+    rows = client.get("/api/dictionaries").json()
+    by_name = {r["name"]: r["id"] for r in rows}
+    client.post(f"/api/dictionaries/{by_name['A']}", json={"tags": ["grammar"]})
+    client.post(f"/api/dictionaries/{by_name['B']}", json={"tags": ["pitch"]})
+    # A word present only in A must still be returned when both tags are chosen.
+    r = client.get("/api/lookup", params={
+        "q": "猫", "tags": "grammar,pitch", "tag_mode": "any",
+    }).json()
+    assert any(x["dict_name"] == "A" for x in r["results"])
+    r2 = client.get("/api/lookup", params={
+        "q": "犬", "tags": "grammar,pitch", "tag_mode": "any",
+    }).json()
+    assert any(x["dict_name"] == "B" for x in r2["results"])

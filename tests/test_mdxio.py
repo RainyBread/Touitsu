@@ -120,3 +120,37 @@ def test_rebuild_preserves_readings(sample_mdx, index_dir):
     rows = list(con.execute("SELECT key, reading_norm FROM readings"))
     con.close()
     assert rows == [("猫", "ねこ")]
+
+def test_v3_reverse_columns_and_upgrade(sample_mdx, index_dir):
+    import sqlite3
+    from touitsu.core.mdxio import upgrade_index_schema
+
+    db = build_key_index(sample_mdx, index_dir / "v3.keys.db")
+    con = sqlite3.connect(db["db_path"])
+    cols = {r[1] for r in con.execute("PRAGMA table_info(keys)")}
+    assert {"key_rev", "key_norm_rev"} <= cols
+    assert con.execute("SELECT v FROM meta WHERE k='schema_version'").fetchone()[0] == "3"
+    row = con.execute("SELECT key_rev FROM keys WHERE key='猫'").fetchone()[0]
+    assert row == "猫"
+    con.close()
+
+
+def test_upgrade_old_schema_preserves_keys_and_readings(sample_mdx, index_dir):
+    import sqlite3
+    from touitsu.core.mdxio import upgrade_index_schema
+
+    old = index_dir / "old.keys.db"
+    con = sqlite3.connect(old)
+    con.execute("CREATE TABLE keys(key TEXT, key_norm TEXT, idx INTEGER, PRIMARY KEY(key, idx))")
+    con.execute("CREATE TABLE meta(k TEXT PRIMARY KEY, v TEXT)")
+    con.execute("INSERT INTO keys VALUES('猫','猫',0)")
+    con.execute("INSERT INTO meta VALUES('schema_version','2')")
+    con.execute("CREATE TABLE readings(key TEXT PRIMARY KEY, reading_norm TEXT)")
+    con.execute("INSERT INTO readings VALUES('猫','ねこ')")
+    con.commit(); con.close()
+    upgrade_index_schema(old)
+    con = sqlite3.connect(old)
+    assert con.execute("SELECT key_rev FROM keys").fetchone()[0] == "猫"
+    assert con.execute("SELECT reading_norm FROM readings").fetchone()[0] == "ねこ"
+    assert con.execute("SELECT v FROM meta WHERE k='schema_version'").fetchone()[0] == "3"
+    con.close()

@@ -18,9 +18,16 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from ..core import catalog, compat, config, frequency, fsbrowse, jobs, lookup, migrate, network, pitch, readings, repair, tags
+from ..core import catalog, compat, config, frequency, fsbrowse, jobs, lookup, migrate, network, pitch, readings, repair, tags, tokenizer
 from ..core.japanese import deinflect, norm_key
-from ..core.mdxio import ensure_key_index, index_path_for, legacy_index_path_for
+from ..core.mdxio import (
+    _index_has_reverse,
+    _index_schema_version,
+    ensure_key_index,
+    index_path_for,
+    legacy_index_path_for,
+)
+from ..core.trim import trim_candidates
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -56,6 +63,10 @@ _BLOCKED_RESOURCE_EXTS = {
 # SVG can be active when navigated directly; serve it as an image with a
 # restrictive CSP rather than allowing same-origin script execution.
 _ACTIVE_IMAGE_EXTS = {".svg"}
+
+
+def _csv_list(text: str) -> list[str]:
+    return [part.strip() for part in (text or "").split(",") if part.strip()]
 
 
 def html_to_snippet(html: str, limit: int = 160) -> str:
@@ -266,6 +277,7 @@ class MigrateRequest(BaseModel):
 
 class UnidicRequest(BaseModel):
     path: str
+    backend: str | None = None
 
 
 class ReadingBuildRequest(BaseModel):
@@ -551,7 +563,10 @@ def create_app(
 
     @app.post("/api/priority")
     def api_priority(body: PriorityRequest):
-        return catalog.set_priority(catalog_db, body.ordered_ids)
+        try:
+            return catalog.set_priority(catalog_db, body.ordered_ids)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
 
     @app.get("/api/config")
     def api_get_config():
@@ -559,13 +574,16 @@ def create_app(
 
     @app.post("/api/config")
     def api_set_config(body: ConfigRequest):
+        warnings: list[str] = []
         try:
-            cfg = config.set_config(config_path, body.source_roots)
+            cfg = config.set_config(
+                config_path, body.source_roots, warnings_out=warnings
+            )
         except ValueError as e:
             raise HTTPException(400, str(e))
         app.state.source_dirs = cfg["source_roots"]
         catalog.scan_catalog(app.state.source_dirs, catalog_db)
-        return cfg
+        return {**cfg, "warnings": warnings}
 
     @app.get("/api/info/{dict_id}")
     def api_info(dict_id: str):
@@ -595,7 +613,14 @@ def create_app(
         new = index_path_for(d["mdx_path"], index_dir)
         legacy = legacy_index_path_for(d["mdx_path"], index_dir)
         path = new if new.exists() else (legacy if legacy.exists() else None)
-        info = {"dict_id": d["id"], "indexed": path is not None, "path": str(path) if path else None}
+        info = {
+            "dict_id": d["id"],
+            "indexed": path is not None,
+            "path": str(path) if path else None,
+            "legacy": bool(path and path == legacy),
+            "schema_version": _index_schema_version(path) if path else 0,
+            "reverse_ready": _index_has_reverse(path) if path else False,
+        }
         if path:
             try:
                 con = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
@@ -642,7 +667,14 @@ def create_app(
     def api_setup_status():
         unidic_path = config.resolve_unidic_path(config_path)
         unidic = Path(unidic_path)
-        fugashi = importlib.util.find_spec("fugashi") is not None
+        backends = tokenizer.available_backends()
+        fugashi = backends["fugashi"]
+        configured_backend = config.resolve_unidic_backend(config_path)
+        actual_backend = (
+            "fugashi" if fugashi else ("mecab" if backends["mecab"] else None)
+        )
+        if configured_backend in ("fugashi", "mecab"):
+            actual_backend = configured_backend if backends[configured_backend] else None
         dicts = get_dicts()
         indexes = [_index_info(d) for d in dicts]
         roots = []
@@ -652,12 +684,22 @@ def create_app(
         return {
             "python": sys.version.split()[0],
             "platform": platform.platform(),
-            "dependencies": {"fugashi": fugashi, "mdict_utils": True},
+            "dependencies": {
+                "fugashi": fugashi,
+                "mecab": backends["mecab"],
+                "mdict_utils": True,
+            },
             "unidic": {
                 "path": unidic_path,
                 "exists": unidic.is_dir(),
                 "valid": (unidic / "sys.dic").exists() and (unidic / "dicrc").exists(),
                 "fugashi": fugashi,
+                "backend": actual_backend,
+                "configured_backend": configured_backend,
+                "backend_version": tokenizer.mecab_version() or (
+                    "fugashi（MeCab 绑定；版本不可用）" if actual_backend == "fugashi" else None
+                ),
+                "mecab_version": tokenizer.mecab_version(),
             },
             "source_roots": roots,
             "dictionaries": {
@@ -685,8 +727,17 @@ def create_app(
             raise HTTPException(400, "UniDic 目录不存在")
         if not (path / "sys.dic").exists() or not (path / "dicrc").exists():
             raise HTTPException(400, "不是有效的 UniDic 目录（缺少 sys.dic/dicrc）")
-        config.set_setting(config_path, "unidic.path", str(path.resolve()))
-        return {"ok": True, "path": str(path.resolve())}
+        try:
+            config.set_setting(config_path, "unidic.path", str(path.resolve()))
+            if body.backend is not None:
+                config.set_setting(config_path, "unidic.backend", body.backend)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        return {
+            "ok": True,
+            "path": str(path.resolve()),
+            "backend": config.resolve_unidic_backend(config_path),
+        }
 
     @app.post("/api/readings/build")
     def api_build_readings(body: ReadingBuildRequest, response: Response):
@@ -698,6 +749,7 @@ def create_app(
                 d["mdx_path"], str(index_dir), cache_db=cache_db,
                 unidic_dir=config.resolve_unidic_path(config_path),
                 mecabrc_dir=str(data_dir),
+                backend=config.resolve_unidic_backend(config_path),
             )
         except ImportError as e:
             raise HTTPException(400, "缺少 fugashi：请安装后重试（可选依赖）") from e
@@ -791,6 +843,7 @@ def create_app(
                         d["mdx_path"], str(index_dir), cache_db=cache_db,
                         unidic_dir=config.resolve_unidic_path(config_path),
                         mecabrc_dir=str(data_dir),
+                        backend=config.resolve_unidic_backend(config_path),
                     )
                 except ImportError as exc:
                     raise ValueError("缺少 fugashi：请安装后重试（可选依赖）") from exc
@@ -849,6 +902,7 @@ def create_app(
             q,
             unidic_dir=config.resolve_unidic_path(config_path),
             mecabrc_dir=str(data_dir),
+            backend=config.resolve_unidic_backend(config_path),
         )
 
     @app.get("/api/compat/{dict_id}")
@@ -876,14 +930,14 @@ def create_app(
         dicts: str = "",
         use_deinflect: bool = True,
         mode: str = "full",
+        trim: bool = False,
     ):
-        if tag_mode not in ("any", "all"):
-            raise HTTPException(400, "tag_mode 仅支持 any/all")
         if mode not in ("full", "prefix", "suffix"):
             raise HTTPException(400, "mode 仅支持 full/prefix/suffix")
-        tag_filter = list(filter(None, tags.split(",")))
-        group_filter = set(filter(None, groups.split(",")))
-        id_filter = set(filter(None, dicts.split(",")))
+        # tag_mode is accepted for old clients but always union semantics.
+        tag_filter = _csv_list(tags)
+        group_filter = set(_csv_list(groups))
+        id_filter = set(_csv_list(dicts))
         targets = [
             d
             for d in get_dicts()
@@ -893,54 +947,95 @@ def create_app(
             and catalog.tags_match(d["tags"], tag_filter, tag_mode)
             and (not group_filter or group_filter & set(d["groups"]))
         ]
-        results, errors = [], []
-        tried = [q]
-        candidates = deinflect(q)[1:] if (mode == "full" and use_deinflect) else []
         cfg = config.get_config(config_path)
-        if mode == "full" and cfg.get("search", {}).get("unidic_lemma"):
-            lemma = readings.lemma_for(
+        use_lemma = mode == "full" and bool(cfg.get("search", {}).get("unidic_lemma"))
+
+        def candidates_for(query):
+            cands = deinflect(query)[1:] if (mode == "full" and use_deinflect) else []
+            if use_lemma:
+                for lemma in readings.lemmas_for(
+                    query,
+                    unidic_dir=config.resolve_unidic_path(config_path),
+                    mecabrc_dir=str(data_dir),
+                    backend=config.resolve_unidic_backend(config_path),
+                ):
+                    if all(c["word"] != lemma for c in cands):
+                        cands.append({"word": lemma, "trace": ["UniDic 词形还原"]})
+            return cands
+
+        def run_one(query):
+            results, errors = [], []
+            tried = [query]
+            candidates = candidates_for(query)
+            for d in targets:
+                css_name = Path(d["css_path"]).name if d["css_path"] else None
+                matched_via = None
+                try:
+                    if mode in ("prefix", "suffix"):
+                        hits = lookup.lookup_by_mode(
+                            d["mdx_path"], query, str(index_dir), mode
+                        )
+                    else:
+                        hits = lookup.lookup_exact(d["mdx_path"], query, str(index_dir))
+                        if not hits:
+                            for cand in candidates:
+                                hits = lookup.lookup_exact(
+                                    d["mdx_path"], cand["word"], str(index_dir)
+                                )
+                                if hits:
+                                    matched_via = cand
+                                    if cand["word"] not in tried:
+                                        tried.append(cand["word"])
+                                    break
+                except Exception as exc:  # isolate one broken dictionary
+                    errors.append(
+                        {"dict_id": d["id"], "name": d["name"], "message": str(exc)}
+                    )
+                    continue
+                for h in hits:
+                    results.append(
+                        {
+                            "dict_id": d["id"],
+                            "dict_name": d["name"],
+                            "tags": d["tags"],
+                            "key": h["key"],
+                            "html": rewrite_html(
+                                h["html"], d["id"], css_name, d.get("css_paths")
+                            ),
+                            "snippet": html_to_snippet(h["html"]),
+                            "matched_via": matched_via,
+                        }
+                    )
+            return results, errors, tried
+
+        attempts = [q]
+        token_source = None
+        if trim:
+            tokens, used_unidic = readings.short_units(
                 q,
                 unidic_dir=config.resolve_unidic_path(config_path),
                 mecabrc_dir=str(data_dir),
+                backend=config.resolve_unidic_backend(config_path),
             )
-            if lemma and all(c["word"] != lemma for c in candidates):
-                candidates.insert(0, {"word": lemma, "trace": ["UniDic 词形还原"]})
-        for d in targets:
-            css_name = Path(d["css_path"]).name if d["css_path"] else None
-            matched_via = None
-            try:
-                if mode in ("prefix", "suffix"):
-                    hits = lookup.lookup_by_mode(d["mdx_path"], q, str(index_dir), mode)
-                else:
-                    hits = lookup.lookup_exact(d["mdx_path"], q, str(index_dir))
-                    if not hits:
-                        for cand in candidates:
-                            hits = lookup.lookup_exact(
-                                d["mdx_path"], cand["word"], str(index_dir)
-                            )
-                            if hits:
-                                matched_via = cand
-                                if cand["word"] not in tried:
-                                    tried.append(cand["word"])
-                                break
-            except Exception as exc:  # isolate one broken dictionary
-                errors.append({"dict_id": d["id"], "name": d["name"], "message": str(exc)})
-                continue
-            for h in hits:
-                results.append(
-                    {
-                        "dict_id": d["id"],
-                        "dict_name": d["name"],
-                        "tags": d["tags"],
-                        "key": h["key"],
-                        "html": rewrite_html(
-                            h["html"], d["id"], css_name, d.get("css_paths")
-                        ),
-                        "snippet": html_to_snippet(h["html"]),
-                        "matched_via": matched_via,
-                    }
-                )
-        return {"query": q, "tried": tried, "results": results, "errors": errors}
+            token_source = "unidic" if used_unidic else "fallback"
+            attempts = trim_candidates(q, tokens)
+        results, errors, tried = [], [], [q]
+        used_query = q
+        for attempt in attempts:
+            results, errors, tried = run_one(attempt)
+            if results:
+                used_query = attempt
+                break
+        return {
+            "query": q,
+            "used_query": used_query,
+            "trimmed_from": q if used_query != q else None,
+            "trim_attempts": attempts if trim else [],
+            "token_source": token_source,
+            "tried": tried,
+            "results": results,
+            "errors": errors,
+        }
 
     @app.get("/api/suggest")
     def api_suggest(
@@ -956,13 +1051,11 @@ def create_app(
         Coverage is NOT computed here (async reference only), so the hot path
         stays independent of frequency.db.
         """
-        if tag_mode not in ("any", "all"):
-            raise HTTPException(400, "tag_mode 仅支持 any/all")
         limit = max(1, min(int(limit), 50))
         q_norm = norm_key(q)
-        tag_filter = list(filter(None, tags.split(",")))
-        group_filter = set(filter(None, groups.split(",")))
-        id_filter = set(filter(None, dicts.split(",")))
+        tag_filter = _csv_list(tags)
+        group_filter = set(_csv_list(groups))
+        id_filter = set(_csv_list(dicts))
         targets = [
             d for d in get_dicts()
             if d["enabled"] and d.get("available", True)
@@ -991,16 +1084,23 @@ def create_app(
                 item["trace"] = trace
                 item["dict_name"] = d["name"]
 
-        candidates = deinflect(q)[1:6] if len(q_norm) >= 2 else []
+        # All deinflect candidates are resolved in one indexed query per
+        # dictionary. The previous [1:6] slice missed correct forms such as
+        # 食べる for 食べさせられなかった (it sorted to position 12).
+        candidates = deinflect(q)[1:] if len(q_norm) >= 2 else []
         cfg = config.get_config(config_path)
         if cfg.get("search", {}).get("unidic_lemma"):
-            lemma = readings.lemma_for(
+            for lemma in readings.lemmas_for(
                 q,
                 unidic_dir=config.resolve_unidic_path(config_path),
                 mecabrc_dir=str(data_dir),
-            )
-            if lemma and all(c["word"] != lemma for c in candidates):
-                candidates.insert(0, {"word": lemma, "trace": ["UniDic 词形还原"]})
+                backend=config.resolve_unidic_backend(config_path),
+            ):
+                if all(c["word"] != lemma for c in candidates):
+                    candidates.append({"word": lemma, "trace": ["UniDic 词形还原"]})
+        candidate_by_norm = {}
+        for cand in candidates:
+            candidate_by_norm.setdefault(norm_key(cand["word"]), cand)
         for d in targets:
             try:
                 db = ensure_key_index(d["mdx_path"], str(index_dir))
@@ -1010,11 +1110,16 @@ def create_app(
                     add(key, "reading", d)
                 for key in readings.reading_prefix_matches(db, q_norm, 6):
                     add(key, "reading", d)
-                for cand in candidates:
-                    for key in lookup.exact_keys(
-                        d["mdx_path"], cand["word"], str(index_dir), 4
+                if candidates:
+                    for key in lookup.exact_keys_many(
+                        d["mdx_path"],
+                        [c["word"] for c in candidates],
+                        str(index_dir),
+                        limit=max(200, len(candidates) * 8),
                     ):
-                        add(key, "deinflect", d, cand["trace"])
+                        cand = candidate_by_norm.get(norm_key(key))
+                        if cand:
+                            add(key, "deinflect", d, cand["trace"])
                 for key in lookup.lookup_prefix(d["mdx_path"], q, str(index_dir), 8):
                     add(key, "prefix", d)
             except Exception as exc:

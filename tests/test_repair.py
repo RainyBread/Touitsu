@@ -70,3 +70,16 @@ def test_repair_repack_and_verify(broken_mdx, tmp_path):
 def test_unknown_op_raises(broken_mdx, tmp_path):
     with pytest.raises(ValueError, match="未知修复算子"):
         repair_dictionary(str(broken_mdx), ["nope"], str(tmp_path / "r"))
+
+def test_fix_entry_links_trims_whitespace_even_when_target_missing(tmp_path):
+    p = tmp_path / "space.mdx"
+    with open(p, "wb") as f:
+        MDictWriter(
+            {"壊れ": '<a href="entry:// 存在しない ">x</a> content'},
+            title="S", description="",
+        ).write(f)
+    entries = load_entries(str(p))
+    fixed, stats = fix_entry_links(entries)
+    assert 'href="entry://存在しない"' in fixed["壊れ"]
+    assert stats["rewritten"] == 1
+    assert stats["unresolved"] == 1

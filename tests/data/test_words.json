@@ -1,0 +1,846 @@
+{
+  "version": 1,
+  "note": "De-identified headword snapshot; no paths, names, or definitions.",
+  "words": [
+    {
+      "word": "クヒ",
+      "script": "kana",
+      "length_bucket": "1-2",
+      "duplicate_key": false,
+      "source_bucket": "d26eb2d"
+    },
+    {
+      "word": "あう",
+      "script": "kana",
+      "length_bucket": "1-2",
+      "duplicate_key": true,
+      "source_bucket": "d9dbfea"
+    },
+    {
+      "word": "おちつき",
+      "script": "kana",
+      "length_bucket": "3-4",
+      "duplicate_key": false,
+      "source_bucket": "d9dbfea"
+    },
+    {
+      "word": "あらい",
+      "script": "kana",
+      "length_bucket": "3-4",
+      "duplicate_key": true,
+      "source_bucket": "d9dbfea"
+    },
+    {
+      "word": "きりたおす",
+      "script": "kana",
+      "length_bucket": "5-8",
+      "duplicate_key": false,
+      "source_bucket": "d9dbfea"
+    },
+    {
+      "word": "どうきょう",
+      "script": "kana",
+      "length_bucket": "5-8",
+      "duplicate_key": true,
+      "source_bucket": "dedb712"
+    },
+    {
+      "word": "とんぼ・とんぼがえり",
+      "script": "kana",
+      "length_bucket": "9+",
+      "duplicate_key": false,
+      "source_bucket": "d8fb7f0"
+    },
+    {
+      "word": "かんばんにいつわりあり",
+      "script": "kana",
+      "length_bucket": "9+",
+      "duplicate_key": true,
+      "source_bucket": "dd81eb2"
+    },
+    {
+      "word": "侍医",
+      "script": "kanji",
+      "length_bucket": "1-2",
+      "duplicate_key": false,
+      "source_bucket": "d36daef"
+    },
+    {
+      "word": "入洛",
+      "script": "kanji",
+      "length_bucket": "1-2",
+      "duplicate_key": true,
+      "source_bucket": "d36daef"
+    },
+    {
+      "word": "介護士",
+      "script": "kanji",
+      "length_bucket": "3-4",
+      "duplicate_key": false,
+      "source_bucket": "d36daef"
+    },
+    {
+      "word": "不舎昼夜",
+      "script": "kanji",
+      "length_bucket": "3-4",
+      "duplicate_key": true,
+      "source_bucket": "dbadbfd"
+    },
+    {
+      "word": "営気（氣）",
+      "script": "kanji",
+      "length_bucket": "5-8",
+      "duplicate_key": false,
+      "source_bucket": "dbadbfd"
+    },
+    {
+      "word": "0『易経』六十四卦図",
+      "script": "kanji",
+      "length_bucket": "9+",
+      "duplicate_key": false,
+      "source_bucket": "dbadbfd"
+    },
+    {
+      "word": "0",
+      "script": "latin",
+      "length_bucket": "1-2",
+      "duplicate_key": false,
+      "source_bucket": "d26eb2d"
+    },
+    {
+      "word": "100",
+      "script": "latin",
+      "length_bucket": "3-4",
+      "duplicate_key": false,
+      "source_bucket": "d36daef"
+    },
+    {
+      "word": "UHF",
+      "script": "latin",
+      "length_bucket": "3-4",
+      "duplicate_key": true,
+      "source_bucket": "d0cce99"
+    },
+    {
+      "word": "salesman",
+      "script": "latin",
+      "length_bucket": "5-8",
+      "duplicate_key": false,
+      "source_bucket": "dfa3052"
+    },
+    {
+      "word": "miserable",
+      "script": "latin",
+      "length_bucket": "9+",
+      "duplicate_key": false,
+      "source_bucket": "d065bea"
+    },
+    {
+      "word": "mutonchaku",
+      "script": "latin",
+      "length_bucket": "9+",
+      "duplicate_key": true,
+      "source_bucket": "db64de1"
+    },
+    {
+      "word": "使う",
+      "script": "mixed",
+      "length_bucket": "1-2",
+      "duplicate_key": false,
+      "source_bucket": "d0d690a"
+    },
+    {
+      "word": "倒す",
+      "script": "mixed",
+      "length_bucket": "1-2",
+      "duplicate_key": true,
+      "source_bucket": "d9dbfea"
+    },
+    {
+      "word": "吐き戻し",
+      "script": "mixed",
+      "length_bucket": "3-4",
+      "duplicate_key": false,
+      "source_bucket": "d9dbfea"
+    },
+    {
+      "word": "〜限り",
+      "script": "mixed",
+      "length_bucket": "3-4",
+      "duplicate_key": true,
+      "source_bucket": "d463411"
+    },
+    {
+      "word": "並べ上げる",
+      "script": "mixed",
+      "length_bucket": "5-8",
+      "duplicate_key": false,
+      "source_bucket": "d9dbfea"
+    },
+    {
+      "word": "かすが【春日】",
+      "script": "mixed",
+      "length_bucket": "5-8",
+      "duplicate_key": true,
+      "source_bucket": "da4fa7e"
+    },
+    {
+      "word": "おんじゅん【温順】",
+      "script": "mixed",
+      "length_bucket": "9+",
+      "duplicate_key": false,
+      "source_bucket": "dedb712"
+    },
+    {
+      "word": "-",
+      "script": "other",
+      "length_bucket": "1-2",
+      "duplicate_key": false,
+      "source_bucket": "d8fb7f0"
+    },
+    {
+      "word": "〜くらい",
+      "script": "other",
+      "length_bucket": "3-4",
+      "duplicate_key": false,
+      "source_bucket": "d463411"
+    },
+    {
+      "word": "〜つつ",
+      "script": "other",
+      "length_bucket": "3-4",
+      "duplicate_key": true,
+      "source_bucket": "d463411"
+    },
+    {
+      "word": "おかしむ【∅】",
+      "script": "other",
+      "length_bucket": "5-8",
+      "duplicate_key": false,
+      "source_bucket": "da4fa7e"
+    },
+    {
+      "word": "トニック［tonic］",
+      "script": "other",
+      "length_bucket": "9+",
+      "duplicate_key": false,
+      "source_bucket": "d26eb2d"
+    },
+    {
+      "word": "かい",
+      "script": "kana",
+      "length_bucket": "1-2",
+      "duplicate_key": false,
+      "source_bucket": "da75075"
+    },
+    {
+      "word": "いる",
+      "script": "kana",
+      "length_bucket": "1-2",
+      "duplicate_key": true,
+      "source_bucket": "d9dbfea"
+    },
+    {
+      "word": "とりあう",
+      "script": "kana",
+      "length_bucket": "3-4",
+      "duplicate_key": false,
+      "source_bucket": "d9dbfea"
+    },
+    {
+      "word": "かえる",
+      "script": "kana",
+      "length_bucket": "3-4",
+      "duplicate_key": true,
+      "source_bucket": "d9dbfea"
+    },
+    {
+      "word": "まきつける",
+      "script": "kana",
+      "length_bucket": "5-8",
+      "duplicate_key": false,
+      "source_bucket": "d9dbfea"
+    },
+    {
+      "word": "ナンチョウ",
+      "script": "kana",
+      "length_bucket": "5-8",
+      "duplicate_key": true,
+      "source_bucket": "dedb712"
+    },
+    {
+      "word": "ビザンチンようしき",
+      "script": "kana",
+      "length_bucket": "9+",
+      "duplicate_key": false,
+      "source_bucket": "d1b5c9f"
+    },
+    {
+      "word": "ほうのほかにあそぶ",
+      "script": "kana",
+      "length_bucket": "9+",
+      "duplicate_key": true,
+      "source_bucket": "dd81eb2"
+    },
+    {
+      "word": "出席",
+      "script": "kanji",
+      "length_bucket": "1-2",
+      "duplicate_key": false,
+      "source_bucket": "d36daef"
+    },
+    {
+      "word": "同国",
+      "script": "kanji",
+      "length_bucket": "1-2",
+      "duplicate_key": true,
+      "source_bucket": "d36daef"
+    },
+    {
+      "word": "回国巡礼",
+      "script": "kanji",
+      "length_bucket": "3-4",
+      "duplicate_key": false,
+      "source_bucket": "d36daef"
+    },
+    {
+      "word": "俱発（發）",
+      "script": "kanji",
+      "length_bucket": "5-8",
+      "duplicate_key": false,
+      "source_bucket": "dd82bc2"
+    },
+    {
+      "word": "梨花一枝春帯（帶）雨",
+      "script": "kanji",
+      "length_bucket": "9+",
+      "duplicate_key": false,
+      "source_bucket": "dbadbfd"
+    },
+    {
+      "word": "pr",
+      "script": "latin",
+      "length_bucket": "1-2",
+      "duplicate_key": false,
+      "source_bucket": "db64de1"
+    },
+    {
+      "word": "ABC",
+      "script": "latin",
+      "length_bucket": "3-4",
+      "duplicate_key": false,
+      "source_bucket": "dfa3052"
+    },
+    {
+      "word": "08406",
+      "script": "latin",
+      "length_bucket": "5-8",
+      "duplicate_key": false,
+      "source_bucket": "d26eb2d"
+    },
+    {
+      "word": "desirable",
+      "script": "latin",
+      "length_bucket": "9+",
+      "duplicate_key": false,
+      "source_bucket": "d2c7610"
+    },
+    {
+      "word": "織る",
+      "script": "mixed",
+      "length_bucket": "1-2",
+      "duplicate_key": false,
+      "source_bucket": "d2c7610"
+    },
+    {
+      "word": "出る",
+      "script": "mixed",
+      "length_bucket": "1-2",
+      "duplicate_key": true,
+      "source_bucket": "d9dbfea"
+    },
+    {
+      "word": "持ち去る",
+      "script": "mixed",
+      "length_bucket": "3-4",
+      "duplicate_key": false,
+      "source_bucket": "d9dbfea"
+    },
+    {
+      "word": "に関わる",
+      "script": "mixed",
+      "length_bucket": "3-4",
+      "duplicate_key": true,
+      "source_bucket": "d463411"
+    },
+    {
+      "word": "埋め合わせる",
+      "script": "mixed",
+      "length_bucket": "5-8",
+      "duplicate_key": false,
+      "source_bucket": "d9dbfea"
+    },
+    {
+      "word": "一つ釜の飯を食う",
+      "script": "mixed",
+      "length_bucket": "5-8",
+      "duplicate_key": true,
+      "source_bucket": "dd81eb2"
+    },
+    {
+      "word": "くらばらい【蔵払い】",
+      "script": "mixed",
+      "length_bucket": "9+",
+      "duplicate_key": false,
+      "source_bucket": "dedb712"
+    },
+    {
+      "word": "&",
+      "script": "other",
+      "length_bucket": "1-2",
+      "duplicate_key": false,
+      "source_bucket": "da4fa7e"
+    },
+    {
+      "word": "〜すぎる",
+      "script": "other",
+      "length_bucket": "3-4",
+      "duplicate_key": false,
+      "source_bucket": "d463411"
+    },
+    {
+      "word": "〜のに",
+      "script": "other",
+      "length_bucket": "3-4",
+      "duplicate_key": true,
+      "source_bucket": "d463411"
+    },
+    {
+      "word": "アニマート【∅】",
+      "script": "other",
+      "length_bucket": "5-8",
+      "duplicate_key": false,
+      "source_bucket": "da4fa7e"
+    },
+    {
+      "word": "バイセクシュアル［bisexual］",
+      "script": "other",
+      "length_bucket": "9+",
+      "duplicate_key": false,
+      "source_bucket": "d26eb2d"
+    },
+    {
+      "word": "いい",
+      "script": "kana",
+      "length_bucket": "1-2",
+      "duplicate_key": false,
+      "source_bucket": "df1b8a2"
+    },
+    {
+      "word": "うめ",
+      "script": "kana",
+      "length_bucket": "1-2",
+      "duplicate_key": true,
+      "source_bucket": "d9dbfea"
+    },
+    {
+      "word": "ねじこむ",
+      "script": "kana",
+      "length_bucket": "3-4",
+      "duplicate_key": false,
+      "source_bucket": "d9dbfea"
+    },
+    {
+      "word": "かすめる",
+      "script": "kana",
+      "length_bucket": "3-4",
+      "duplicate_key": true,
+      "source_bucket": "d9dbfea"
+    },
+    {
+      "word": "アカデミック",
+      "script": "kana",
+      "length_bucket": "5-8",
+      "duplicate_key": false,
+      "source_bucket": "dedb712"
+    },
+    {
+      "word": "じゅうだん",
+      "script": "kana",
+      "length_bucket": "5-8",
+      "duplicate_key": true,
+      "source_bucket": "dfa3052"
+    },
+    {
+      "word": "スキューバダイビング",
+      "script": "kana",
+      "length_bucket": "9+",
+      "duplicate_key": false,
+      "source_bucket": "d345dd0"
+    },
+    {
+      "word": "加俸",
+      "script": "kanji",
+      "length_bucket": "1-2",
+      "duplicate_key": false,
+      "source_bucket": "d36daef"
+    },
+    {
+      "word": "例",
+      "script": "kanji",
+      "length_bucket": "1-2",
+      "duplicate_key": true,
+      "source_bucket": "d0cce99"
+    },
+    {
+      "word": "壁訴訟",
+      "script": "kanji",
+      "length_bucket": "3-4",
+      "duplicate_key": false,
+      "source_bucket": "d36daef"
+    },
+    {
+      "word": "台｛颱｝風",
+      "script": "kanji",
+      "length_bucket": "5-8",
+      "duplicate_key": false,
+      "source_bucket": "dd82bc2"
+    },
+    {
+      "word": "AAA",
+      "script": "latin",
+      "length_bucket": "3-4",
+      "duplicate_key": false,
+      "source_bucket": "d0cce99"
+    },
+    {
+      "word": "16812",
+      "script": "latin",
+      "length_bucket": "5-8",
+      "duplicate_key": false,
+      "source_bucket": "d26eb2d"
+    },
+    {
+      "word": "responsibility",
+      "script": "latin",
+      "length_bucket": "9+",
+      "duplicate_key": false,
+      "source_bucket": "d2c7610"
+    },
+    {
+      "word": "厚み",
+      "script": "mixed",
+      "length_bucket": "1-2",
+      "duplicate_key": false,
+      "source_bucket": "d344888"
+    },
+    {
+      "word": "取り",
+      "script": "mixed",
+      "length_bucket": "1-2",
+      "duplicate_key": true,
+      "source_bucket": "d9dbfea"
+    },
+    {
+      "word": "げた屋",
+      "script": "mixed",
+      "length_bucket": "3-4",
+      "duplicate_key": false,
+      "source_bucket": "d36daef"
+    },
+    {
+      "word": "掌を返す",
+      "script": "mixed",
+      "length_bucket": "3-4",
+      "duplicate_key": true,
+      "source_bucket": "dd81eb2"
+    },
+    {
+      "word": "スパルタ教育",
+      "script": "mixed",
+      "length_bucket": "5-8",
+      "duplicate_key": false,
+      "source_bucket": "d36daef"
+    },
+    {
+      "word": "寸がつまる",
+      "script": "mixed",
+      "length_bucket": "5-8",
+      "duplicate_key": true,
+      "source_bucket": "dd81eb2"
+    },
+    {
+      "word": "さぎり【さ霧、狭霧】",
+      "script": "mixed",
+      "length_bucket": "9+",
+      "duplicate_key": false,
+      "source_bucket": "dedb712"
+    },
+    {
+      "word": "&&",
+      "script": "other",
+      "length_bucket": "1-2",
+      "duplicate_key": false,
+      "source_bucket": "dc8fd30"
+    },
+    {
+      "word": "〜まま",
+      "script": "other",
+      "length_bucket": "3-4",
+      "duplicate_key": false,
+      "source_bucket": "d463411"
+    },
+    {
+      "word": "ソフビ【∅】",
+      "script": "other",
+      "length_bucket": "5-8",
+      "duplicate_key": false,
+      "source_bucket": "da4fa7e"
+    },
+    {
+      "word": "@daijirin2-013652-0000",
+      "script": "other",
+      "length_bucket": "9+",
+      "duplicate_key": false,
+      "source_bucket": "da4fa7e"
+    },
+    {
+      "word": "きく",
+      "script": "kana",
+      "length_bucket": "1-2",
+      "duplicate_key": false,
+      "source_bucket": "df1b8a2"
+    },
+    {
+      "word": "けり",
+      "script": "kana",
+      "length_bucket": "1-2",
+      "duplicate_key": true,
+      "source_bucket": "d9dbfea"
+    },
+    {
+      "word": "ひきとる",
+      "script": "kana",
+      "length_bucket": "3-4",
+      "duplicate_key": false,
+      "source_bucket": "d9dbfea"
+    },
+    {
+      "word": "たおれ",
+      "script": "kana",
+      "length_bucket": "3-4",
+      "duplicate_key": true,
+      "source_bucket": "d9dbfea"
+    },
+    {
+      "word": "カシザシキ",
+      "script": "kana",
+      "length_bucket": "5-8",
+      "duplicate_key": false,
+      "source_bucket": "dedb712"
+    },
+    {
+      "word": "そうぎょう",
+      "script": "kana",
+      "length_bucket": "5-8",
+      "duplicate_key": true,
+      "source_bucket": "dfa3052"
+    },
+    {
+      "word": "であるのみならずでも",
+      "script": "kana",
+      "length_bucket": "9+",
+      "duplicate_key": false,
+      "source_bucket": "da75075"
+    },
+    {
+      "word": "厚地",
+      "script": "kanji",
+      "length_bucket": "1-2",
+      "duplicate_key": false,
+      "source_bucket": "d36daef"
+    },
+    {
+      "word": "対",
+      "script": "kanji",
+      "length_bucket": "1-2",
+      "duplicate_key": true,
+      "source_bucket": "d0cce99"
+    },
+    {
+      "word": "大芝居",
+      "script": "kanji",
+      "length_bucket": "3-4",
+      "duplicate_key": false,
+      "source_bucket": "d36daef"
+    },
+    {
+      "word": "拝礼（禮）",
+      "script": "kanji",
+      "length_bucket": "5-8",
+      "duplicate_key": false,
+      "source_bucket": "dd82bc2"
+    },
+    {
+      "word": "0850",
+      "script": "latin",
+      "length_bucket": "3-4",
+      "duplicate_key": false,
+      "source_bucket": "d1a2c9c"
+    },
+    {
+      "word": "25218",
+      "script": "latin",
+      "length_bucket": "5-8",
+      "duplicate_key": false,
+      "source_bucket": "d26eb2d"
+    },
+    {
+      "word": "hamewohazusu",
+      "script": "latin",
+      "length_bucket": "9+",
+      "duplicate_key": false,
+      "source_bucket": "db64de1"
+    },
+    {
+      "word": "差す",
+      "script": "mixed",
+      "length_bucket": "1-2",
+      "duplicate_key": true,
+      "source_bucket": "d9dbfea"
+    },
+    {
+      "word": "ねつ造",
+      "script": "mixed",
+      "length_bucket": "3-4",
+      "duplicate_key": false,
+      "source_bucket": "d36daef"
+    },
+    {
+      "word": "三題ばなし",
+      "script": "mixed",
+      "length_bucket": "5-8",
+      "duplicate_key": false,
+      "source_bucket": "d36daef"
+    },
+    {
+      "word": "ずるやすみ【ずる休み】",
+      "script": "mixed",
+      "length_bucket": "9+",
+      "duplicate_key": false,
+      "source_bucket": "dedb712"
+    },
+    {
+      "word": "$",
+      "script": "other",
+      "length_bucket": "1-2",
+      "duplicate_key": false,
+      "source_bucket": "dd04f56"
+    },
+    {
+      "word": "でも1",
+      "script": "other",
+      "length_bucket": "3-4",
+      "duplicate_key": false,
+      "source_bucket": "da75075"
+    },
+    {
+      "word": "#index",
+      "script": "other",
+      "length_bucket": "5-8",
+      "duplicate_key": false,
+      "source_bucket": "d0d690a"
+    },
+    {
+      "word": "@daijirin2-028824-0010",
+      "script": "other",
+      "length_bucket": "9+",
+      "duplicate_key": false,
+      "source_bucket": "da4fa7e"
+    },
+    {
+      "word": "たい",
+      "script": "kana",
+      "length_bucket": "1-2",
+      "duplicate_key": false,
+      "source_bucket": "df1b8a2"
+    },
+    {
+      "word": "こむ",
+      "script": "kana",
+      "length_bucket": "1-2",
+      "duplicate_key": true,
+      "source_bucket": "d9dbfea"
+    },
+    {
+      "word": "えいてる",
+      "script": "kana",
+      "length_bucket": "3-4",
+      "duplicate_key": false,
+      "source_bucket": "dedb712"
+    },
+    {
+      "word": "つれる",
+      "script": "kana",
+      "length_bucket": "3-4",
+      "duplicate_key": true,
+      "source_bucket": "d9dbfea"
+    },
+    {
+      "word": "ショーヒゼイ",
+      "script": "kana",
+      "length_bucket": "5-8",
+      "duplicate_key": false,
+      "source_bucket": "dedb712"
+    },
+    {
+      "word": "しょうりゃく",
+      "script": "kana",
+      "length_bucket": "5-8",
+      "duplicate_key": true,
+      "source_bucket": "d26eb2d"
+    },
+    {
+      "word": "どうせのことだから",
+      "script": "kana",
+      "length_bucket": "9+",
+      "duplicate_key": false,
+      "source_bucket": "da75075"
+    },
+    {
+      "word": "学究",
+      "script": "kanji",
+      "length_bucket": "1-2",
+      "duplicate_key": false,
+      "source_bucket": "d36daef"
+    },
+    {
+      "word": "上下",
+      "script": "kanji",
+      "length_bucket": "1-2",
+      "duplicate_key": true,
+      "source_bucket": "d1b5c9f"
+    },
+    {
+      "word": "対外的",
+      "script": "kanji",
+      "length_bucket": "3-4",
+      "duplicate_key": false,
+      "source_bucket": "d36daef"
+    },
+    {
+      "word": "率将（將）",
+      "script": "kanji",
+      "length_bucket": "5-8",
+      "duplicate_key": false,
+      "source_bucket": "dd82bc2"
+    },
+    {
+      "word": "fune",
+      "script": "latin",
+      "length_bucket": "3-4",
+      "duplicate_key": false,
+      "source_bucket": "db64de1"
+    }
+  ]
+}

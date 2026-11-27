@@ -18,6 +18,8 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest", "httpx"]
 readings = ["fugashi"]
+# Optional alternate MeCab binding (diagnostics/compatibility; not required).
+mecab = ["mecab-python3"]
 # Optional legacy LZO-compressed MDX support; not installed by default.
 lzo = ["python-lzo"]
 

@@ -49,16 +49,15 @@ def infer_tags(name: str) -> list[str]:
 def tags_match(dict_tags: list[str], wanted: list[str], mode: str = "any") -> bool:
     """Pure: does a dictionary's tags satisfy the wanted filter?
 
-    mode 'any' => intersection non-empty; 'all' => wanted is a subset.
+    Union semantics: a dictionary matches when it has *any* wanted tag.
+    ``mode`` is kept for API compatibility but ignored; the former ``all``
+    intersection made multi-tag selection look like "the word must exist in
+    every selected dictionary", which is not how lookup works.
     Empty wanted always matches.
     """
     if not wanted:
         return True
-    have = set(dict_tags)
-    want = set(wanted)
-    if mode == "all":
-        return want <= have
-    return bool(want & have)
+    return bool(set(dict_tags) & set(wanted))
 
 
 def _connect(db_path: str | Path) -> sqlite3.Connection:
@@ -593,13 +592,24 @@ def batch_toggle(catalog_db: str, ids: list[str], enabled: bool) -> dict:
 
 @atomic
 def set_priority(catalog_db: str, ordered_ids: list[str]) -> dict:
-    """Persist drag order: priority = index in ordered_ids."""
+    """Persist drag order: priority = index in ordered_ids.
+
+    Reject duplicate ids so a stale/racy client cannot interleave two
+    dictionaries at the same priority. Unknown ids are ignored by SQLite but
+    reported separately for an actionable UI error.
+    """
+    if len(set(ordered_ids)) != len(ordered_ids):
+        raise ValueError("ordered_ids 含重复词典 id")
     con = _connect(catalog_db)
+    known = {
+        row[0] for row in con.execute("SELECT id FROM dicts")
+    }
+    unknown = [did for did in ordered_ids if did not in known]
     for i, did in enumerate(ordered_ids):
         con.execute("UPDATE dicts SET priority=? WHERE id=?", (i, did))
     con.commit()
     con.close()
-    return {"updated": len(ordered_ids)}
+    return {"updated": len(ordered_ids) - len(unknown), "unknown": unknown}
 
 
 @atomic

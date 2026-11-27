@@ -5,8 +5,32 @@ from collections import OrderedDict
 from pathlib import Path
 
 from .japanese import deinflect, norm_key
-from .mdxio import LazyMDict, ensure_key_index, open_index
+from .mdxio import (
+    LazyMDict,
+    _index_has_reverse,
+    ensure_key_index,
+    ensure_reverse_index,
+    open_index,
+)
 from .ops import atomic
+
+_MAX_CODEPOINT = "\U0010FFFF"
+_PREFIX_SQL = (
+    "SELECT DISTINCT key FROM keys "
+    "WHERE (key >= ? AND key < ?) "
+    "   OR (key_norm >= ? AND key_norm < ?) "
+    "ORDER BY key LIMIT ?"
+)
+_SUFFIX_REV_SQL = (
+    "SELECT DISTINCT key FROM keys "
+    "WHERE (key_rev >= ? AND key_rev < ?) "
+    "   OR (key_norm_rev >= ? AND key_norm_rev < ?) "
+    "ORDER BY key LIMIT ?"
+)
+_SUFFIX_LIKE_SQL = (
+    "SELECT DISTINCT key FROM keys WHERE key LIKE ? ESCAPE '\\' "
+    "OR key_norm LIKE ? ESCAPE '\\' LIMIT ?"
+)
 
 _READER_CACHE: OrderedDict[str, LazyMDict] = OrderedDict()
 _READER_CACHE_SIZE = 40
@@ -83,16 +107,46 @@ def exact_keys(mdx_path: str, word: str, index_dir: str, limit: int = 16) -> lis
 
 
 @atomic
-def lookup_prefix(mdx_path: str, prefix: str, index_dir: str, limit: int = 50) -> list[str]:
-    """List headwords starting with a prefix (normalized match included)."""
+def exact_keys_many(
+    mdx_path: str, words: list[str], index_dir: str, limit: int = 400
+) -> list[str]:
+    """Resolve many exact/normalized candidates in one indexed query."""
+    clean = list(dict.fromkeys(w for w in words if w))
+    if not clean:
+        return []
     db = ensure_key_index(mdx_path, index_dir)
     con = open_index(db)
-    like = _escape_like(prefix) + "%"
-    nlike = _escape_like(norm_key(prefix)) + "%"
+    ph = ",".join("?" * len(clean))
+    norms = [norm_key(w) for w in clean]
     rows = con.execute(
-        "SELECT DISTINCT key FROM keys WHERE key LIKE ? ESCAPE '\\' "
-        "OR key_norm LIKE ? ESCAPE '\\' LIMIT ?",
-        (like, nlike, limit),
+        f"SELECT DISTINCT key FROM keys "
+        f"WHERE key IN ({ph}) OR key_norm IN ({ph}) LIMIT ?",
+        (*clean, *norms, max(1, limit)),
+    ).fetchall()
+    con.close()
+    return [r["key"] for r in rows]
+
+
+@atomic
+def lookup_prefix(mdx_path: str, prefix: str, index_dir: str, limit: int = 50) -> list[str]:
+    """List headwords starting with a prefix (normalized match included).
+
+    Explicit range predicates (not LIKE) keep the B-tree usable: SQLite's
+    default case-insensitive LIKE otherwise turns this into a full scan of
+    every 1M-key dictionary.
+    """
+    db = ensure_key_index(mdx_path, index_dir)
+    nprefix = norm_key(prefix)
+    con = open_index(db)
+    rows = con.execute(
+        _PREFIX_SQL,
+        (
+            prefix,
+            prefix + _MAX_CODEPOINT,
+            nprefix,
+            nprefix + _MAX_CODEPOINT,
+            limit,
+        ),
     ).fetchall()
     con.close()
     return [r["key"] for r in rows]
@@ -110,16 +164,24 @@ def _escape_like(text: str) -> str:
 
 @atomic
 def lookup_suffix(mdx_path: str, suffix: str, index_dir: str, limit: int = 50) -> list[str]:
-    """List headwords ending with a suffix (normalized match included)."""
-    db = ensure_key_index(mdx_path, index_dir)
+    """List headwords ending with a suffix (normalized match included).
+
+    Uses reversed-key range indexes when schema v3 is ready; otherwise keeps
+    the legacy LIKE scan and asks the background worker to upgrade the index.
+    """
+    db = ensure_reverse_index(mdx_path, index_dir)
     con = open_index(db)
-    like = "%" + _escape_like(suffix)
-    nlike = "%" + _escape_like(norm_key(suffix))
-    rows = con.execute(
-        "SELECT DISTINCT key FROM keys WHERE key LIKE ? ESCAPE '\\' "
-        "OR key_norm LIKE ? ESCAPE '\\' LIMIT ?",
-        (like, nlike, limit),
-    ).fetchall()
+    if _index_has_reverse(db):
+        rev = suffix[::-1]
+        nrev = norm_key(suffix)[::-1]
+        rows = con.execute(
+            _SUFFIX_REV_SQL,
+            (rev, rev + _MAX_CODEPOINT, nrev, nrev + _MAX_CODEPOINT, limit),
+        ).fetchall()
+    else:
+        like = "%" + _escape_like(suffix)
+        nlike = "%" + _escape_like(norm_key(suffix))
+        rows = con.execute(_SUFFIX_LIKE_SQL, (like, nlike, limit)).fetchall()
     con.close()
     return [r["key"] for r in rows]
 

@@ -31,6 +31,13 @@ def resolve_unidic_path(config_path: str) -> str:
     return configured or default_unidic_path()
 
 
+def resolve_unidic_backend(config_path: str) -> str:
+    backend = str(
+        get_config(config_path).get("unidic", {}).get("backend") or "auto"
+    ).strip()
+    return backend if backend in ("auto", "fugashi", "mecab") else "auto"
+
+
 def _defaults() -> dict:
     return {
         "source_roots": _default_roots(),
@@ -40,7 +47,7 @@ def _defaults() -> dict:
             "allow_dictionary_scripts": False,
             "allow_external_resources": False,
         },
-        "unidic": {"path": ""},
+        "unidic": {"path": "", "backend": "auto"},
         "search": {"unidic_lemma": False, "masonry_mode": "row"},
     }
 
@@ -96,6 +103,9 @@ def set_setting(config_path: str, dotted_key: str, value) -> dict:
             raise ValueError("mdns_name 仅允许字母/数字/连字符，1-63 字符")
     elif parts == ["unidic", "path"]:
         value = str(value or "").strip()
+    elif parts == ["unidic", "backend"]:
+        if value not in ("auto", "fugashi", "mecab"):
+            raise ValueError("unidic.backend 必须为 auto/fugashi/mecab")
     elif parts == ["search", "masonry_mode"]:
         if value not in ("row", "column"):
             raise ValueError("search.masonry_mode 必须为 row 或 column")
@@ -129,20 +139,41 @@ def validate_root(path: str) -> dict:
 
 
 @atomic
-def set_config(config_path: str, source_roots: list[str]) -> dict:
-    """Persist source roots after validating each; keep unrelated settings."""
+def set_config(
+    config_path: str,
+    source_roots: list[str],
+    warnings_out: list[str] | None = None,
+) -> dict:
+    """Persist source roots after validating each; keep unrelated settings.
+
+    New roots are strict (a typo must fail). Roots that already existed in the
+    config but are now missing are dropped with a warning instead of rejecting
+    the whole save: the default ``mdicts``/``mdict2`` siblings often do not
+    exist on a fresh clone, and silently failing an import's "add to source
+    roots" was a benchmark P1.
+    """
     roots: list[str] = []
     for r in source_roots:
         text = str(Path(r)).strip()
         if text and text not in roots:
             roots.append(text)
-    results = [validate_root(r) for r in roots]
-    bad = [r for r in results if not r["ok"]]
-    if bad:
-        raise ValueError("；".join(r["error"] for r in bad))
     cfg = get_config(config_path)
-    cfg["source_roots"] = roots
+    existing = {str(Path(r)).strip() for r in cfg.get("source_roots", [])}
+    kept: list[str] = []
+    warnings: list[str] = []
+    for root in roots:
+        result = validate_root(root)
+        if result["ok"]:
+            kept.append(root)
+            continue
+        if root in existing:
+            warnings.append(f"已忽略失效的原有词典源：{result['error']}")
+            continue
+        raise ValueError(result["error"])
+    cfg["source_roots"] = kept
     p = Path(config_path)
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+    if warnings_out is not None:
+        warnings_out.extend(warnings)
     return cfg

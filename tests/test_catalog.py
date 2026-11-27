@@ -13,10 +13,11 @@ from touitsu.core.catalog import (
 )
 
 
-def test_tags_match_any_all():
+def test_tags_match_union_semantics():
     assert tags_match(["grammar", "pitch"], [], "any") is True
     assert tags_match(["grammar"], ["grammar", "pitch"], "any") is True
-    assert tags_match(["grammar"], ["grammar", "pitch"], "all") is False
+    # 'all' is a deprecated alias: a dictionary with any wanted tag matches.
+    assert tags_match(["grammar"], ["grammar", "pitch"], "all") is True
     assert tags_match(["grammar", "pitch"], ["grammar", "pitch"], "all") is True
     assert tags_match(["other"], ["grammar"], "any") is False
 

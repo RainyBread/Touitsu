@@ -107,7 +107,13 @@ def diagnose_entries(entries: dict) -> dict:
 
 
 def fix_entry_links(entries: dict) -> tuple[dict, dict]:
-    """Rewrite entry:// targets to space-free aliases/keys where resolvable."""
+    """Rewrite entry:// targets to space-free aliases/keys where resolvable.
+
+    Leading/trailing whitespace is removed even when the target key is still
+    missing: the benchmark's ``entry:// 猫 `` links had no matching space-free
+    key, so the old "only rewrite when resolvable" rule left all 20 links
+    untouched while the UI still reported success.
+    """
     keys = set(entries)
     _, target_to_aliases = _alias_index(entries)
     stats = {"rewritten": 0, "unresolved": 0}
@@ -115,14 +121,16 @@ def fix_entry_links(entries: dict) -> tuple[dict, dict]:
     for key, body in entries.items():
         def repl(m: re.Match) -> str:
             target = html_mod.unescape(m.group(2))
-            alias = _resolve_target(target, keys, target_to_aliases)
-            if alias is None or alias == target:
-                if alias is None:
-                    stats["unresolved"] += 1
+            trimmed = target.strip()
+            alias = _resolve_target(trimmed, keys, target_to_aliases)
+            final = alias or trimmed
+            if alias is None:
+                stats["unresolved"] += 1
+            if final == target:
                 return m.group(0)
             stats["rewritten"] += 1
             quote = m.group(1)
-            return f'href={quote}entry://{html_mod.escape(alias, quote=True)}{quote}'
+            return f'href={quote}entry://{html_mod.escape(final, quote=True)}{quote}'
         out[key] = _ENTRY_HREF_RE.sub(repl, body)
     return out, stats
 

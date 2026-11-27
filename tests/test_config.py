@@ -81,3 +81,28 @@ def test_set_setting(tmp_path):
     assert full["search"]["masonry_mode"] == "column"
     with pytest.raises(ValueError):
         set_setting(cfg, "search.masonry_mode", "diagonal")
+
+def test_set_config_ignores_stale_existing_roots_but_rejects_new_missing(tmp_path):
+    good = tmp_path / "good"
+    good.mkdir()
+    (good / "a.mdx").write_bytes(b"")
+    cfg = str(tmp_path / "config.json")
+    # Seed an invalid legacy root as if it came from the default config.
+    import json
+    from pathlib import Path
+    Path(cfg).write_text(json.dumps({"source_roots": [str(tmp_path / "missing")]}), encoding="utf-8")
+    warnings = []
+    set_config(cfg, [str(tmp_path / "missing"), str(good)], warnings_out=warnings)
+    assert get_config(cfg)["source_roots"] == [str(good)]
+    assert warnings
+    with pytest.raises(ValueError, match="目录不存在"):
+        set_config(cfg, [str(tmp_path / "new-missing")])
+
+
+def test_unidic_backend_validation(tmp_path):
+    from touitsu.core.config import set_setting
+    cfg = str(tmp_path / "config.json")
+    set_setting(cfg, "unidic.backend", "fugashi")
+    assert get_config(cfg)["unidic"]["backend"] == "fugashi"
+    with pytest.raises(ValueError):
+        set_setting(cfg, "unidic.backend", "cli")

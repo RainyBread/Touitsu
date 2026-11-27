@@ -18,8 +18,8 @@ _DEFAULT_UNIDIC = _ROOT.parent / "unidic-cwj-202512"
 
 
 @lru_cache(maxsize=8)
-def _engine(unidic_dir: str, mecabrc_dir: str) -> ReadingEngine:
-    return ReadingEngine(unidic_dir, mecabrc_dir=mecabrc_dir)
+def _engine(unidic_dir: str, mecabrc_dir: str, backend: str = "auto") -> ReadingEngine:
+    return ReadingEngine(unidic_dir, mecabrc_dir=mecabrc_dir, backend=backend)
 
 
 @atomic
@@ -27,11 +27,13 @@ def accent_data(
     word: str,
     unidic_dir: str | None = None,
     mecabrc_dir: str | None = None,
+    backend: str = "auto",
 ) -> dict:
     """Return {word, morphemes:[{surface, pron, nucleus}]} for a word."""
     engine = _engine(
         str(unidic_dir or _DEFAULT_UNIDIC),
         str(mecabrc_dir or (_ROOT / "data")),
+        backend,
     )
     try:
         engine._ensure_tagger()

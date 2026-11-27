@@ -17,6 +17,7 @@ from pathlib import Path
 from .japanese import katakana_to_hiragana, norm_key
 from .mdxio import LazyMDict, ensure_key_index, index_path_for
 from .ops import atomic
+from .tokenizer import get_tokenizer
 
 _KANJI_RE = re.compile(
     r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3005\u3006\u3007\U00020000-\U0002ffff]"
@@ -37,10 +38,12 @@ class ReadingEngine:
         unidic_dir: str | Path | None = None,
         cache_db: str | Path | None = None,
         mecabrc_dir: str | Path | None = None,
+        backend: str = "auto",
     ):
         self.unidic_dir = Path(unidic_dir) if unidic_dir else _DEFAULT_UNIDIC
         self.mecabrc_dir = Path(mecabrc_dir) if mecabrc_dir else (_ROOT / "data")
         self.cache_db = Path(cache_db) if cache_db else None
+        self.backend = backend
         self._tagger = None
         self._mem: dict[str, str] = {}
         self._con = None
@@ -54,15 +57,11 @@ class ReadingEngine:
     def _ensure_tagger(self):
         if self._tagger is not None:
             return
-        if not self.unidic_dir.is_dir():
-            raise ValueError(f"UniDic 目录不存在：{self.unidic_dir}")
-        import fugashi
-
-        rc = self.mecabrc_dir / "mecabrc"
-        rc.parent.mkdir(parents=True, exist_ok=True)
-        if not rc.exists():
-            rc.write_text("", encoding="utf-8")
-        self._tagger = fugashi.Tagger(f'-d "{self.unidic_dir}" -r "{rc}"')
+        self._tagger = get_tokenizer(
+            self.unidic_dir, self.mecabrc_dir, backend=self.backend
+        )
+        # ``_tagger`` remains the callable used by readings/pitch; the
+        # backend/version live on the Tokenizer object.
 
     def _cached(self, word: str) -> str | None:
         if word in self._mem:
@@ -109,35 +108,85 @@ class ReadingEngine:
 
 
 @lru_cache(maxsize=8)
-def _lemma_engine(unidic_dir: str, mecabrc_dir: str) -> ReadingEngine:
-    return ReadingEngine(unidic_dir, mecabrc_dir=mecabrc_dir)
+def _lemma_engine(
+    unidic_dir: str, mecabrc_dir: str, backend: str = "auto"
+) -> ReadingEngine:
+    return ReadingEngine(unidic_dir, mecabrc_dir=mecabrc_dir, backend=backend)
+
+
+def lemmas_for(
+    word: str,
+    unidic_dir: str | None = None,
+    mecabrc_dir: str | None = None,
+    backend: str = "auto",
+) -> list[str]:
+    """Optional UniDic lemmas, one per morpheme, used as extra candidates.
+
+    Concatenating every lemma produced strings such as
+    ``食べるさせるられるないた``; returning each morpheme lemma separately
+    lets lookup try the real dictionary form ``食べる``.
+    """
+    try:
+        engine = _lemma_engine(
+            str(unidic_dir or _DEFAULT_UNIDIC),
+            str(mecabrc_dir or (_ROOT / "data")),
+            backend,
+        )
+        engine._ensure_tagger()
+        out: list[str] = []
+        for node in engine._tagger(word):
+            f = node.feature
+            lemma = getattr(f, "lemma", None)
+            if not lemma and len(f) > 7:
+                lemma = f[7]
+            lemma = str(lemma or "").strip()
+            if lemma and lemma != "*" and lemma != word and lemma not in out:
+                out.append(lemma)
+        return out
+    except (ValueError, ImportError, OSError, RuntimeError):
+        return []
 
 
 def lemma_for(
     word: str,
     unidic_dir: str | None = None,
     mecabrc_dir: str | None = None,
+    backend: str = "auto",
 ) -> str | None:
-    """Optional UniDic lemma, used only as a reranker (never required)."""
+    """First UniDic lemma (backward-compatible convenience wrapper)."""
+    lemmas = lemmas_for(
+        word, unidic_dir=unidic_dir, mecabrc_dir=mecabrc_dir, backend=backend
+    )
+    return lemmas[0] if lemmas else None
+
+
+def short_units(
+    text: str,
+    unidic_dir: str | None = None,
+    mecabrc_dir: str | None = None,
+    backend: str = "auto",
+) -> tuple[list[str], bool]:
+    """UniDic short-unit surfaces for selection truncation.
+
+    Returns ``(tokens, used_unidic)``. When fugashi/UniDic is unavailable we
+    degrade to whitespace/punctuation splitting instead of failing the lookup.
+    """
+    text = (text or "").strip()
+    if not text:
+        return [], False
     try:
         engine = _lemma_engine(
             str(unidic_dir or _DEFAULT_UNIDIC),
             str(mecabrc_dir or (_ROOT / "data")),
+            backend,
         )
         engine._ensure_tagger()
-        parts = []
-        for node in engine._tagger(word):
-            f = node.feature
-            lemma = getattr(f, "lemma", None)
-            if not lemma and len(f) > 7:
-                lemma = f[7]
-            lemma = str(lemma or "")
-            if lemma and lemma != "*":
-                parts.append(lemma)
-        out = "".join(parts)
-        return out if out and out != word else None
+        tokens = [str(node.surface) for node in engine._tagger(text) if str(node.surface).strip()]
+        if tokens:
+            return tokens, True
     except (ValueError, ImportError, OSError, RuntimeError):
-        return None
+        pass
+    return [t for t in re.split(r"\s+", text) if t], False
 
 
 def _has_readings_table(con: sqlite3.Connection) -> bool:
@@ -153,10 +202,11 @@ def build_reading_index(
     unidic_dir: str | None = None,
     cache_db: str | None = None,
     mecabrc_dir: str | None = None,
+    backend: str = "auto",
 ) -> dict:
     """Build the kanji->kana readings table for one dictionary (incremental)."""
     db_path = ensure_key_index(mdx_path, index_dir)
-    engine = ReadingEngine(unidic_dir, cache_db, mecabrc_dir)
+    engine = ReadingEngine(unidic_dir, cache_db, mecabrc_dir, backend=backend)
     con = sqlite3.connect(db_path)
     con.execute("CREATE TABLE IF NOT EXISTS readings(key TEXT PRIMARY KEY, reading_norm TEXT)")
     done = {r[0] for r in con.execute("SELECT key FROM readings")}
@@ -207,8 +257,10 @@ def reading_prefix_matches(
         if not _has_readings_table(con):
             return []
         rows = con.execute(
-            "SELECT key FROM readings WHERE reading_norm LIKE ? ESCAPE '\\' LIMIT ?",
-            (query_norm.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%", limit),
+            "SELECT key FROM readings "
+            "WHERE reading_norm >= ? AND reading_norm < ? "
+            "ORDER BY reading_norm, key LIMIT ?",
+            (query_norm, query_norm + "\U0010FFFF", limit),
         ).fetchall()
         return [r[0] for r in rows]
     finally:
