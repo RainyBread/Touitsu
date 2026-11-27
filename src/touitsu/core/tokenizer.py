@@ -89,6 +89,20 @@ def mecab_version() -> str | None:
         return None
 
 
+def backend_version(backend: str | None = None) -> str | None:
+    """Human-readable backend version; never starts the mecab CLI."""
+    if backend == "mecab":
+        return mecab_version()
+    try:
+        import importlib.metadata
+
+        fv = importlib.metadata.version("fugashi")
+        mv = mecab_version()
+        return f"fugashi {fv}" + (f" / MeCab {mv}" if mv else "（MeCab 绑定）")
+    except Exception:
+        return mecab_version()
+
+
 def get_tokenizer(
     unidic_dir: str | Path,
     mecabrc_dir: str | Path,

@@ -696,9 +696,7 @@ def create_app(
                 "fugashi": fugashi,
                 "backend": actual_backend,
                 "configured_backend": configured_backend,
-                "backend_version": tokenizer.mecab_version() or (
-                    "fugashi（MeCab 绑定；版本不可用）" if actual_backend == "fugashi" else None
-                ),
+                "backend_version": tokenizer.backend_version(actual_backend),
                 "mecab_version": tokenizer.mecab_version(),
             },
             "source_roots": roots,

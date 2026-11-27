@@ -1497,6 +1497,12 @@ $("#query").addEventListener("focus", () => {
   if (q && (state.suggestQuery !== q || !state.suggestItems.length)) fetchSuggest(q);
   else if (q && state.suggestItems.length) showSuggest();
 });
+$("#query").addEventListener("blur", () => {
+  // Leaving the field exits the candidate-first emphasis; the inline panel
+  // itself may stay available for a deliberate click.
+  setResultsMuted(false);
+  if (!isInlineSuggest()) hideSuggest();
+});
 $("#query").addEventListener("keydown", (e) => {
   if (e.isComposing || state.isComposing) return;
   const open = suggestVisible();
