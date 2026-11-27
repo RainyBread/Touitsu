@@ -186,7 +186,9 @@ def short_units(
             return tokens, True
     except (ValueError, ImportError, OSError, RuntimeError):
         pass
-    return [t for t in re.split(r"\s+", text) if t], False
+    # Character fallback still lets "猫が好き" degrade to 猫/猫が/…; without
+    # UniDic we cannot know short units, but refusing to trim is worse.
+    return list(text), False
 
 
 def _has_readings_table(con: sqlite3.Connection) -> bool:
