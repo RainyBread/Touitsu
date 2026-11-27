@@ -13,9 +13,12 @@
   <nav>
     <button id="tab-search" class="tab active">查词</button>
     <button id="tab-manage" class="tab">词典库</button>
-    <button id="tab-repair" class="tab">修复</button>
-    <button id="btn-theme" class="tab" title="切换深色/浅色">深色</button>
+    <button id="tab-repair" class="tab">修复词典</button>
   </nav>
+  <button id="btn-theme" class="theme-switch" role="switch" aria-checked="false" aria-label="切换深色模式" title="切换深色/浅色">
+    <span class="theme-switch-icon" aria-hidden="true">☾</span>
+    <span class="knob" aria-hidden="true"></span>
+  </button>
 </header>
 
 <section id="view-search">
@@ -28,6 +31,7 @@
   </div>
 
   <div id="selected-bar" class="selected-bar hidden"></div>
+  <div id="recents-bar" class="recents-bar hidden"></div>
 
   <div id="advanced" class="advanced hidden">
     <div class="adv-row">

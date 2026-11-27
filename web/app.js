@@ -12,14 +12,25 @@ const state = {
 const $ = (sel) => document.querySelector(sel);
 
 function applyTheme() {
-  document.documentElement.dataset.theme = state.ui.theme === "dark" ? "dark" : "";
+  const dark = state.ui.theme === "dark";
+  document.documentElement.dataset.theme = dark ? "dark" : "";
   const b = $("#btn-theme");
-  if (b) b.textContent = state.ui.theme === "dark" ? "浅色" : "深色";
+  if (b) {
+    b.classList.toggle("on", dark);
+    b.setAttribute("aria-checked", dark ? "true" : "false");
+    b.querySelector(".theme-switch-icon").textContent = dark ? "☀" : "☾";
+  }
 }
 
 function loadUI() {
+  const raw = localStorage.getItem("touitsu.ui.v1");
+  if (!raw) {
+    const d = TouitsuState.defaults();
+    d.theme = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    return d;
+  }
   try {
-    return TouitsuState.normalizeState(JSON.parse(localStorage.getItem("touitsu.ui.v1") || "null"));
+    return TouitsuState.normalizeState(JSON.parse(raw));
   } catch {
     return TouitsuState.defaults();
   }
@@ -65,8 +76,12 @@ const INJECT = `<script>
     }
   });
   document.addEventListener('mouseup', function () {
-    var sel = window.getSelection ? String(window.getSelection()) : '';
-    if (sel && sel.trim()) post({ type: 'selection', text: sel });
+    var sel = window.getSelection ? window.getSelection() : null;
+    var text = sel ? String(sel) : '';
+    if (text && text.trim()) {
+      var r = sel.rangeCount ? sel.getRangeAt(0).getBoundingClientRect() : null;
+      post({ type: 'selection', text: text, rect: r ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height } : null });
+    }
   });
   if (document.readyState === 'complete') measure();
   else window.addEventListener('load', measure);
@@ -77,6 +92,16 @@ const INJECT = `<script>
   setTimeout(measure, 1200);
 })();
 <\/script>`;
+
+/* P2-8: normalize dictionary media + isolate color-scheme inside each iframe.
+ * Prevents oversized images/audio/SVG and dictionary dark-mode bleed. */
+const NORMALIZE_CSS = `<style>
+html{color-scheme:light}
+img,svg,video,canvas{max-width:100%;height:auto}
+audio{max-width:100%;width:280px;height:32px}
+table{max-width:100%}
+body{overflow-wrap:break-word}
+</style>`;
 
 let audioEl = null;
 function playAudio(url) {
@@ -94,13 +119,27 @@ function toast(msg) {
 
 let lastMouse = { x: 0, y: 0 };
 document.addEventListener("mousemove", (e) => { lastMouse = { x: e.clientX, y: e.clientY }; });
-function showSelBubble(text, x, y) {
+function showSelBubble(text, rect) {
   const b = $("#sel-bubble");
   b.textContent = "查 「" + text.slice(0, 12) + "」";
   b.dataset.word = text;
   b.classList.remove("hidden");
-  b.style.left = Math.min(x, window.innerWidth - 150) + "px";
-  b.style.top = y + 14 + "px";
+  const bw = b.offsetWidth, bh = b.offsetHeight, margin = 8;
+  let left = rect.left + rect.width / 2 - bw / 2;
+  left = Math.max(margin, Math.min(left, window.innerWidth - bw - margin));
+  let top = rect.top - bh - margin; // prefer above the selection
+  if (top < margin) top = rect.bottom + margin; // flip below on collision
+  top = Math.max(margin, Math.min(top, window.innerHeight - bh - margin));
+  b.style.left = left + "px";
+  b.style.top = top + "px";
+}
+function selectionRect() {
+  const sel = window.getSelection ? window.getSelection() : null;
+  if (sel && sel.rangeCount) {
+    const r = sel.getRangeAt(0).getBoundingClientRect();
+    if (r && (r.width || r.height)) return r;
+  }
+  return { left: lastMouse.x, top: lastMouse.y, right: lastMouse.x, bottom: lastMouse.y, width: 0, height: 0 };
 }
 function hideSelBubble() { $("#sel-bubble").classList.add("hidden"); }
 $("#sel-bubble").onclick = () => {
@@ -108,14 +147,14 @@ $("#sel-bubble").onclick = () => {
   hideSelBubble();
   $("#query").value = w;
   switchTab("search");
-  doSearch(w);
+  doSearch(w, true, true);
 };
 document.addEventListener("mouseup", (e) => {
   if (e.target.closest && e.target.closest("#sel-bubble")) return;
   setTimeout(() => {
     const sel = window.getSelection ? String(window.getSelection()) : "";
     const t = TouitsuState.cleanSelection(sel);
-    if (t && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) showSelBubble(t, lastMouse.x, lastMouse.y);
+    if (t && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) showSelBubble(t, selectionRect());
     else hideSelBubble();
   }, 0);
 });
@@ -142,7 +181,15 @@ window.addEventListener("message", (e) => {
     playAudio(m.url);
   } else if (m.type === "selection") {
     const t = TouitsuState.cleanSelection(m.text);
-    if (t) showSelBubble(t, lastMouse.x, lastMouse.y);
+    if (t) {
+      let rect = m.rect;
+      const f = [...document.querySelectorAll("#results iframe, #entry-panel-frame")].find((x) => x.contentWindow === e.source);
+      if (f && rect) {
+        const fr = f.getBoundingClientRect();
+        rect = { left: rect.left + fr.left, top: rect.top + fr.top, right: rect.right + fr.left, bottom: rect.bottom + fr.top, width: rect.width, height: rect.height };
+      }
+      showSelBubble(t, rect || selectionRect());
+    }
   } else if (m.type === "measure") {
     document.querySelectorAll("#results iframe").forEach((f) => {
       if (f.contentWindow === e.source) {
@@ -170,6 +217,7 @@ async function loadDicts() {
   sel.value = state.ui.group;
   renderChips();
   renderSelectedBar();
+  renderRecents();
   renderTagMode();
   renderMatchMode();
   renderEmptyState();
@@ -257,7 +305,34 @@ function renderMatchMode() {
   });
 }
 
-/* ---- empty state: recents + quick tags ---- */
+/* ---- persistent recents (always visible) ---- */
+function renderRecents() {
+  const bar = $("#recents-bar");
+  bar.innerHTML = "";
+  if (!state.ui.recents.length) {
+    bar.classList.add("hidden");
+    return;
+  }
+  bar.classList.remove("hidden");
+  const label = document.createElement("span");
+  label.className = "sel-label";
+  label.textContent = "最近查询";
+  bar.appendChild(label);
+  state.ui.recents.forEach((w) => {
+    const b = document.createElement("button");
+    b.className = "chip";
+    b.textContent = w;
+    b.title = "点击回跳";
+    b.onclick = () => {
+      $("#query").value = w;
+      switchTab("search");
+      doSearch(w);
+    };
+    bar.appendChild(b);
+  });
+}
+
+/* ---- empty state: quick tags ---- */
 function renderEmptyState() {
   const box = $("#empty-state");
   const q = $("#query").value.trim();
@@ -267,25 +342,6 @@ function renderEmptyState() {
   }
   box.classList.remove("hidden");
   box.innerHTML = "";
-  if (state.ui.recents.length) {
-    const h = document.createElement("div");
-    h.className = "empty-h";
-    h.textContent = "最近查询";
-    box.appendChild(h);
-    const row = document.createElement("div");
-    row.className = "empty-row";
-    state.ui.recents.forEach((w) => {
-      const b = document.createElement("button");
-      b.className = "chip";
-      b.textContent = w;
-      b.onclick = () => {
-        $("#query").value = w;
-        doSearch(w);
-      };
-      row.appendChild(b);
-    });
-    box.appendChild(row);
-  }
   const h2 = document.createElement("div");
   h2.className = "empty-h";
   h2.textContent = "常用标签";
@@ -365,7 +421,7 @@ function makeSection(dictName, tags, via, htmls) {
   const body = document.createElement("div");
   body.className = "dict-body";
   const iframe = document.createElement("iframe");
-  iframe.srcdoc = htmls.join("<hr>") + INJECT;
+  iframe.srcdoc = NORMALIZE_CSS + htmls.join("<hr>") + INJECT;
   body.appendChild(iframe);
   sec.appendChild(head);
   sec.appendChild(body);
@@ -373,7 +429,7 @@ function makeSection(dictName, tags, via, htmls) {
 }
 
 let searchSeq = 0;
-async function doSearch(q, record = true) {
+async function doSearch(q, record = true, fromSelection = false) {
   if (!q) {
     renderEmptyState();
     return;
@@ -384,6 +440,7 @@ async function doSearch(q, record = true) {
   state.ui.recents = TouitsuState.pushRecent(state.ui.recents, q);
   if (record) state.history = TouitsuHistory.push(state.history, q);
   saveUI();
+  renderRecents();
   renderBreadcrumb();
   const params = new URLSearchParams({ q });
   if (state.ui.selectedTags.length) {
@@ -402,6 +459,10 @@ async function doSearch(q, record = true) {
     return;
   }
   if (seq !== searchSeq) return; // a newer search superseded this one
+  if (fromSelection && !data.results.length) {
+    toast(`未找到「${q}」`);
+    return;
+  }
   renderResults(data);
   renderPitch(q, seq);
   const dictCount = new Set(data.results.map((r) => r.dict_id)).size;
@@ -530,78 +591,89 @@ function hideGraphTip() {
 function openEntryPanel(d) {
   $("#entry-panel-title").textContent = d.name + " · " + d.key;
   const f = $("#entry-panel-frame");
-  f.srcdoc = d.html + INJECT;
+  f.srcdoc = NORMALIZE_CSS + d.html + INJECT;
   $("#entry-panel").classList.remove("hidden");
   $("#entry-panel-close").focus();
 }
 function closeEntryPanel() {
   $("#entry-panel").classList.add("hidden");
 }
+let _measureCtx = null;
+function measureLabel(text) {
+  if (!_measureCtx) _measureCtx = document.createElement("canvas").getContext("2d");
+  _measureCtx.font = "12px " + getComputedStyle(document.body).fontFamily;
+  return _measureCtx.measureText(text).width;
+}
 function renderGraph(data) {
-  const NS = "http://www.w3.org/2000/svg";
-  const g = TouitsuGraph.radialLayout(data.results, state.tagRegistry, {
-    query: data.query, width: 900, height: 620, cap: 6,
-  });
-  const svg = document.createElementNS(NS, "svg");
-  svg.setAttribute("viewBox", `0 0 ${g.width} ${g.height}`);
-  svg.setAttribute("class", "graph-svg");
-  const pos = { center: [g.cx, g.cy] };
-  g.categories.forEach((c) => {
-    pos["cat:" + c.tag] = [c.x, c.y];
-    c.dicts.forEach((d, j) => (pos["dict:" + d.dict_id + ":" + j] = [d.x, d.y]));
-  });
-  g.edges.forEach((e) => {
-    const a = pos[e.from], b = pos[e.to];
-    if (!a || !b) return;
-    const ln = document.createElementNS(NS, "line");
-    ln.setAttribute("x1", a[0]); ln.setAttribute("y1", a[1]);
-    ln.setAttribute("x2", b[0]); ln.setAttribute("y2", b[1]);
-    ln.setAttribute("class", "graph-edge");
-    svg.appendChild(ln);
-  });
-  const mkNode = (x, y, r, cls, fill) => {
-    const c = document.createElementNS(NS, "circle");
-    c.setAttribute("cx", x); c.setAttribute("cy", y); c.setAttribute("r", r);
-    c.setAttribute("class", cls);
-    if (fill) c.setAttribute("fill", fill);
-    return c;
-  };
-  const mkText = (x, y, text, cls) => {
-    const t = document.createElementNS(NS, "text");
-    t.setAttribute("x", x); t.setAttribute("y", y);
-    t.setAttribute("class", cls);
-    t.textContent = text;
-    return t;
-  };
-  svg.appendChild(mkNode(g.cx, g.cy, 30, "graph-center"));
-  svg.appendChild(mkText(g.cx, g.cy + 4, g.query.slice(0, 6), "graph-center-label"));
-  g.categories.forEach((c) => {
-    svg.appendChild(mkNode(c.x, c.y, 20, "graph-cat", c.color));
-    svg.appendChild(mkText(c.x, c.y + 4, c.label, "graph-cat-label"));
-    c.dicts.forEach((d) => {
-      const grp = document.createElementNS(NS, "g");
-      grp.setAttribute("class", "graph-dict");
-      grp.appendChild(mkNode(d.x, d.y, 12, "graph-dict-node"));
-      grp.appendChild(mkText(d.x, d.y - 16, d.name.slice(0, 10), "graph-dict-label"));
-      grp.addEventListener("mousemove", (e) => showGraphTip(e, d));
-      grp.addEventListener("mouseleave", hideGraphTip);
-      grp.addEventListener("click", () => { hideGraphTip(); openEntryPanel(d); });
-      svg.appendChild(grp);
+  (() => {
+    const NS = "http://www.w3.org/2000/svg";
+    const cap = 12;
+    const g = TouitsuGraph.radialLayout(data.results, state.tagRegistry, {
+      query: data.query, cap: 6,
+      measureWidth: (t) => measureLabel((t || "").slice(0, cap)),
     });
-    if (c.aggregate) {
-      const a = c.aggregate;
-      svg.appendChild(mkNode(a.x, a.y, 14, "graph-aggregate"));
-      svg.appendChild(mkText(a.x, a.y + 4, "+" + a.count, "graph-aggregate-label"));
-    }
-  });
-  const wrap = document.createElement("div");
-  wrap.className = "graph-wrap";
-  wrap.appendChild(svg);
-  const hint = document.createElement("div");
-  hint.className = "hint";
-  hint.textContent = "星图（只读原型）：中心=查询词，第一圈=分类，第二圈=词典；悬停看摘要，点击进完整词条。";
-  wrap.appendChild(hint);
-  $("#results").appendChild(wrap);
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", `0 0 ${g.width} ${g.height}`);
+    svg.setAttribute("class", "graph-svg");
+    const pos = { center: [g.cx, g.cy] };
+    g.categories.forEach((c) => {
+      pos["cat:" + c.tag] = [c.x, c.y];
+      c.dicts.forEach((d, j) => (pos["dict:" + d.dict_id + ":" + j] = [d.x, d.y]));
+    });
+    g.edges.forEach((e) => {
+      const a = pos[e.from], b = pos[e.to];
+      if (!a || !b) return;
+      const ln = document.createElementNS(NS, "line");
+      ln.setAttribute("x1", a[0]); ln.setAttribute("y1", a[1]);
+      ln.setAttribute("x2", b[0]); ln.setAttribute("y2", b[1]);
+      ln.setAttribute("class", "graph-edge");
+      svg.appendChild(ln);
+    });
+    const mkNode = (x, y, r, cls, fill) => {
+      const c = document.createElementNS(NS, "circle");
+      c.setAttribute("cx", x); c.setAttribute("cy", y); c.setAttribute("r", r);
+      c.setAttribute("class", cls);
+      if (fill) c.setAttribute("fill", fill);
+      return c;
+    };
+    const mkText = (x, y, text, cls) => {
+      const t = document.createElementNS(NS, "text");
+      t.setAttribute("x", x); t.setAttribute("y", y);
+      t.setAttribute("class", cls);
+      t.textContent = text;
+      return t;
+    };
+    svg.appendChild(mkNode(g.cx, g.cy, 30, "graph-center"));
+    svg.appendChild(mkText(g.cx, g.cy + 4, g.query.slice(0, 6), "graph-center-label"));
+    g.categories.forEach((c) => {
+      svg.appendChild(mkNode(c.x, c.y, 20, "graph-cat", c.color));
+      svg.appendChild(mkText(c.x, c.y + 4, c.label, "graph-cat-label"));
+      c.dicts.forEach((d) => {
+        const grp = document.createElementNS(NS, "g");
+        grp.setAttribute("class", "graph-dict");
+        grp.appendChild(mkNode(d.x, d.y, 12, "graph-dict-node"));
+        const lbl = d.key.length > cap ? d.key.slice(0, cap) + "…" : d.key;
+        grp.appendChild(mkText(d.x, d.y - 16, lbl, "graph-dict-label"));
+        grp.addEventListener("mousemove", (e) => showGraphTip(e, d));
+        grp.addEventListener("mouseleave", hideGraphTip);
+        grp.addEventListener("click", () => { hideGraphTip(); openEntryPanel(d); });
+        svg.appendChild(grp);
+      });
+      if (c.aggregate) {
+        const a = c.aggregate;
+        svg.appendChild(mkNode(a.x, a.y, 14, "graph-aggregate"));
+        svg.appendChild(mkText(a.x, a.y + 4, "+" + a.count, "graph-aggregate-label"));
+      }
+    });
+    const wrap = document.createElement("div");
+    wrap.className = "graph-wrap";
+    wrap.appendChild(svg);
+    const hint = document.createElement("div");
+    hint.className = "hint";
+    hint.textContent = "星图：中心=查询词，第一圈=分类，第二圈=词条；悬停看摘要，点击进完整词条。";
+    wrap.appendChild(hint);
+    $("#results").appendChild(wrap);
+  })();
 }
 $("#entry-panel-close").onclick = closeEntryPanel;
 
@@ -1217,7 +1289,7 @@ const COMMANDS = [
   { id: "search", label: "聚焦搜索框", keywords: "search focus 搜索", run: () => { switchTab("search"); $("#query").focus(); } },
   { id: "clipboard", label: "剪贴板查词", keywords: "clipboard paste 剪贴板", run: clipboardLookup },
   { id: "library", label: "打开词典库", keywords: "library 词典库", run: () => switchTab("manage") },
-  { id: "repair", label: "打开修复工作台", keywords: "repair 修复", run: () => switchTab("repair") },
+  { id: "repair", label: "打开修复词典", keywords: "repair 修复 修复词典", run: () => switchTab("repair") },
   { id: "add", label: "添加词典", keywords: "add import 添加", run: () => { switchTab("manage"); openAddModal(); } },
   { id: "theme", label: "切换深色/浅色", keywords: "dark theme 深色", run: () => $("#btn-theme").click() },
   { id: "clear-tags", label: "清空标签", keywords: "clear tags 清空", run: () => { state.ui.selectedTags = []; saveUI(); renderChips(); renderSelectedBar(); rerunIfQuery(); } },

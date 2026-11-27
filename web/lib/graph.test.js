@@ -46,3 +46,20 @@ test("empty results yields no categories", () => {
   const g = G.radialLayout([], REG, {});
   assert.equal(g.categories.length, 0);
 });
+
+test("anti-overlap: long word keys expand ring2 radius", () => {
+  const short = [{ dict_id: "1", dict_name: "A", tags: ["ja_zh"], key: "猫", html: "x" }];
+  const long = [{ dict_id: "1", dict_name: "A", tags: ["ja_zh"], key: "とても長い词条名前でテストする", html: "x" }];
+  const gs = G.radialLayout(short, REG, {});
+  const gl = G.radialLayout(long, REG, {});
+  assert.ok(gl.r2 >= gs.r2);
+  assert.ok(gl.width >= gs.width);
+});
+
+test("endpoint labels carry word key, deterministic with measure", () => {
+  const g = G.radialLayout(RESULTS, REG, { measureWidth: (t) => t.length * 12 });
+  const g2 = G.radialLayout(RESULTS, REG, { measureWidth: (t) => t.length * 12 });
+  assert.deepEqual(g, g2);
+  assert.equal(g.categories[0].dicts[0].key, "猫");
+  assert.ok(g.categories[0].dicts[0].labelW > 0);
+});

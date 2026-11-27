@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from ..core import catalog, config, frequency, lookup, pitch, readings, repair, tags
+from ..core import catalog, compat, config, frequency, lookup, pitch, readings, repair, tags
 from ..core.japanese import deinflect
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -224,6 +224,11 @@ def create_app(
     @app.get("/api/pitch")
     def api_pitch(q: str = Query(min_length=1)):
         return pitch.accent_data(q)
+
+    @app.get("/api/compat/{dict_id}")
+    def api_compat(dict_id: str):
+        d = find_dict(dict_id)
+        return compat.inspect_compatibility(d["mdx_path"])
 
     @app.post("/api/repair/{dict_id}")
     def api_repair(dict_id: str, body: RepairRequest):
