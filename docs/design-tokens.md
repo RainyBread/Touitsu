@@ -198,7 +198,7 @@
 | 底部历史键 | 44px 圆形、`bg.surface`、`border.default`、`shadow.md`、`z.sticky` | 仅搜索页显示；无历史隐藏；移动端 48px |
 | 行内候选面板 | `bg.surface`、`border.default`、`radius.md`、`max-height:280px`、内部 `overflow:auto` | 整体收起仅留标题行；记忆 `suggestExpanded`；默认开关关闭时使用原浮层 |
 | 候选/结果二选一 | 候选态结果 `opacity:.55`；自动查询成功折叠候选 | 候选手动展开时暂停自动查询；不播双进入动画 |
-| 侧边单词索引 | 收起 40px 把手；展开 220px、`max-height:70vh`、`bg.surface` 94% + blur；文字 `text.primary` | 唯一词 <6 隐藏；移动端把手/底部抽屉（max-height:50vh）；对比度 ≥4.5:1 |
+| 侧边单词索引 | 收起 40px 把手；展开 220px、`max-height:70vh`、`bg.surface` 88% + blur；文字 `text.primary` | 唯一词 <6 隐藏；移动端把手/底部抽屉（max-height:50vh）；对比度 ≥4.5:1 |
 | 单词锚点 | `.cluster[data-key]`、`.dict-section[data-resultKeys]`、iframe `entry-anchor` | list 视图用 iframe `scroll-entry` postMessage；折叠节先展开 |
 | 索引 schema v3 | 反向键列/索引是数据层，不产生 UI 色值 | 旧索引回退 + 后台升级，设置显示就绪数 |
 

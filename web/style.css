@@ -436,7 +436,7 @@ body.tag-single #tag-all, body.tag-single #tag-invert { display: none; }
 .side-index-panel {
   width: 220px; max-height: 70vh; overflow: auto;
   background: var(--bg-surface);
-  background: color-mix(in srgb, var(--bg-surface) 94%, transparent);
+  background: color-mix(in srgb, var(--bg-surface) 88%, transparent);
   backdrop-filter: blur(8px);
   border: 1px solid var(--border-default); border-radius: var(--radius-md);
   box-shadow: var(--shadow-md);
