@@ -177,6 +177,7 @@ function setResultsMuted(on) {
 function setConsoleCollapsed(on, opts = {}) {
   state.ui.consoleCollapsed = !!on;
   if (opts.persist !== false) saveUI();
+  if (on) hideSuggest();
   document.body.classList.toggle("console-collapsed", !!on);
   const b = $("#btn-console");
   if (b) {
