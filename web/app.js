@@ -810,9 +810,11 @@ async function doSearch(q, recordOrOpts = true, fromSelectionArg = false) {
   state.lastQuery = used;
   renderSideIndex();
   renderPitch(used, seq);
-  if (isInlineSuggest()) collapseSuggestForResults();
+  const currentQuery = $("#query").value.trim();
+  const committed = currentQuery === used;
+  if (isInlineSuggest() && committed) collapseSuggestForResults();
   if (auto && !isInlineSuggest()) hideSuggest();
-  setResultsMuted(false);
+  if (!isInlineSuggest() || committed) setResultsMuted(false);
   const dictCount = new Set(results.map((r) => r.dict_id)).size;
   const tried = data.tried.length > 1 ? `（尝试：${data.tried.join("、")}）` : "";
   const errText = data.errors && data.errors.length
