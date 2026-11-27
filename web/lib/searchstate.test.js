@@ -2,23 +2,37 @@ const { test } = require("node:test");
 const assert = require("node:assert");
 const S = require("./searchstate.js");
 
-test("defaults are sane", () => {
+test("defaults are sane and persistent features stay off", () => {
   const d = S.defaults();
   assert.deepEqual(d.selectedTags, []);
-  assert.equal(d.tagMode, "any");
+  assert.equal(d.tagSelectMode, "multi");
   assert.equal(d.matchMode, "full");
+  assert.equal(d.autoSearch, false);
+  assert.equal(d.inlineSuggest, false);
+  assert.equal(d.advancedOpen, null);
+  assert.equal(d.advancedTouched, false);
 });
 
-test("normalizeState merges valid raw over defaults", () => {
+test("normalizeState migrates old tagMode to multi and keeps valid fields", () => {
   const s = S.normalizeState({ selectedTags: ["ja_zh", "ja_zh", "grammar"], tagMode: "all" });
   assert.deepEqual(s.selectedTags, ["ja_zh", "grammar"]);
-  assert.equal(s.tagMode, "all");
+  assert.equal(s.tagSelectMode, "multi");
   assert.equal(s.matchMode, "full");
+  assert.equal(s.autoSearch, false);
+});
+
+test("normalizeState never treats v1 advancedOpen:false as an explicit choice", () => {
+  const s = S.normalizeState({ advancedOpen: false });
+  assert.equal(s.advancedOpen, null);
+  assert.equal(s.advancedTouched, false);
+  const v2 = S.normalizeState({ uiVersion: 2, advancedOpen: false, advancedTouched: true });
+  assert.equal(v2.advancedOpen, false);
+  assert.equal(v2.advancedTouched, true);
 });
 
 test("normalizeState rejects bad enums and types", () => {
-  const s = S.normalizeState({ tagMode: "bogus", matchMode: "nope", selectedTags: "x", recents: 5 });
-  assert.equal(s.tagMode, "any");
+  const s = S.normalizeState({ tagSelectMode: "bogus", matchMode: "nope", selectedTags: "x", recents: 5 });
+  assert.equal(s.tagSelectMode, "multi");
   assert.equal(s.matchMode, "full");
   assert.deepEqual(s.selectedTags, []);
   assert.deepEqual(s.recents, []);

@@ -973,7 +973,7 @@ def create_app(
                 try:
                     if mode in ("prefix", "suffix"):
                         hits = lookup.lookup_by_mode(
-                            d["mdx_path"], query, str(index_dir), mode
+                            d["mdx_path"], query, str(index_dir), mode, limit=20
                         )
                     else:
                         hits = lookup.lookup_exact(d["mdx_path"], query, str(index_dir))

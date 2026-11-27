@@ -8,18 +8,25 @@
   "use strict";
 
   var MAX_RECENTS = 12;
-  var TAG_MODES = ["any", "all"];
+  var TAG_SELECT_MODES = ["single", "multi"];
   var MATCH_MODES = ["full", "prefix", "suffix"];
   var THEME_MODES = ["light", "dark", "system"];
 
   function defaults() {
     return {
+      uiVersion: 2,
       selectedTags: [],
-      tagMode: "any",
+      tagSelectMode: "multi",
       matchMode: "full",
       group: "",
       recents: [],
-      advancedOpen: false,
+      advancedOpen: null,
+      advancedTouched: false,
+      consoleCollapsed: false,
+      autoSearch: false,
+      inlineSuggest: false,
+      suggestExpanded: true,
+      sideIndexExpanded: false,
       theme: "light",
       themeMode: "system",
       resultView: "cluster",
@@ -43,18 +50,33 @@
   function normalizeState(raw, base) {
     base = base || defaults();
     raw = raw && typeof raw === "object" ? raw : {};
-    var tagMode = TAG_MODES.indexOf(raw.tagMode) >= 0 ? raw.tagMode : base.tagMode;
+    var tagSelectMode = TAG_SELECT_MODES.indexOf(raw.tagSelectMode) >= 0
+      ? raw.tagSelectMode
+      : "multi";
     var matchMode = MATCH_MODES.indexOf(raw.matchMode) >= 0 ? raw.matchMode : base.matchMode;
     var themeMode = THEME_MODES.indexOf(raw.themeMode) >= 0
       ? raw.themeMode
       : (raw.theme === "dark" ? "dark" : raw.theme === "light" ? "light" : base.themeMode);
+    // v1 stored advancedOpen:false as the factory default, not a user choice.
+    // Only v2+ states with advancedTouched=true carry an explicit choice.
+    var advancedTouched = raw.uiVersion >= 2 && raw.advancedTouched === true;
+    var advancedOpen = advancedTouched && typeof raw.advancedOpen === "boolean"
+      ? raw.advancedOpen
+      : null;
     return {
+      uiVersion: 2,
       selectedTags: uniq(asArray(raw.selectedTags)),
-      tagMode: tagMode,
+      tagSelectMode: tagSelectMode,
       matchMode: matchMode,
       group: typeof raw.group === "string" ? raw.group : base.group,
       recents: uniq(asArray(raw.recents)).slice(0, MAX_RECENTS),
-      advancedOpen: typeof raw.advancedOpen === "boolean" ? raw.advancedOpen : base.advancedOpen,
+      advancedOpen: advancedOpen,
+      advancedTouched: advancedTouched,
+      consoleCollapsed: raw.consoleCollapsed === true,
+      autoSearch: raw.autoSearch === true,
+      inlineSuggest: raw.inlineSuggest === true,
+      suggestExpanded: raw.suggestExpanded !== false,
+      sideIndexExpanded: raw.sideIndexExpanded === true,
       theme: raw.theme === "dark" ? "dark" : "light",
       themeMode: themeMode,
       resultView: ["list", "cluster", "graph"].indexOf(raw.resultView) >= 0 ? raw.resultView : base.resultView,

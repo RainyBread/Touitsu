@@ -29,60 +29,89 @@
 </div>
 
 <section id="view-search">
-  <div class="searchbar">
-    <input id="query" type="text" placeholder="输入单词 / 活用形 / 假名…回车即搜" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="suggest" aria-expanded="false">
-    <button id="btn-search">查询</button>
-    <button id="btn-clipboard" class="adv-toggle" title="读取剪贴板查词">剪贴板</button>
-    <button id="btn-advanced" class="adv-toggle" aria-expanded="false" aria-controls="advanced">高级设置</button>
-    <div id="suggest" class="suggest hidden" role="listbox" aria-label="候选词"></div>
-  </div>
+  <div id="search-console" class="search-console">
+    <div class="searchbar">
+      <input id="query" type="text" placeholder="输入单词 / 活用形 / 假名…回车即搜" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="suggest" aria-expanded="false">
+      <button id="btn-search">查询</button>
+      <button id="btn-clipboard" class="adv-toggle" title="读取剪贴板查词">剪贴板</button>
+      <button id="btn-advanced" class="adv-toggle" aria-expanded="false" aria-controls="advanced">高级设置</button>
+      <button id="btn-console" class="adv-toggle" aria-expanded="true" title="收起搜索控制台">收起控制台</button>
+      <div id="suggest" class="suggest hidden" role="listbox" aria-label="候选词"></div>
+    </div>
 
-  <div id="selected-bar" class="selected-bar hidden"></div>
-  <div id="recents-bar" class="recents-bar hidden"></div>
+    <div id="suggest-panel" class="suggest-panel hidden">
+      <div class="suggest-head">
+        <span class="suggest-title">候选词</span>
+        <span id="suggest-count" class="hint"></span>
+        <button id="suggest-toggle" class="link-btn" aria-expanded="true" title="收起候选面板">收起</button>
+      </div>
+      <div id="suggest-slot"></div>
+      <div id="suggest-hint" class="suggest-hint hidden">↑↓ 选择 · Enter 查询 · Esc 关闭</div>
+    </div>
 
-  <div id="advanced" class="advanced hidden">
-    <div class="adv-row">
-      <div id="tag-chips" class="tag-panel"></div>
-      <div class="tag-toolbar">
-        <button id="tag-all" class="link-btn">全选</button>
-        <button id="tag-invert" class="link-btn">反选</button>
-        <button id="tag-clear" class="link-btn">清空</button>
-        <div class="seg" id="tag-mode" role="group" aria-label="标签匹配方式">
-          <button data-mode="any" class="on">任一</button>
-          <button data-mode="all">全部</button>
+    <div id="selected-bar" class="selected-bar hidden"></div>
+    <div id="recents-bar" class="recents-bar hidden"></div>
+
+    <div id="advanced" class="advanced">
+      <div class="adv-row">
+        <div id="tag-chips" class="tag-panel"></div>
+        <div class="tag-toolbar">
+          <button id="tag-all" class="link-btn">全选</button>
+          <button id="tag-invert" class="link-btn">反选</button>
+          <button id="tag-clear" class="link-btn">清空</button>
+          <div class="seg" id="tag-select-mode" role="group" aria-label="标签选择方式">
+            <button data-mode="single">单选</button>
+            <button data-mode="multi" class="on">多选</button>
+          </div>
         </div>
       </div>
-    </div>
-    <div class="adv-row">
-      <span class="adv-label">匹配模式</span>
-      <div class="seg" id="match-mode" role="group" aria-label="匹配模式">
-        <button data-mode="full" class="on" title="词头精确 + 读音 + 活用还原，不搜释义正文">智能</button>
-        <button data-mode="prefix">前方</button>
-        <button data-mode="suffix">后方</button>
+      <div class="adv-row">
+        <span class="adv-label">匹配模式</span>
+        <div class="seg" id="match-mode" role="group" aria-label="匹配模式">
+          <button data-mode="full" class="on" title="词头精确 + 读音 + 活用还原，不搜释义正文">智能</button>
+          <button data-mode="prefix">前方</button>
+          <button data-mode="suffix">后方</button>
+        </div>
+        <button id="match-reset" class="link-btn">重置匹配模式</button>
       </div>
-      <button id="match-reset" class="link-btn">重置匹配模式</button>
+      <div class="adv-row">
+        <select id="group-select" aria-label="词典分组"><option value="">全部分组</option></select>
+        <label class="deinflect-toggle"><input type="checkbox" id="use-deinflect" checked> 活用还原</label>
+      </div>
     </div>
-    <div class="adv-row">
-      <select id="group-select" aria-label="词典分组"><option value="">全部分组</option></select>
-      <label class="deinflect-toggle"><input type="checkbox" id="use-deinflect" checked> 活用还原</label>
+
+    <div id="empty-state" class="empty-state hidden"></div>
+    <div id="nav-bar" class="nav-bar">
+      <div id="breadcrumb" class="breadcrumb"></div>
+      <button id="fold-all" class="link-btn" title="收起或展开所有结果">全部收起</button>
+      <div class="seg" id="result-view" role="group" aria-label="结果布局">
+        <button data-view="list" class="on">列表</button>
+        <button data-view="cluster">并置</button>
+        <button data-view="graph">星图</button>
+      </div>
     </div>
+    <div id="status" class="status" role="status" aria-live="polite"></div>
   </div>
 
-  <div id="empty-state" class="empty-state hidden"></div>
-  <div id="nav-bar" class="nav-bar">
-    <button id="nav-back" class="link-btn" title="后退 (Alt+←)" disabled>←</button>
-    <button id="nav-forward" class="link-btn" title="前进 (Alt+→)" disabled>→</button>
-    <div id="breadcrumb" class="breadcrumb"></div>
-    <button id="fold-all" class="link-btn" title="收起或展开所有结果">全部收起</button>
-    <div class="seg" id="result-view" role="group" aria-label="结果布局">
-      <button data-view="list" class="on">列表</button>
-      <button data-view="cluster">并置</button>
-      <button data-view="graph">星图</button>
-    </div>
-  </div>
   <div id="pitch-strip" class="pitch-strip hidden"></div>
-  <div id="status" class="status" role="status" aria-live="polite"></div>
   <div id="results"></div>
+
+  <div id="nav-float" class="nav-float hidden">
+    <button id="nav-float-back" class="nav-float-btn" aria-label="后退" title="后退" disabled>←</button>
+    <button id="nav-float-forward" class="nav-float-btn" aria-label="前进" title="前进" disabled>→</button>
+  </div>
+
+  <nav id="side-index" class="side-index hidden" aria-label="本页单词索引">
+    <button id="side-index-toggle" class="side-index-handle" aria-expanded="false" title="展开单词索引">索</button>
+    <div id="side-index-panel" class="side-index-panel hidden">
+      <div class="side-index-head">
+        <span>本页单词</span>
+        <span id="side-index-count" class="hint"></span>
+        <button id="side-index-close" class="link-btn" aria-label="收起单词索引">×</button>
+      </div>
+      <div id="side-index-list" class="side-index-list"></div>
+    </div>
+  </nav>
 </section>
 
 <section id="view-manage" class="hidden">
@@ -147,7 +176,7 @@
       <div id="add-preview"></div>
     </div>
     <div class="modal-foot">
-      <label class="hint"><input id="add-source-root" type="checkbox" checked> 加入词典源</label>
+      <label class="hint" title="加入后下次启动会自动扫描该文件夹；失败会显示原因"><input id="add-source-root" type="checkbox" checked> 加入词典源（可选；下次启动自动扫描）</label>
       <select id="add-conflict" aria-label="重复处理">
         <option value="skip">重复：跳过</option>
         <option value="overwrite">重复：覆盖</option>
@@ -202,7 +231,7 @@
       <div class="empty-h">三步即可开始</div>
       <div class="detail-help">1. 添加词典：选择包含 .mdx 的文件夹，确认分组并导入。</div>
       <div class="detail-help">2. 建立索引：导入后可后台建立键索引；首次查询也会自动补建。</div>
-      <div class="detail-help">3. 可选增强：安装 fugashi 并选择 UniDic 文件夹，启用读音与音调。</div>
+      <div class="detail-help">3. 可选增强：选择 UniDic 文件夹（fugashi 是 MeCab 的 Python 绑定；已安装时只需选路径），启用读音与音调。</div>
       <div id="setup-status" class="hint"></div>
     </div>
     <div class="modal-foot">
@@ -258,6 +287,7 @@
 <script src="lib/searchstate.js"></script>
 <script src="lib/library.js"></script>
 <script src="lib/history.js"></script>
+<script src="lib/resultindex.js"></script>
 <script src="lib/commands.js"></script>
 <script src="lib/graph.js"></script>
 <script src="lib/pitch.js"></script>

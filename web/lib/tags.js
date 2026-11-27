@@ -81,6 +81,15 @@
     return { selected: toggleTag(selected, tag), anchor: tag };
   }
 
+  /* Mode-aware click:
+   * - single: radio-like, exactly one tag remains selected (cleared via the
+   *   toolbar's 清空 button, not by clicking the active chip).
+   * - multi: existing toggle/Ctrl/Shift behavior. */
+  function applyClickMode(allTags, selected, tag, mode, mods, anchor) {
+    if (mode === "single") return { selected: [tag], anchor: tag };
+    return applyClick(allTags, selected, tag, mods, anchor);
+  }
+
   return {
     UNKNOWN: UNKNOWN,
     displayTag: displayTag,
@@ -91,5 +100,6 @@
     invertSelection: invertSelection,
     rangeBetween: rangeBetween,
     applyClick: applyClick,
+    applyClickMode: applyClickMode,
   };
 });

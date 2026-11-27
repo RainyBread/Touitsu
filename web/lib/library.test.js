@@ -67,3 +67,16 @@ test("clusterResults groups by shared key", () => {
   assert.equal(clusters[0].shared, true);
   assert.equal(clusters[1].shared, false);
 });
+test("parseGroups accepts comma/fullwidth/Japanese separators and dedupes", () => {
+  assert.deepEqual(L.parseGroups("A, B，C、A"), ["A", "B", "C"]);
+  assert.deepEqual(L.parseGroups("  "), []);
+  assert.equal(L.formatGroups(["A", "B"]), "A、B");
+});
+
+test("shelfNeighbors only considers the same primary-tag shelf", () => {
+  const n = L.shelfNeighbors(DICTS, REG, "4");
+  assert.equal(n.tag, "grammar");
+  assert.equal(n.left, null);
+  assert.equal(n.right.id, "1"); // 1 is also grammar
+  assert.equal(n.index, 0);
+});

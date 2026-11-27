@@ -74,3 +74,16 @@ test("shift without anchor falls back to toggle", () => {
   const r = T.applyClick(ALL, [], "c", { shift: true }, null);
   assert.deepEqual(r.selected, ["c"]);
 });
+test("single mode replaces the selection with the clicked tag", () => {
+  assert.deepEqual(T.applyClickMode(["a", "b"], ["a"], "b", "single"), {
+    selected: ["b"], anchor: "b",
+  });
+  assert.deepEqual(T.applyClickMode(["a", "b"], ["a"], "a", "single"), {
+    selected: ["a"], anchor: "a",
+  });
+});
+
+test("multi mode keeps toggle semantics", () => {
+  assert.deepEqual(T.applyClickMode(["a", "b"], ["a"], "b", "multi").selected, ["a", "b"]);
+  assert.deepEqual(T.applyClickMode(["a", "b"], ["a", "b"], "b", "multi").selected, ["a"]);
+});

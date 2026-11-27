@@ -64,6 +64,43 @@
     });
   }
 
+  /* Group-name text <-> array. Accept ASCII/fullwidth comma and the Japanese
+   * enumeration comma that the detail panel historically used for display;
+   * this prevents "A、B" being saved as one merged group. */
+  function parseGroups(text) {
+    var out = [];
+    String(text == null ? "" : text).split(/[,，、]/).forEach(function (part) {
+      var s = part.trim();
+      if (s && out.indexOf(s) < 0) out.push(s);
+    });
+    return out;
+  }
+
+  function formatGroups(groups) {
+    return (groups || []).join("、");
+  }
+
+  /* Neighbors within the same primary-tag shelf, sorted by priority. */
+  function shelfNeighbors(dicts, registry, id) {
+    var target = null;
+    (dicts || []).forEach(function (d) { if (d.id === id) target = d; });
+    if (!target) return { tag: null, index: -1, left: null, right: null, items: [] };
+    var tag = primaryTag(target, registry);
+    var items = (dicts || []).filter(function (d) {
+      return primaryTag(d, registry) === tag;
+    }).sort(function (a, b) {
+      return (a.priority || 0) - (b.priority || 0);
+    });
+    var i = items.indexOf(target);
+    return {
+      tag: tag,
+      index: i,
+      left: i > 0 ? items[i - 1] : null,
+      right: i >= 0 && i < items.length - 1 ? items[i + 1] : null,
+      items: items,
+    };
+  }
+
   /* Move dragged id to immediately before target id (drag reorder). */
   function moveBefore(ids, dragged, target) {
     if (dragged === target) return ids.slice();
@@ -95,6 +132,9 @@
     primaryTag: primaryTag,
     groupDictionaries: groupDictionaries,
     filterDicts: filterDicts,
+    parseGroups: parseGroups,
+    formatGroups: formatGroups,
+    shelfNeighbors: shelfNeighbors,
     moveBefore: moveBefore,
     clusterResults: clusterResults,
   };
