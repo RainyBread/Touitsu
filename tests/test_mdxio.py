@@ -3,6 +3,7 @@ from touitsu.core.mdxio import (
     build_key_index,
     ensure_key_index,
     index_path_for,
+    legacy_index_path_for,
     open_index,
 )
 
@@ -61,3 +62,61 @@ def test_mdd_random_access(sample_mdd):
     assert reader.get_resource("\\pic\\cat.png") == b"FAKE_PNG_BYTES"
     assert reader.get_resource("style.css") == b"body{color:red}"
     assert reader.get_resource("nope.bin") is None
+
+
+def test_index_path_uses_identity_not_stem(sample_mdx, index_dir):
+    path = index_path_for(sample_mdx, index_dir)
+    assert path.name != "sample.keys.db"
+    assert path.name.endswith(".keys.db")
+
+
+def test_legacy_index_is_copied_not_renamed(sample_mdx, index_dir):
+    legacy = legacy_index_path_for(sample_mdx, index_dir)
+    build_key_index(sample_mdx, legacy)
+    current = ensure_key_index(sample_mdx, index_dir)
+    assert current.exists()
+    assert legacy.exists()  # rollback keeps the legacy file
+    con = open_index(current)
+    assert con.execute("SELECT COUNT(*) FROM keys").fetchone()[0] == 5
+    con.close()
+
+
+def test_gb18030_roundtrip(tmp_path):
+    from mdict_utils.base.writemdict import MDictWriter
+
+    p = tmp_path / "gb.mdx"
+    with open(p, "wb") as f:
+        MDictWriter({"猫": "ねこ cat"}, title="GB", description="", encoding="GBK").write(f)
+    reader = LazyMDict(p)
+    assert "cat" in reader.get_html("猫")[0]
+
+
+def test_mdd_case_insensitive_resource(tmp_path):
+    from mdict_utils.base.writemdict import MDictWriter
+
+    p = tmp_path / "case.mdd"
+    with open(p, "wb") as f:
+        MDictWriter(
+            {"\\PIC\\Cat.PNG": b"UPPER"},
+            title="R", description="", is_mdd=True,
+        ).write(f)
+    assert LazyMDict(p).get_resource("pic/cat.png") == b"UPPER"
+
+
+def test_rebuild_preserves_readings(sample_mdx, index_dir):
+    import os
+    import sqlite3
+
+    db = ensure_key_index(sample_mdx, index_dir)
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE readings(key TEXT PRIMARY KEY, reading_norm TEXT)")
+    con.execute("INSERT INTO readings VALUES('猫','ねこ')")
+    con.commit()
+    con.close()
+    st = sample_mdx.stat()
+    os.utime(sample_mdx, (st.st_atime, st.st_mtime + 10))
+    db2 = ensure_key_index(sample_mdx, index_dir)
+    con = sqlite3.connect(db2)
+    rows = list(con.execute("SELECT key, reading_norm FROM readings"))
+    con.close()
+    assert rows == [("猫", "ねこ")]

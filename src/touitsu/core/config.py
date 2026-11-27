@@ -21,11 +21,27 @@ def _default_roots() -> list[str]:
 NETWORK_MODES = ("localhost", "lan", "off")
 
 
+def default_unidic_path() -> str:
+    root = Path(__file__).resolve().parents[3]
+    return str(root.parent / "unidic-cwj-202512")
+
+
+def resolve_unidic_path(config_path: str) -> str:
+    configured = str(get_config(config_path).get("unidic", {}).get("path") or "").strip()
+    return configured or default_unidic_path()
+
+
 def _defaults() -> dict:
     return {
         "source_roots": _default_roots(),
         "ranking": {"frequency": {"enabled": False}},
         "network": {"mode": "localhost", "mdns_name": "touitsu"},
+        "security": {
+            "allow_dictionary_scripts": False,
+            "allow_external_resources": False,
+        },
+        "unidic": {"path": ""},
+        "search": {"unidic_lemma": False, "masonry_mode": "row"},
     }
 
 
@@ -62,9 +78,15 @@ def set_setting(config_path: str, dotted_key: str, value) -> dict:
     """Set a nested config value (e.g. ranking.frequency.enabled, network.mode)."""
     cfg = get_config(config_path)
     parts = dotted_key.split(".")
-    if parts == ["ranking", "frequency", "enabled"]:
+    bool_keys = {
+        ("ranking", "frequency", "enabled"),
+        ("security", "allow_dictionary_scripts"),
+        ("security", "allow_external_resources"),
+        ("search", "unidic_lemma"),
+    }
+    if tuple(parts) in bool_keys:
         if not isinstance(value, bool):
-            raise ValueError("ranking.frequency.enabled 必须为布尔值")
+            raise ValueError(f"{dotted_key} 必须为布尔值")
     elif parts == ["network", "mode"]:
         if value not in NETWORK_MODES:
             raise ValueError(f"network.mode 必须为 {NETWORK_MODES} 之一")
@@ -72,6 +94,11 @@ def set_setting(config_path: str, dotted_key: str, value) -> dict:
         value = str(value).strip()
         if not re.fullmatch(r"[a-zA-Z0-9-]{1,63}", value):
             raise ValueError("mdns_name 仅允许字母/数字/连字符，1-63 字符")
+    elif parts == ["unidic", "path"]:
+        value = str(value or "").strip()
+    elif parts == ["search", "masonry_mode"]:
+        if value not in ("row", "column"):
+            raise ValueError("search.masonry_mode 必须为 row 或 column")
     else:
         raise ValueError(f"未知配置项：{dotted_key}")
     node = cfg
@@ -103,15 +130,19 @@ def validate_root(path: str) -> dict:
 
 @atomic
 def set_config(config_path: str, source_roots: list[str]) -> dict:
-    """Persist source roots after validating each; reject invalid roots."""
-    results = [validate_root(r) for r in source_roots]
+    """Persist source roots after validating each; keep unrelated settings."""
+    roots: list[str] = []
+    for r in source_roots:
+        text = str(Path(r)).strip()
+        if text and text not in roots:
+            roots.append(text)
+    results = [validate_root(r) for r in roots]
     bad = [r for r in results if not r["ok"]]
     if bad:
         raise ValueError("；".join(r["error"] for r in bad))
+    cfg = get_config(config_path)
+    cfg["source_roots"] = roots
     p = Path(config_path)
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(
-        json.dumps({"source_roots": source_roots}, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
-    return {"source_roots": source_roots}
+    p.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+    return cfg

@@ -7,6 +7,7 @@ single queried word (fast); graceful empty result if UniDic/fugashi absent.
 """
 from __future__ import annotations
 
+from functools import lru_cache
 from pathlib import Path
 
 from .ops import atomic
@@ -16,13 +17,25 @@ _ROOT = Path(__file__).resolve().parents[3]
 _DEFAULT_UNIDIC = _ROOT.parent / "unidic-cwj-202512"
 
 
+@lru_cache(maxsize=8)
+def _engine(unidic_dir: str, mecabrc_dir: str) -> ReadingEngine:
+    return ReadingEngine(unidic_dir, mecabrc_dir=mecabrc_dir)
+
+
 @atomic
-def accent_data(word: str, unidic_dir: str | None = None) -> dict:
+def accent_data(
+    word: str,
+    unidic_dir: str | None = None,
+    mecabrc_dir: str | None = None,
+) -> dict:
     """Return {word, morphemes:[{surface, pron, nucleus}]} for a word."""
-    engine = ReadingEngine(unidic_dir or _DEFAULT_UNIDIC)
+    engine = _engine(
+        str(unidic_dir or _DEFAULT_UNIDIC),
+        str(mecabrc_dir or (_ROOT / "data")),
+    )
     try:
         engine._ensure_tagger()
-    except (ValueError, ImportError):
+    except (ValueError, ImportError, OSError, RuntimeError):
         return {"word": word, "morphemes": [], "available": False}
     morphemes = []
     for node in engine._tagger(word):

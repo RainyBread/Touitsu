@@ -10,6 +10,7 @@
   var MAX_RECENTS = 12;
   var TAG_MODES = ["any", "all"];
   var MATCH_MODES = ["full", "prefix", "suffix"];
+  var THEME_MODES = ["light", "dark", "system"];
 
   function defaults() {
     return {
@@ -20,7 +21,10 @@
       recents: [],
       advancedOpen: false,
       theme: "light",
+      themeMode: "system",
       resultView: "cluster",
+      masonryMode: "row",
+      useDeinflect: true,
     };
   }
 
@@ -41,6 +45,9 @@
     raw = raw && typeof raw === "object" ? raw : {};
     var tagMode = TAG_MODES.indexOf(raw.tagMode) >= 0 ? raw.tagMode : base.tagMode;
     var matchMode = MATCH_MODES.indexOf(raw.matchMode) >= 0 ? raw.matchMode : base.matchMode;
+    var themeMode = THEME_MODES.indexOf(raw.themeMode) >= 0
+      ? raw.themeMode
+      : (raw.theme === "dark" ? "dark" : raw.theme === "light" ? "light" : base.themeMode);
     return {
       selectedTags: uniq(asArray(raw.selectedTags)),
       tagMode: tagMode,
@@ -49,7 +56,10 @@
       recents: uniq(asArray(raw.recents)).slice(0, MAX_RECENTS),
       advancedOpen: typeof raw.advancedOpen === "boolean" ? raw.advancedOpen : base.advancedOpen,
       theme: raw.theme === "dark" ? "dark" : "light",
+      themeMode: themeMode,
       resultView: ["list", "cluster", "graph"].indexOf(raw.resultView) >= 0 ? raw.resultView : base.resultView,
+      masonryMode: raw.masonryMode === "column" ? "column" : "row",
+      useDeinflect: typeof raw.useDeinflect === "boolean" ? raw.useDeinflect : true,
     };
   }
 

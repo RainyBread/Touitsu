@@ -1,20 +1,26 @@
 from __future__ import annotations
 
 import html as html_mod
+import importlib.util
 import mimetypes
+import platform
 import re
+import secrets
+import sqlite3
+import sys
 import threading
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote, unquote
+from urllib.parse import quote, unquote, urlsplit
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from ..core import catalog, compat, config, frequency, lookup, network, pitch, readings, repair, tags
-from ..core.japanese import deinflect
+from ..core import catalog, compat, config, frequency, fsbrowse, jobs, lookup, migrate, network, pitch, readings, repair, tags
+from ..core.japanese import deinflect, norm_key
+from ..core.mdxio import ensure_key_index, index_path_for, legacy_index_path_for
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -23,6 +29,42 @@ _ENTRY_RE = re.compile(r"""(href=["'])entry://([^"']+)(["'])""", re.I)
 _IMG_RE = re.compile(r"""(<img\b[^>]*?\bsrc=["'])(?!https?:|data:|/api/)([^"']+)(["'])""", re.I)
 _LINK_RE = re.compile(r"<link\b[^>]*>", re.I)
 _CSS_URL_RE = re.compile(r"""url\(\s*(['"]?)([^'")]+)\1\s*\)""", re.I)
+_SRC_RE = re.compile(
+    r"""<(audio|video|source)\b([^>]*?)\bsrc=(["'])(?!https?:|data:|blob:|/api/)([^"']+)\3""",
+    re.I,
+)
+_POSTER_RE = re.compile(
+    r"""\bposter=(["'])(?!https?:|data:|blob:|/api:)([^"']+)\1""", re.I
+)
+_SRCSET_RE = re.compile(r"""\bsrcset=(["'])([^"']*)\1""", re.I)
+_STYLE_ATTR_RE = re.compile(r"""\bstyle=(["'])(.*?)\1""", re.I | re.S)
+_STYLE_BLOCK_RE = re.compile(r"(<style\b[^>]*>)(.*?)(</style\s*>)", re.I | re.S)
+_DEPRECATION_HEADERS = {
+    "Deprecation": "true",
+    "Sunset": "Sat, 31 Jan 2027 00:00:00 GMT",
+}
+_TAG_RE = re.compile(r"<[^>]+>", re.S)
+_SCRIPT_RE = re.compile(r"<script\b[^>]*>.*?</script\s*>", re.S | re.I)
+_STYLE_RE = re.compile(r"<style\b[^>]*>.*?</style\s*>", re.S | re.I)
+
+# Resource files that must never be served from a dictionary folder: they
+# are either source containers or active content that could run same-origin.
+_BLOCKED_RESOURCE_EXTS = {
+    ".mdx", ".mdd", ".db", ".json", ".html", ".htm", ".xhtml", ".xml",
+    ".xsl", ".xslt", ".js", ".mjs", ".pdf",
+}
+# SVG can be active when navigated directly; serve it as an image with a
+# restrictive CSP rather than allowing same-origin script execution.
+_ACTIVE_IMAGE_EXTS = {".svg"}
+
+
+def html_to_snippet(html: str, limit: int = 160) -> str:
+    """Plain-text excerpt for parent-page UI (never assign HTML in parent)."""
+    text = _SCRIPT_RE.sub(" ", html or "")
+    text = _STYLE_RE.sub(" ", text)
+    text = _TAG_RE.sub(" ", text)
+    text = html_mod.unescape(text)
+    return re.sub(r"\s+", " ", text).strip()[:limit]
 
 
 def rewrite_css_urls(css: str, dict_id: str) -> str:
@@ -33,13 +75,51 @@ def rewrite_css_urls(css: str, dict_id: str) -> str:
     """
     def sub(m: re.Match) -> str:
         ref = m.group(2).strip()
-        if ref.startswith(("http:", "https:", "data:", "/api/", "#")):
+        if ref.startswith(("http:", "https:", "data:", "blob:", "/api/", "#", "//")):
             return m.group(0)
         return f"url(/api/resource/{dict_id}?name={quote(ref, safe='')})"
-    return _CSS_URL_RE.sub(sub, css)
+
+    css = _CSS_URL_RE.sub(sub, css)
+
+    def import_sub(m: re.Match) -> str:
+        ref = m.group(2).strip()
+        if ref.startswith(("http:", "https:", "data:", "blob:", "/api/", "#", "//")):
+            return m.group(0)
+        return (
+            f'@import url("/api/resource/{dict_id}'
+            f'?name={quote(ref, safe="")}")'
+        )
+
+    return re.sub(
+        r"""@import\s+(?:url\(\s*)?(["'])([^"')]+)\1\s*\)?\s*;""",
+        import_sub,
+        css,
+        flags=re.I,
+    )
 
 
-def rewrite_html(html: str, dict_id: str, css_name: str | None) -> str:
+def _stylesheet_link(tag: str, dict_id: str) -> str | None:
+    if not re.search(r"""\brel\s*=\s*["']?[^"'>]*stylesheet""", tag, re.I):
+        return None
+    m = re.search(r"""\bhref\s*=\s*(["'])(.*?)\1""", tag, re.I)
+    if not m:
+        return ""
+    href = html_mod.unescape(m.group(2))
+    if href.startswith(("http:", "https:", "data:", "blob:", "/api/")):
+        return tag
+    name = unquote(href)
+    return (
+        f'<link rel="stylesheet" href="/api/resource/{dict_id}'
+        f'?name={quote(name, safe="")}">'
+    )
+
+
+def rewrite_html(
+    html: str,
+    dict_id: str,
+    css_name: str | None,
+    css_names: list[str] | None = None,
+) -> str:
     def sound_sub(m: re.Match) -> str:
         name = unquote(m.group(1))
         return f"/api/resource/{dict_id}?name={quote(name, safe='')}"
@@ -52,20 +132,66 @@ def rewrite_html(html: str, dict_id: str, css_name: str | None) -> str:
             + f' data-entry="{html_mod.escape(word, quote=True)}"'
         )
 
+    has_stylesheet = False
+
+    def link_sub(m: re.Match) -> str:
+        nonlocal has_stylesheet
+        tag = m.group(0)
+        replaced = _stylesheet_link(tag, dict_id)
+        if replaced is None:
+            return ""  # non-stylesheet link tags are not useful inside srcdoc
+        has_stylesheet = True
+        return replaced
+
+    def resource_url(name: str) -> str:
+        return f"/api/resource/{dict_id}?name={quote(unquote(name), safe='')}"
+
+    def src_sub(m: re.Match) -> str:
+        return m.group(0)[: m.start(4) - m.start(0)] + resource_url(m.group(4)) + m.group(0)[
+            m.end(4) - m.start(0):
+        ]
+
+    def srcset_sub(m: re.Match) -> str:
+        parts = []
+        for part in m.group(2).split(","):
+            bits = part.strip().split(None, 1)
+            if not bits:
+                continue
+            url = bits[0]
+            if not url.startswith(("http:", "https:", "data:", "blob:", "/api/")):
+                url = resource_url(url)
+            parts.append(" ".join([url] + bits[1:]))
+        return f'srcset="{", ".join(parts)}"'
+
+    def style_urls(css: str) -> str:
+        return rewrite_css_urls(css, dict_id)
+
     html = _SOUND_RE.sub(sound_sub, html)
     html = _ENTRY_RE.sub(entry_sub, html)
     html = _IMG_RE.sub(
-        lambda m: m.group(1)
-        + f"/api/resource/{dict_id}?name={quote(unquote(m.group(2)), safe='')}"
-        + m.group(3),
+        lambda m: m.group(1) + resource_url(m.group(2)) + m.group(3),
         html,
     )
-    html = _LINK_RE.sub("", html)
-    if css_name:
-        html = (
+    html = _SRC_RE.sub(src_sub, html)
+    html = _POSTER_RE.sub(lambda m: f'poster="{resource_url(m.group(2))}"', html)
+    html = _SRCSET_RE.sub(srcset_sub, html)
+    html = _STYLE_ATTR_RE.sub(
+        lambda m: f'style="{style_urls(m.group(2))}"', html
+    )
+    html = _STYLE_BLOCK_RE.sub(
+        lambda m: m.group(1) + style_urls(m.group(2)) + m.group(3), html
+    )
+    html = _LINK_RE.sub(link_sub, html)
+    names = [Path(n).name for n in (css_names or []) if n]
+    if not has_stylesheet:
+        if not names and css_name:
+            names = [Path(css_name).name]
+        links = "".join(
             f'<link rel="stylesheet" href="/api/resource/{dict_id}'
-            f'?name={quote(css_name, safe="")}">' + html
+            f'?name={quote(name, safe="")}">'
+            for name in dict.fromkeys(names)
         )
+        html = links + html
     return html
 
 
@@ -73,6 +199,8 @@ class DictUpdate(BaseModel):
     tags: list[str] | None = None
     groups: list[str] | None = None
     enabled: bool | None = None
+    allow_scripts: bool | None = None
+    script_mode: str | None = None
 
 
 class TagUpdate(BaseModel):
@@ -82,13 +210,32 @@ class TagUpdate(BaseModel):
     order: int | None = None
 
 
+class TagCreate(BaseModel):
+    label: str
+    color: str | None = None
+    bg: str | None = None
+
+
 class ScanRequest(BaseModel):
     path: str
 
 
 class ImportRequest(BaseModel):
-    items: list[dict]
+    folder: str | None = None
+    ids: list[str] | None = None
+    items: list[dict] | None = None
     conflict: str = "skip"
+    allow_ignored: bool = False
+
+
+class DeleteRequest(BaseModel):
+    ids: list[str]
+    cleanup_indexes: bool = False
+    hard: bool = False
+
+
+class IdsRequest(BaseModel):
+    ids: list[str]
 
 
 class BatchRequest(BaseModel):
@@ -109,12 +256,37 @@ class SettingRequest(BaseModel):
     value: Any
 
 
+class PairRequest(BaseModel):
+    token: str
+
+
+class MigrateRequest(BaseModel):
+    action: str = "dry-run"
+
+
+class UnidicRequest(BaseModel):
+    path: str
+
+
 class ReadingBuildRequest(BaseModel):
     dict_id: str
 
 
 class RepairRequest(BaseModel):
     ops: list[str]
+
+
+class RepairJobRequest(BaseModel):
+    ops: list[str]
+    allow_large: bool = False
+
+
+class IndexJobRequest(BaseModel):
+    ids: list[str] | None = None
+
+
+class ReadingJobRequest(BaseModel):
+    ids: list[str] | None = None
 
 
 def create_app(
@@ -148,26 +320,135 @@ def create_app(
 
     net_cfg = config.get_config(config_path)["network"]
     network_mode = net_cfg["mode"]
-    pairing_token = network.get_pairing_token(str(data_dir)) if network_mode == "lan" else None
     app.state.network_mode = network_mode
+    app.state.pairing_token = (
+        network.get_pairing_token(str(data_dir)) if network_mode == "lan" else None
+    )
+    app.state.sessions = network.SessionStore()
+    app.state.pair_limiter = network.PairLimiter()
+    app.state.jobs = jobs.JobManager()
+    SESSION_COOKIE = "touitsu_session"
+
+    def same_origin(request: Request) -> bool:
+        origin = request.headers.get("origin") or request.headers.get("referer")
+        if not origin:
+            return True
+        try:
+            return urlsplit(origin).netloc.lower() == (
+                request.headers.get("host") or ""
+            ).lower()
+        except ValueError:
+            return False
+
+    def session_valid(request: Request) -> bool:
+        return app.state.sessions.valid(request.cookies.get(SESSION_COOKIE))
+
+    def master_valid(request: Request) -> bool:
+        token = request.headers.get("X-Touitsu-Token")
+        master = app.state.pairing_token
+        return bool(master and token and secrets.compare_digest(str(token), str(master)))
+
+    def trusted_browser(request: Request) -> bool:
+        return (
+            network.is_local_host(request.client.host if request.client else None)
+            or session_valid(request)
+            or master_valid(request)
+        )
 
     @app.middleware("http")
     async def guard_writes(request: Request, call_next):
-        if network_mode == "lan" and request.method in network.WRITE_METHODS:
-            client_host = request.client.host if request.client else None
-            if not network.is_local_host(client_host) and network.is_write_path(request.url.path):
-                if request.headers.get("X-Touitsu-Token") != pairing_token:
-                    return JSONResponse({"detail": "写操作需要配对 token"}, status_code=401)
+        path = request.url.path
+        method = request.method
+        is_api = path.startswith("/api/")
+        is_write = method in network.WRITE_METHODS
+        client_host = request.client.host if request.client else None
+        local = network.is_local_host(client_host)
+
+        # CSRF/跨站写保护：Origin/Referer 存在时必须同源。
+        if is_api and is_write and not same_origin(request):
+            return JSONResponse({"detail": "跨站写请求已拒绝"}, status_code=403)
+
+        # /api/pair 是唯一未认证可写例外（只创建会话）。
+        if is_api and is_write and path != "/api/pair":
+            if not local:
+                if network_mode != "lan":
+                    return JSONResponse({"detail": "非本机写请求已拒绝"}, status_code=403)
+                if not (session_valid(request) or master_valid(request)):
+                    return JSONResponse({"detail": "写操作需要配对会话"}, status_code=401)
+
+        # 重 GET 防止恶意页面用 <img> 触发 CPU 扫描。
+        heavy = (
+            path.startswith("/api/repair/diagnose/")
+            or path.startswith("/api/compat/")
+            or path == "/api/lookup"
+            or path == "/api/pitch"
+        )
+        if method == "GET" and is_api and heavy:
+            if request.headers.get("sec-fetch-site", "").lower() == "cross-site":
+                return JSONResponse({"detail": "跨站请求已拒绝"}, status_code=403)
         return await call_next(request)
 
     @app.get("/api/network")
-    def api_network():
+    def api_network(request: Request):
         return {
             "mode": network_mode,
             "pairing_required": network_mode == "lan",
+            "paired": session_valid(request),
             "lan_address": network.lan_address() if network_mode == "lan" else None,
             "mdns_name": net_cfg.get("mdns_name"),
         }
+
+    @app.post("/api/pair")
+    def api_pair(body: PairRequest, request: Request, response: Response):
+        ip = request.client.host if request.client else "unknown"
+        if network_mode != "lan":
+            raise HTTPException(403, "当前网络模式不需要配对")
+        if not app.state.pair_limiter.allowed(ip):
+            raise HTTPException(429, "配对尝试过多，请稍后再试")
+        master = app.state.pairing_token
+        if not master or not secrets.compare_digest(str(body.token), str(master)):
+            app.state.pair_limiter.failure(ip)
+            raise HTTPException(401, "配对 token 不正确")
+        app.state.pair_limiter.success(ip)
+        sid, expires = app.state.sessions.create()
+        response.set_cookie(
+            SESSION_COOKIE,
+            sid,
+            max_age=network.SESSION_TTL_SECONDS,
+            httponly=True,
+            samesite="strict",
+            path="/",
+        )
+        return {"ok": True, "expires_at": expires}
+
+    @app.get("/api/pair/status")
+    def api_pair_status(request: Request):
+        return {
+            "paired": session_valid(request),
+            "local": network.is_local_host(request.client.host if request.client else None),
+            "mode": network_mode,
+        }
+
+    @app.post("/api/pair/logout")
+    def api_pair_logout(request: Request, response: Response):
+        app.state.sessions.revoke(request.cookies.get(SESSION_COOKIE))
+        response.delete_cookie(SESSION_COOKIE, path="/")
+        return {"ok": True}
+
+    @app.get("/api/pair/token")
+    def api_pair_token(request: Request):
+        if not network.is_local_host(request.client.host if request.client else None):
+            raise HTTPException(403, "主 token 仅限本机查看")
+        return {"token": app.state.pairing_token}
+
+    @app.post("/api/pair/rotate")
+    def api_pair_rotate(request: Request):
+        local = network.is_local_host(request.client.host if request.client else None)
+        if not (local or master_valid(request)):
+            raise HTTPException(403, "仅本机或主 token 可轮换")
+        app.state.pairing_token = network.rotate_pairing_token(str(data_dir))
+        app.state.sessions.clear()
+        return {"token": app.state.pairing_token}
 
     def get_dicts() -> list[dict]:
         return catalog.list_dictionaries(catalog_db)
@@ -186,6 +467,13 @@ def create_app(
     def api_tags():
         return tags.get_tag_display(tag_config)
 
+    @app.post("/api/tags")
+    def api_create_tag(body: TagCreate):
+        try:
+            return tags.create_tag(tag_config, body.label, body.color, body.bg)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
     @app.post("/api/tags/{internal}")
     def api_set_tag(internal: str, body: TagUpdate):
         try:
@@ -199,16 +487,38 @@ def create_app(
     def api_batch(body: BatchRequest):
         return catalog.batch_toggle(catalog_db, body.ids, body.enabled)
 
+    @app.get("/api/dictionaries/removed")
+    def api_removed():
+        return catalog.list_removed(catalog_db)
+
+    @app.post("/api/dictionaries/delete")
+    def api_delete(body: DeleteRequest):
+        return catalog.delete_dictionaries(
+            catalog_db, body.ids, str(index_dir), body.cleanup_indexes, body.hard
+        )
+
+    @app.post("/api/dictionaries/restore")
+    def api_restore(body: IdsRequest):
+        return catalog.restore_dictionaries(catalog_db, body.ids)
+
+    @app.post("/api/dictionaries/allow-rediscover")
+    def api_allow_rediscover(body: IdsRequest):
+        return catalog.allow_rediscover(catalog_db, body.ids)
+
     @app.post("/api/dictionaries/{dict_id}")
     def api_update_dict(dict_id: str, body: DictUpdate):
         find_dict(dict_id)
-        return catalog.update_dictionary(
-            catalog_db, dict_id, body.tags, body.groups, body.enabled
-        )
+        try:
+            return catalog.update_dictionary(
+                catalog_db, dict_id, body.tags, body.groups, body.enabled,
+                body.allow_scripts, body.script_mode,
+            )
+        except ValueError as e:
+            raise HTTPException(400, str(e))
 
     @app.post("/api/rescan")
     def api_rescan():
-        return catalog.scan_catalog(source_dirs, catalog_db)
+        return catalog.scan_catalog(app.state.source_dirs, catalog_db)
 
     @app.post("/api/scan")
     def api_scan(body: ScanRequest):
@@ -218,8 +528,24 @@ def create_app(
             raise HTTPException(400, str(e))
 
     @app.post("/api/import")
-    def api_import(body: ImportRequest):
-        summary = catalog.import_dictionaries(catalog_db, body.items, body.conflict)
+    def api_import(body: ImportRequest, request: Request):
+        try:
+            if body.folder:
+                summary = catalog.import_from_folder(
+                    catalog_db, body.folder, body.ids, body.conflict, body.allow_ignored
+                )
+            elif body.items is not None and network.is_local_host(
+                request.client.host if request.client else None
+            ):
+                # Legacy local-only path; remote callers must use folder+ids
+                # so the server re-scans and validates paths itself.
+                summary = catalog.import_dictionaries(
+                    catalog_db, body.items, body.conflict, body.allow_ignored
+                )
+            else:
+                raise ValueError("缺少 folder；远程导入必须由服务端重新扫描")
+        except ValueError as e:
+            raise HTTPException(400, str(e))
         summary["dictionaries"] = get_dicts()
         return summary
 
@@ -234,40 +560,296 @@ def create_app(
     @app.post("/api/config")
     def api_set_config(body: ConfigRequest):
         try:
-            return config.set_config(config_path, body.source_roots)
+            cfg = config.set_config(config_path, body.source_roots)
         except ValueError as e:
             raise HTTPException(400, str(e))
+        app.state.source_dirs = cfg["source_roots"]
+        catalog.scan_catalog(app.state.source_dirs, catalog_db)
+        return cfg
 
     @app.get("/api/info/{dict_id}")
     def api_info(dict_id: str):
         d = find_dict(dict_id)
         return lookup.dictionary_info(d["mdx_path"])
 
+    @app.post("/api/migrate")
+    def api_migrate(body: MigrateRequest):
+        try:
+            if body.action == "dry-run":
+                return migrate.plan(data_dir, app.state.source_dirs)
+            if body.action == "apply":
+                result = migrate.apply(data_dir, app.state.source_dirs)
+                catalog.scan_catalog(app.state.source_dirs, catalog_db)
+                return result
+            if body.action == "rollback":
+                result = migrate.rollback(data_dir)
+                catalog.scan_catalog(app.state.source_dirs, catalog_db)
+                return result
+            raise ValueError("action 仅支持 dry-run/apply/rollback")
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
+    def _index_info(d: dict) -> dict:
+        if not d.get("mdx_path"):
+            return {"dict_id": d["id"], "indexed": False, "path": None}
+        new = index_path_for(d["mdx_path"], index_dir)
+        legacy = legacy_index_path_for(d["mdx_path"], index_dir)
+        path = new if new.exists() else (legacy if legacy.exists() else None)
+        info = {"dict_id": d["id"], "indexed": path is not None, "path": str(path) if path else None}
+        if path:
+            try:
+                con = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
+                try:
+                    meta = dict(con.execute("SELECT k, v FROM meta"))
+                    has_readings = con.execute(
+                        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='readings'"
+                    ).fetchone()
+                    readings_count = (
+                        con.execute("SELECT COUNT(*) FROM readings").fetchone()[0]
+                        if has_readings else 0
+                    )
+                finally:
+                    con.close()
+                info.update({
+                    "entries": int(meta.get("num_entries", 0) or 0),
+                    "readings": readings_count,
+                    "stale": meta.get("source_path") not in (None, str(Path(d["mdx_path"]).resolve())),
+                })
+            except sqlite3.DatabaseError:
+                info["error"] = "索引损坏"
+        return info
+
+    @app.get("/api/index/status")
+    def api_index_status():
+        return [_index_info(d) for d in get_dicts()]
+
+    @app.get("/api/fs/roots")
+    def api_fs_roots(request: Request):
+        if not trusted_browser(request):
+            raise HTTPException(403, "目录浏览需要本机或配对会话")
+        return fsbrowse.roots()
+
+    @app.get("/api/fs/list")
+    def api_fs_list(path: str, request: Request):
+        if not trusted_browser(request):
+            raise HTTPException(403, "目录浏览需要本机或配对会话")
+        try:
+            return fsbrowse.list_dir(path)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
+    @app.get("/api/setup/status")
+    def api_setup_status():
+        unidic_path = config.resolve_unidic_path(config_path)
+        unidic = Path(unidic_path)
+        fugashi = importlib.util.find_spec("fugashi") is not None
+        dicts = get_dicts()
+        indexes = [_index_info(d) for d in dicts]
+        roots = []
+        for root in app.state.source_dirs:
+            roots.append(config.validate_root(root))
+        freq_path = data_dir / "frequency.db"
+        return {
+            "python": sys.version.split()[0],
+            "platform": platform.platform(),
+            "dependencies": {"fugashi": fugashi, "mdict_utils": True},
+            "unidic": {
+                "path": unidic_path,
+                "exists": unidic.is_dir(),
+                "valid": (unidic / "sys.dic").exists() and (unidic / "dicrc").exists(),
+                "fugashi": fugashi,
+            },
+            "source_roots": roots,
+            "dictionaries": {
+                "total": len(dicts),
+                "enabled": sum(1 for d in dicts if d["enabled"]),
+                "available": sum(1 for d in dicts if d.get("available", True)),
+                "indexed": sum(1 for i in indexes if i.get("indexed")),
+                "readings": sum(1 for i in indexes if i.get("readings", 0) > 0),
+            },
+            "indexes": indexes,
+            "frequency": {
+                "built": freq_path.exists(),
+                "size": freq_path.stat().st_size if freq_path.exists() else 0,
+            },
+            "network": {
+                "mode": network_mode,
+                "lan_address": network.lan_address() if network_mode == "lan" else None,
+            },
+        }
+
+    @app.post("/api/setup/unidic")
+    def api_setup_unidic(body: UnidicRequest):
+        path = Path(body.path).expanduser()
+        if not path.is_dir():
+            raise HTTPException(400, "UniDic 目录不存在")
+        if not (path / "sys.dic").exists() or not (path / "dicrc").exists():
+            raise HTTPException(400, "不是有效的 UniDic 目录（缺少 sys.dic/dicrc）")
+        config.set_setting(config_path, "unidic.path", str(path.resolve()))
+        return {"ok": True, "path": str(path.resolve())}
+
     @app.post("/api/readings/build")
-    def api_build_readings(body: ReadingBuildRequest):
+    def api_build_readings(body: ReadingBuildRequest, response: Response):
+        response.headers.update(_DEPRECATION_HEADERS)
         d = find_dict(body.dict_id)
         cache_db = str(data_dir / "readings_cache.db")
         try:
             return readings.build_reading_index(
-                d["mdx_path"], str(index_dir), cache_db=cache_db
+                d["mdx_path"], str(index_dir), cache_db=cache_db,
+                unidic_dir=config.resolve_unidic_path(config_path),
+                mecabrc_dir=str(data_dir),
             )
+        except ImportError as e:
+            raise HTTPException(400, "缺少 fugashi：请安装后重试（可选依赖）") from e
         except ValueError as e:
             raise HTTPException(400, str(e))
 
+    def check_cancel(cancel):
+        if cancel.is_set():
+            raise jobs.JobCancelled()
+
+    def start_job_or_409(kind: str, title: str, runner):
+        try:
+            return {"job_id": app.state.jobs.start(kind, title, runner)}
+        except RuntimeError as exc:
+            raise HTTPException(409, str(exc))
+
+    @app.post("/api/jobs/repair/diagnose/{dict_id}")
+    def api_job_diagnose(dict_id: str):
+        d = find_dict(dict_id)
+
+        def runner(progress, cancel):
+            return repair.diagnose_dictionary(
+                d["mdx_path"],
+                progress=lambda phase, done, total, percent: progress(
+                    phase, done, total, percent
+                ),
+                cancel=lambda: check_cancel(cancel),
+            )
+
+        return start_job_or_409("repair-diagnose", f"诊断：{d['name']}", runner)
+
+    @app.post("/api/jobs/repair/{dict_id}")
+    def api_job_repair(dict_id: str, body: RepairJobRequest):
+        d = find_dict(dict_id)
+
+        def runner(progress, cancel):
+            return repair.repair_dictionary(
+                d["mdx_path"], body.ops, str(data_dir / "repair"),
+                progress=lambda phase, done, total, percent: progress(
+                    phase, done, total, percent
+                ),
+                cancel=lambda: check_cancel(cancel),
+                allow_large=body.allow_large,
+            )
+
+        return start_job_or_409("repair", f"修复：{d['name']}", runner)
+
+    @app.post("/api/jobs/index")
+    def api_job_index(body: IndexJobRequest):
+        selected = [
+            d for d in get_dicts()
+            if d.get("available", True) and (not body.ids or d["id"] in body.ids)
+        ]
+
+        def runner(progress, cancel):
+            out = []
+            for i, d in enumerate(selected):
+                check_cancel(cancel)
+                phase = f"索引：{d['name']}"
+                progress(phase, 0, 1, 100.0 * i / max(1, len(selected)))
+                from ..core.mdxio import ensure_key_index
+                path = ensure_key_index(
+                    d["mdx_path"], str(index_dir),
+                    progress=lambda done, total: progress(
+                        phase, done, total,
+                        100.0 * (i + done / max(1, total)) / max(1, len(selected)),
+                    ),
+                    cancel=lambda: check_cancel(cancel),
+                )
+                out.append({"dict_id": d["id"], "path": str(path)})
+            return {"indexed": out}
+
+        return start_job_or_409("index", "建立词典索引", runner)
+
+    @app.post("/api/jobs/readings")
+    def api_job_readings(body: ReadingJobRequest):
+        selected = [
+            d for d in get_dicts()
+            if d.get("available", True) and (not body.ids or d["id"] in body.ids)
+        ]
+
+        def runner(progress, cancel):
+            out = []
+            cache_db = str(data_dir / "readings_cache.db")
+            for i, d in enumerate(selected):
+                check_cancel(cancel)
+                phase = f"读音：{d['name']}"
+                progress(phase, i, len(selected), 100.0 * i / max(1, len(selected)))
+                try:
+                    stats = readings.build_reading_index(
+                        d["mdx_path"], str(index_dir), cache_db=cache_db,
+                        unidic_dir=config.resolve_unidic_path(config_path),
+                        mecabrc_dir=str(data_dir),
+                    )
+                except ImportError as exc:
+                    raise ValueError("缺少 fugashi：请安装后重试（可选依赖）") from exc
+                out.append({"dict_id": d["id"], **stats})
+            progress("完成", len(selected), len(selected), 100.0)
+            return {"readings": out}
+
+        return start_job_or_409("readings", "建立读音索引", runner)
+
+    @app.post("/api/jobs/frequency")
+    def api_job_frequency():
+        def runner(progress, cancel):
+            check_cancel(cancel)
+            progress("重建收录度", 0, 1, 0.0)
+            stats = frequency.build_frequency_index(
+                str(index_dir), catalog_db, str(data_dir / "frequency.db")
+            )
+            progress("完成", 1, 1, 100.0)
+            return stats
+
+        return start_job_or_409("frequency", "重建收录度索引", runner)
+
+    @app.get("/api/jobs")
+    def api_jobs(active: int = 0):
+        return app.state.jobs.list(active_only=bool(active))
+
+    @app.get("/api/jobs/{job_id}")
+    def api_job(job_id: str):
+        job = app.state.jobs.get(job_id)
+        if job is None:
+            raise HTTPException(404, "任务不存在或已过期")
+        return job
+
+    @app.post("/api/jobs/{job_id}/cancel")
+    def api_job_cancel(job_id: str):
+        if not app.state.jobs.cancel(job_id):
+            raise HTTPException(404, "任务不存在或已结束")
+        return {"ok": True}
+
     @app.get("/api/repair/diagnose/{dict_id}")
-    def api_diagnose(dict_id: str):
+    def api_diagnose(dict_id: str, response: Response):
+        response.headers.update(_DEPRECATION_HEADERS)
         d = find_dict(dict_id)
         return repair.diagnose_dictionary(d["mdx_path"])
 
     @app.post("/api/frequency/build")
-    def api_build_frequency():
+    def api_build_frequency(response: Response):
+        response.headers.update(_DEPRECATION_HEADERS)
         return frequency.build_frequency_index(
             str(index_dir), catalog_db, str(data_dir / "frequency.db")
         )
 
     @app.get("/api/pitch")
     def api_pitch(q: str = Query(min_length=1)):
-        return pitch.accent_data(q)
+        return pitch.accent_data(
+            q,
+            unidic_dir=config.resolve_unidic_path(config_path),
+            mecabrc_dir=str(data_dir),
+        )
 
     @app.get("/api/compat/{dict_id}")
     def api_compat(dict_id: str):
@@ -275,7 +857,8 @@ def create_app(
         return compat.inspect_compatibility(d["mdx_path"])
 
     @app.post("/api/repair/{dict_id}")
-    def api_repair(dict_id: str, body: RepairRequest):
+    def api_repair(dict_id: str, body: RepairRequest, response: Response):
+        response.headers.update(_DEPRECATION_HEADERS)
         d = find_dict(dict_id)
         try:
             return repair.repair_dictionary(
@@ -294,6 +877,10 @@ def create_app(
         use_deinflect: bool = True,
         mode: str = "full",
     ):
+        if tag_mode not in ("any", "all"):
+            raise HTTPException(400, "tag_mode 仅支持 any/all")
+        if mode not in ("full", "prefix", "suffix"):
+            raise HTTPException(400, "mode 仅支持 full/prefix/suffix")
         tag_filter = list(filter(None, tags.split(",")))
         group_filter = set(filter(None, groups.split(",")))
         id_filter = set(filter(None, dicts.split(",")))
@@ -301,29 +888,44 @@ def create_app(
             d
             for d in get_dicts()
             if d["enabled"]
+            and d.get("available", True)
             and (not id_filter or d["id"] in id_filter)
             and catalog.tags_match(d["tags"], tag_filter, tag_mode)
             and (not group_filter or group_filter & set(d["groups"]))
         ]
-        results = []
+        results, errors = [], []
         tried = [q]
+        candidates = deinflect(q)[1:] if (mode == "full" and use_deinflect) else []
+        cfg = config.get_config(config_path)
+        if mode == "full" and cfg.get("search", {}).get("unidic_lemma"):
+            lemma = readings.lemma_for(
+                q,
+                unidic_dir=config.resolve_unidic_path(config_path),
+                mecabrc_dir=str(data_dir),
+            )
+            if lemma and all(c["word"] != lemma for c in candidates):
+                candidates.insert(0, {"word": lemma, "trace": ["UniDic 词形还原"]})
         for d in targets:
             css_name = Path(d["css_path"]).name if d["css_path"] else None
             matched_via = None
-            if mode in ("prefix", "suffix"):
-                hits = lookup.lookup_by_mode(d["mdx_path"], q, str(index_dir), mode)
-            else:
-                hits = lookup.lookup_exact(d["mdx_path"], q, str(index_dir))
-                if not hits and use_deinflect:
-                    for cand in deinflect(q)[1:]:
-                        hits = lookup.lookup_exact(
-                            d["mdx_path"], cand["word"], str(index_dir)
-                        )
-                        if hits:
-                            matched_via = cand
-                            if cand["word"] not in tried:
-                                tried.append(cand["word"])
-                            break
+            try:
+                if mode in ("prefix", "suffix"):
+                    hits = lookup.lookup_by_mode(d["mdx_path"], q, str(index_dir), mode)
+                else:
+                    hits = lookup.lookup_exact(d["mdx_path"], q, str(index_dir))
+                    if not hits:
+                        for cand in candidates:
+                            hits = lookup.lookup_exact(
+                                d["mdx_path"], cand["word"], str(index_dir)
+                            )
+                            if hits:
+                                matched_via = cand
+                                if cand["word"] not in tried:
+                                    tried.append(cand["word"])
+                                break
+            except Exception as exc:  # isolate one broken dictionary
+                errors.append({"dict_id": d["id"], "name": d["name"], "message": str(exc)})
+                continue
             for h in hits:
                 results.append(
                     {
@@ -331,41 +933,131 @@ def create_app(
                         "dict_name": d["name"],
                         "tags": d["tags"],
                         "key": h["key"],
-                        "html": rewrite_html(h["html"], d["id"], css_name),
+                        "html": rewrite_html(
+                            h["html"], d["id"], css_name, d.get("css_paths")
+                        ),
+                        "snippet": html_to_snippet(h["html"]),
                         "matched_via": matched_via,
                     }
                 )
-        return {"query": q, "tried": tried, "results": results}
+        return {"query": q, "tried": tried, "results": results, "errors": errors}
 
     @app.get("/api/suggest")
-    def api_suggest(q: str = Query(min_length=1), limit: int = 12):
-        # Hot path: prefix candidates only. NO synchronous frequency counting
-        # (ranking.frequency.enabled defaults off; frequency is async reference).
-        out = []
-        seen = set()
-        cap = max(limit * 2, 24)
-        for d in get_dicts():
-            if not d["enabled"]:
-                continue
-            for key in lookup.lookup_prefix(d["mdx_path"], q, str(index_dir), cap):
-                if key not in seen:
-                    seen.add(key)
-                    out.append({"key": key, "dict_name": d["name"]})
-                    if len(out) >= limit:
-                        return out
-        return out
+    def api_suggest(
+        q: str = Query(min_length=1),
+        limit: int = 20,
+        tags: str = "",
+        tag_mode: str = "any",
+        groups: str = "",
+        dicts: str = "",
+    ):
+        """Accurate/complete candidates: exact, reading, deinflect, prefix.
+
+        Coverage is NOT computed here (async reference only), so the hot path
+        stays independent of frequency.db.
+        """
+        if tag_mode not in ("any", "all"):
+            raise HTTPException(400, "tag_mode 仅支持 any/all")
+        limit = max(1, min(int(limit), 50))
+        q_norm = norm_key(q)
+        tag_filter = list(filter(None, tags.split(",")))
+        group_filter = set(filter(None, groups.split(",")))
+        id_filter = set(filter(None, dicts.split(",")))
+        targets = [
+            d for d in get_dicts()
+            if d["enabled"] and d.get("available", True)
+            and (not id_filter or d["id"] in id_filter)
+            and catalog.tags_match(d["tags"], tag_filter, tag_mode)
+            and (not group_filter or group_filter & set(d["groups"]))
+        ]
+        ranks = {"exact": 0, "reading": 1, "deinflect": 2, "prefix": 3}
+        best: dict[str, dict] = {}
+        errors = []
+
+        def add(key, kind, d, trace=None):
+            if not key:
+                return
+            item = best.get(key)
+            if item is None:
+                best[key] = {
+                    "key": key, "kind": kind, "trace": trace,
+                    "dict_name": d["name"], "dict_ids": {d["id"]},
+                    "priority": d.get("priority", 0),
+                }
+                return
+            item["dict_ids"].add(d["id"])
+            if ranks[kind] < ranks[item["kind"]]:
+                item["kind"] = kind
+                item["trace"] = trace
+                item["dict_name"] = d["name"]
+
+        candidates = deinflect(q)[1:6] if len(q_norm) >= 2 else []
+        cfg = config.get_config(config_path)
+        if cfg.get("search", {}).get("unidic_lemma"):
+            lemma = readings.lemma_for(
+                q,
+                unidic_dir=config.resolve_unidic_path(config_path),
+                mecabrc_dir=str(data_dir),
+            )
+            if lemma and all(c["word"] != lemma for c in candidates):
+                candidates.insert(0, {"word": lemma, "trace": ["UniDic 词形还原"]})
+        for d in targets:
+            try:
+                db = ensure_key_index(d["mdx_path"], str(index_dir))
+                for key in lookup.exact_keys(d["mdx_path"], q, str(index_dir), 8):
+                    add(key, "exact", d)
+                for key in readings.reading_matches(db, q_norm):
+                    add(key, "reading", d)
+                for key in readings.reading_prefix_matches(db, q_norm, 6):
+                    add(key, "reading", d)
+                for cand in candidates:
+                    for key in lookup.exact_keys(
+                        d["mdx_path"], cand["word"], str(index_dir), 4
+                    ):
+                        add(key, "deinflect", d, cand["trace"])
+                for key in lookup.lookup_prefix(d["mdx_path"], q, str(index_dir), 8):
+                    add(key, "prefix", d)
+            except Exception as exc:
+                errors.append({"dict_id": d["id"], "name": d["name"], "message": str(exc)})
+        items = sorted(
+            best.values(),
+            key=lambda it: (ranks[it["kind"]], len(it["key"]), it["priority"], it["key"]),
+        )[:limit]
+        for item in items:
+            item["dict_count"] = len(item.pop("dict_ids"))
+        return {
+            "query": q,
+            "items": items,
+            "total_enabled": len(targets),
+            "errors": errors,
+        }
 
     @app.get("/api/ranking/frequency")
-    def api_ranking_frequency(q: str = Query(min_length=1), limit: int = 12):
+    def api_ranking_frequency(
+        q: str = "",
+        words: str = "",
+        limit: int = 20,
+    ):
         # Idle async reference: per-word PK lookups, never orders candidates.
         cfg = config.get_config(config_path)
         if not cfg["ranking"]["frequency"]["enabled"]:
-            return {"enabled": False, "items": []}
-        words = [r["key"] for r in api_suggest(q, limit)]
+            return {"enabled": False, "built": False, "items": [], "total_enabled": 0}
+        word_list = [w for w in (words.split("\n") if words else []) if w.strip()]
+        if not word_list:
+            if not q:
+                raise HTTPException(400, "需要 q 或 words")
+            suggested = api_suggest(q=q, limit=min(limit, 50))
+            word_list = [item["key"] for item in suggested["items"]]
         items = frequency.frequency_reference(
-            words, str(data_dir / "frequency.db"), str(index_dir), catalog_db
+            word_list, str(data_dir / "frequency.db"), str(index_dir), catalog_db
         )
-        return {"enabled": True, "items": items}
+        enabled = [d for d in get_dicts() if d["enabled"] and d.get("available", True)]
+        return {
+            "enabled": True,
+            "built": (data_dir / "frequency.db").exists(),
+            "items": items,
+            "total_enabled": len(enabled),
+        }
 
     @app.post("/api/config/setting")
     def api_set_setting(body: SettingRequest):
@@ -374,31 +1066,76 @@ def create_app(
         except ValueError as e:
             raise HTTPException(400, str(e))
 
+    def resource_headers(filename: str, ctype: str) -> dict:
+        headers = {
+            "Cache-Control": "public, max-age=86400",
+            "X-Content-Type-Options": "nosniff",
+            "Access-Control-Allow-Origin": "*",
+            "Cross-Origin-Resource-Policy": "cross-origin",
+        }
+        if Path(filename).suffix.lower() in _ACTIVE_IMAGE_EXTS:
+            headers["Content-Security-Policy"] = (
+                "sandbox; default-src 'none'; style-src 'unsafe-inline'"
+            )
+        return headers
+
+    def safe_resource_name(raw: str) -> str:
+        name = unquote(raw or "").replace("\\", "/").lstrip("/")
+        parts = [p for p in name.split("/") if p not in ("", ".", "..")]
+        if not parts:
+            raise HTTPException(404, "resource not found")
+        safe = "/".join(parts)
+        ext = Path(safe).suffix.lower()
+        if ext in _BLOCKED_RESOURCE_EXTS or any(p.startswith(".") for p in parts):
+            raise HTTPException(404, f"resource not found: {raw}")
+        return safe
+
     @app.get("/api/resource/{dict_id}")
     def api_resource(dict_id: str, name: str):
         d = find_dict(dict_id)
-        if d["css_path"] and name == Path(d["css_path"]).name:
-            css = Path(d["css_path"]).read_text(encoding="utf-8", errors="ignore")
-            return Response(
-                content=rewrite_css_urls(css, dict_id),
-                media_type="text/css",
-                headers={"Cache-Control": "public, max-age=86400"},
-            )
-        if d["mdd_path"]:
-            data = lookup.get_resource(d["mdd_path"], name)
+        safe_name = safe_resource_name(name)
+        ext = Path(safe_name).suffix.lower()
+        # External CSS files are served from the dictionary folder, not only
+        # the same-stem css_path, because real dictionaries use arbitrary names.
+        if ext == ".css":
+            base = Path(d["dir"]).resolve()
+            target = (base / safe_name).resolve()
+            if target.is_relative_to(base) and target.is_file():
+                css = target.read_text(encoding="utf-8", errors="ignore")
+                return Response(
+                    content=rewrite_css_urls(css, dict_id),
+                    media_type="text/css",
+                    headers=resource_headers(safe_name, "text/css"),
+                )
+        mdd_paths = d.get("mdd_paths") or ([d["mdd_path"]] if d.get("mdd_path") else [])
+        for mdd_path in mdd_paths:
+            data = lookup.get_resource(mdd_path, safe_name)
             if data is not None:
-                ctype = mimetypes.guess_type(name)[0] or "application/octet-stream"
+                ctype = mimetypes.guess_type(safe_name)[0] or "application/octet-stream"
+                if ext == ".css":
+                    css = data.decode("utf-8", errors="ignore")
+                    data = rewrite_css_urls(css, dict_id).encode("utf-8")
+                    ctype = "text/css"
                 return Response(
                     content=data,
                     media_type=ctype,
-                    headers={"Cache-Control": "public, max-age=86400"},
+                    headers=resource_headers(safe_name, ctype),
                 )
         base = Path(d["dir"]).resolve()
-        target = (base / name).resolve()
-        if str(target).startswith(str(base)) and target.is_file():
+        target = (base / safe_name).resolve()
+        if target.is_relative_to(base) and target.is_file():
+            ctype = mimetypes.guess_type(safe_name)[0] or "application/octet-stream"
+            if ext == ".css":
+                css = target.read_text(encoding="utf-8", errors="ignore")
+                return Response(
+                    content=rewrite_css_urls(css, dict_id),
+                    media_type="text/css",
+                    headers=resource_headers(safe_name, "text/css"),
+                )
             return FileResponse(
                 target,
-                media_type=mimetypes.guess_type(name)[0] or "application/octet-stream",
+                media_type=ctype,
+                headers=resource_headers(safe_name, ctype),
             )
         raise HTTPException(404, f"resource not found: {name}")
 
@@ -406,6 +1143,3 @@ def create_app(
     if web_dir.is_dir():
         app.mount("/", StaticFiles(directory=web_dir, html=True), name="web")
     return app
-
-
-app = create_app()

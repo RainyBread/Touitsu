@@ -1,6 +1,6 @@
 # MDX 热添加规范
 
-> 更新日期：2026-11-26 ｜ 状态：设计方向（待实现，归入 P5）
+> 更新日期：2026-11-27 ｜ 状态：已实现首版（服务端目录浏览器扫描/预览/导入/索引 job/tombstone 移除；见 setup.md）
 > 关联：[design-principles.md](design-principles.md)、[side-panels.md](side-panels.md)、[operation-logic.md](operation-logic.md)、[open-questions.md](open-questions.md)
 > 隐喻：热添加像**往书架上插一本新书**——书架随时长出新书，而不必重建整座书架。
 

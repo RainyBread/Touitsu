@@ -87,6 +87,7 @@
         var r = c.items[j];
         cat.dicts.push({
           dict_id: r.dict_id, name: r.dict_name, key: r.key, html: r.html,
+          snippet: r.snippet || "",
           labelW: measure(r.key),
           x: cx + R2 * Math.cos(a2), y: cy + R2 * Math.sin(a2),
         });

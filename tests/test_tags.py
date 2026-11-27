@@ -2,6 +2,7 @@ import pytest
 
 from touitsu.core.tags import (
     UNKNOWN,
+    create_tag,
     display_for,
     get_tag_display,
     set_tag_display_mapping,
@@ -59,3 +60,15 @@ def test_corrupt_config_falls_back(tmp_path):
     cfg.write_text("{ not json", encoding="utf-8")
     reg = get_tag_display(str(cfg))
     assert reg["ja_zh"]["label"] == "日中"
+
+
+def test_create_custom_tag_is_hidden_and_reusable(tmp_path):
+    cfg = str(tmp_path / "tag_display.json")
+    tag = create_tag(cfg, "惯用语")
+    assert tag["id"].startswith("custom_")
+    assert tag["label"] == "惯用语"
+    assert tag["id"] not in {v["label"] for v in get_tag_display(cfg).values()}
+    again = create_tag(cfg, "惯用语")
+    assert again["id"] == tag["id"]
+    with pytest.raises(ValueError):
+        create_tag(cfg, "   ")

@@ -6,6 +6,7 @@ neutral display so raw internal fields never leak.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -62,6 +63,47 @@ def display_for(internal: str, registry: dict[str, dict]) -> dict:
         "bg": entry.get("bg") or _DEFAULTS[UNKNOWN]["bg"],
         "order": entry.get("order", 999),
     }
+
+
+_CUSTOM_PALETTE = [
+    ("#2F6FED", "#EAF1FE"), ("#1F9D55", "#E8F6EE"), ("#C77700", "#FFF3E0"),
+    ("#B5479A", "#F8EDF5"), ("#0E7C86", "#E6F4F5"), ("#8A5CF6", "#F2EDFE"),
+    ("#D64545", "#FDECEC"), ("#7A6A2F", "#F3F0E2"),
+]
+
+
+@atomic
+def create_tag(
+    config_path: str,
+    label: str,
+    color: str | None = None,
+    bg: str | None = None,
+) -> dict:
+    """Create (or return existing) global custom tag; internal ids stay hidden."""
+    label = (label or "").strip()
+    if not label:
+        raise ValueError("标签名不能为空")
+    if len(label) > 24:
+        raise ValueError("标签名最多 24 个字符")
+    registry = get_tag_display(config_path)
+    for internal, entry in registry.items():
+        if entry.get("label") == label:
+            return {"id": internal, **entry}
+    if color is not None:
+        _validate_color(color, "color")
+    if bg is not None:
+        _validate_color(bg, "bg")
+    digest = hashlib.sha1(label.encode("utf-8")).hexdigest()[:8]
+    internal = f"custom_{digest}"
+    while internal in registry:
+        internal = f"custom_{digest}_{len(registry)}"
+    palette = _CUSTOM_PALETTE[int(digest[:2], 16) % len(_CUSTOM_PALETTE)]
+    order = max((int(v.get("order", 0)) for v in registry.values()), default=0) + 10
+    entry = set_tag_display_mapping(
+        config_path, internal, label=label,
+        color=color or palette[0], bg=bg or palette[1], order=order,
+    )
+    return {"id": internal, **entry}
 
 
 @atomic

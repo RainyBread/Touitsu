@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ja">
+<html lang="zh-Hans">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -15,10 +15,11 @@
     <button id="tab-manage" class="tab">词典库</button>
     <button id="tab-repair" class="tab">修复词典</button>
   </nav>
-  <button id="btn-theme" class="theme-switch" role="switch" aria-checked="false" aria-label="切换深色模式" title="切换深色/浅色">
-    <span class="theme-switch-icon" aria-hidden="true">☾</span>
+  <button id="btn-theme" class="theme-switch" role="switch" aria-checked="false" aria-label="当前浅色，切换到深色" title="当前浅色，点击切换到深色">
+    <span class="theme-switch-icon" aria-hidden="true">☀</span>
     <span class="knob" aria-hidden="true"></span>
   </button>
+  <button id="btn-settings" class="link-btn header-icon" aria-label="设置" title="设置">⚙ 设置</button>
 </header>
 
 <div id="pair-banner" class="pair-banner hidden">
@@ -29,11 +30,11 @@
 
 <section id="view-search">
   <div class="searchbar">
-    <input id="query" type="text" placeholder="输入单词 / 活用形 / 假名…回车即搜" autocomplete="off">
+    <input id="query" type="text" placeholder="输入单词 / 活用形 / 假名…回车即搜" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="suggest" aria-expanded="false">
     <button id="btn-search">查询</button>
     <button id="btn-clipboard" class="adv-toggle" title="读取剪贴板查词">剪贴板</button>
     <button id="btn-advanced" class="adv-toggle" aria-expanded="false" aria-controls="advanced">高级设置</button>
-    <div id="suggest" class="suggest hidden"></div>
+    <div id="suggest" class="suggest hidden" role="listbox" aria-label="候选词"></div>
   </div>
 
   <div id="selected-bar" class="selected-bar hidden"></div>
@@ -55,16 +56,15 @@
     <div class="adv-row">
       <span class="adv-label">匹配模式</span>
       <div class="seg" id="match-mode" role="group" aria-label="匹配模式">
-        <button data-mode="full" class="on">全文</button>
+        <button data-mode="full" class="on" title="词头精确 + 读音 + 活用还原，不搜释义正文">智能</button>
         <button data-mode="prefix">前方</button>
         <button data-mode="suffix">后方</button>
       </div>
-      <button id="match-reset" class="link-btn">重置默认</button>
+      <button id="match-reset" class="link-btn">重置匹配模式</button>
     </div>
     <div class="adv-row">
       <select id="group-select" aria-label="词典分组"><option value="">全部分组</option></select>
       <label class="deinflect-toggle"><input type="checkbox" id="use-deinflect" checked> 活用还原</label>
-      <label class="deinflect-toggle"><input type="checkbox" id="freq-enabled"> 词频参考（异步·仅参考）</label>
     </div>
   </div>
 
@@ -73,6 +73,7 @@
     <button id="nav-back" class="link-btn" title="后退 (Alt+←)" disabled>←</button>
     <button id="nav-forward" class="link-btn" title="前进 (Alt+→)" disabled>→</button>
     <div id="breadcrumb" class="breadcrumb"></div>
+    <button id="fold-all" class="link-btn" title="收起或展开所有结果">全部收起</button>
     <div class="seg" id="result-view" role="group" aria-label="结果布局">
       <button data-view="list" class="on">列表</button>
       <button data-view="cluster">并置</button>
@@ -80,18 +81,22 @@
     </div>
   </div>
   <div id="pitch-strip" class="pitch-strip hidden"></div>
-  <div id="status" class="status"></div>
+  <div id="status" class="status" role="status" aria-live="polite"></div>
   <div id="results"></div>
 </section>
 
 <section id="view-manage" class="hidden">
   <div class="manage-toolbar">
     <button id="btn-add-dict" class="primary-btn">添加词典</button>
+    <button id="btn-select-mode" class="link-btn" aria-pressed="false" title="进入多选模式">多选</button>
     <input id="lib-filter" type="text" placeholder="过滤词典名…" autocomplete="off">
-    <div class="batch-actions">
+    <div id="batch-actions" class="batch-actions hidden">
+      <span id="batch-count" class="hint"></span>
+      <button id="batch-all" class="link-btn">全选</button>
       <button id="batch-enable" class="link-btn" disabled>启用所选</button>
       <button id="batch-disable" class="link-btn" disabled>禁用所选</button>
-      <span id="batch-count" class="hint"></span>
+      <button id="batch-delete" class="link-btn danger-link" disabled>删除所选</button>
+      <button id="batch-cancel" class="link-btn">取消</button>
     </div>
   </div>
   <div id="shelves"></div>
@@ -102,6 +107,20 @@
     <select id="repair-dict" aria-label="选择词典"></select>
     <button id="btn-diagnose" class="primary-btn">诊断</button>
     <span class="hint">修复生成新 mdx 到 data/repair/，源文件只读不改。</span>
+  </div>
+  <div id="repair-progress" class="job-progress hidden" role="status" aria-live="polite">
+    <div class="job-progress-head">
+      <span id="repair-progress-phase">准备中…</span>
+      <span id="repair-progress-pct" class="hint"></span>
+    </div>
+    <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+      <div id="repair-progress-bar" class="progress-fill" style="width:0%"></div>
+    </div>
+    <div class="job-progress-foot">
+      <span id="repair-progress-text" class="hint"></span>
+      <button id="repair-cancel" class="link-btn hidden">取消</button>
+      <button id="repair-retry" class="link-btn hidden">重试</button>
+    </div>
   </div>
   <div id="repair-findings"></div>
   <div class="repair-ops">
@@ -121,12 +140,14 @@
     <div class="modal-body">
       <div class="adv-row">
         <input id="add-path" type="text" placeholder="原始词典文件夹路径…" autocomplete="off">
+        <button id="add-browse" class="adv-toggle">选择文件夹…</button>
         <button id="add-scan" class="primary-btn">扫描</button>
       </div>
       <div id="add-error" class="error-text hidden"></div>
       <div id="add-preview"></div>
     </div>
     <div class="modal-foot">
+      <label class="hint"><input id="add-source-root" type="checkbox" checked> 加入词典源</label>
       <select id="add-conflict" aria-label="重复处理">
         <option value="skip">重复：跳过</option>
         <option value="overwrite">重复：覆盖</option>
@@ -144,7 +165,82 @@
   </div>
 </div>
 
-<div id="toast" class="toast hidden"></div>
+<div id="dict-panel" class="entry-panel hidden" role="dialog" aria-label="词典详情">
+  <div class="entry-panel-head">
+    <span id="dict-panel-title" class="name"></span>
+    <button id="dict-panel-close" class="link-btn" aria-label="关闭">×</button>
+  </div>
+  <div id="dict-panel-body" class="dict-panel-body"></div>
+</div>
+
+<div id="delete-modal" class="modal hidden" role="dialog" aria-modal="true" aria-label="移除词典">
+  <div class="modal-card">
+    <div class="modal-head">
+      <h2>移除词典</h2>
+      <button id="delete-close" class="link-btn" aria-label="关闭">×</button>
+    </div>
+    <div class="modal-body">
+      <div id="delete-names" class="delete-names"></div>
+      <p class="hint">仅从当前词典库移除；标签、分组、启用与优先级会归档，可在设置中恢复。不会删除磁盘上的 .mdx/.mdd/.css。</p>
+      <label class="hint"><input type="checkbox" id="delete-cleanup"> 同时清理 data/index 派生索引（可重建，默认关闭）</label>
+      <div id="delete-error" class="error-text hidden"></div>
+    </div>
+    <div class="modal-foot">
+      <button id="delete-cancel" class="link-btn">取消</button>
+      <button id="delete-confirm" class="primary-btn danger-btn">确认移除</button>
+    </div>
+  </div>
+</div>
+
+<div id="setup-modal" class="modal hidden" role="dialog" aria-modal="true" aria-label="首次使用向导">
+  <div class="modal-card">
+    <div class="modal-head">
+      <h2>开始使用 Touitsu</h2>
+      <button id="setup-close" class="link-btn" aria-label="关闭">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="empty-h">三步即可开始</div>
+      <div class="detail-help">1. 添加词典：选择包含 .mdx 的文件夹，确认分组并导入。</div>
+      <div class="detail-help">2. 建立索引：导入后可后台建立键索引；首次查询也会自动补建。</div>
+      <div class="detail-help">3. 可选增强：安装 fugashi 并选择 UniDic 文件夹，启用读音与音调。</div>
+      <div id="setup-status" class="hint"></div>
+    </div>
+    <div class="modal-foot">
+      <button id="setup-later" class="link-btn">稍后</button>
+      <button id="setup-settings" class="link-btn">打开设置</button>
+      <button id="setup-add" class="primary-btn">添加词典</button>
+    </div>
+  </div>
+</div>
+
+<div id="settings-panel" class="entry-panel settings-panel hidden" role="dialog" aria-label="设置">
+  <div class="entry-panel-head">
+    <span class="name">设置</span>
+    <button id="settings-close" class="link-btn" aria-label="关闭">×</button>
+  </div>
+  <div id="settings-body" class="dict-panel-body"></div>
+</div>
+
+<div id="folder-modal" class="modal hidden" role="dialog" aria-modal="true" aria-label="选择文件夹">
+  <div class="modal-card">
+    <div class="modal-head">
+      <h2>选择文件夹</h2>
+      <button id="folder-close" class="link-btn" aria-label="关闭">×</button>
+    </div>
+    <div class="modal-body">
+      <div id="folder-roots" class="empty-row"></div>
+      <div id="folder-path" class="card-path"></div>
+      <div id="folder-list" class="folder-list"></div>
+      <div id="folder-error" class="error-text hidden"></div>
+    </div>
+    <div class="modal-foot">
+      <button id="folder-cancel" class="link-btn">取消</button>
+      <button id="folder-choose" class="primary-btn">选择此文件夹</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 <div id="sel-bubble" class="sel-bubble hidden"></div>
 <div id="graph-tip" class="graph-tip hidden"></div>
 <div id="entry-panel" class="entry-panel hidden" role="dialog" aria-label="完整词条">
@@ -155,6 +251,9 @@
   <iframe id="entry-panel-frame" title="完整词条"></iframe>
 </div>
 <script src="lib/measure.js"></script>
+<script src="lib/masonry.js"></script>
+<script src="lib/frequency.js"></script>
+<script src="lib/frame.js"></script>
 <script src="lib/tags.js"></script>
 <script src="lib/searchstate.js"></script>
 <script src="lib/library.js"></script>

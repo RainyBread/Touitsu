@@ -2,7 +2,7 @@ import pytest
 from fastapi.testclient import TestClient
 from mdict_utils.base.writemdict import MDictWriter
 
-from touitsu.api.server import create_app, rewrite_html
+from touitsu.api.server import create_app, html_to_snippet, rewrite_html, rewrite_css_urls
 
 
 @pytest.fixture()
@@ -19,11 +19,12 @@ def client(tmp_path):
         MDictWriter(entries, title="T", description="").write(f)
     with open(d / "テスト辞典.mdd", "wb") as f:
         MDictWriter(
-            {"\\audio\\neko.mp3": b"FAKE_MP3"}, title="r", description="", is_mdd=True
+            {"\\audio\\neko.mp3": b"FAKE_MP3", "\\style.css": b"body{color:red}"},
+            title="r", description="", is_mdd=True,
         ).write(f)
     (d / "テスト辞典.css").write_text("body{color:blue}", encoding="utf-8")
     app = create_app(data_dir=tmp_path / "data", source_dirs=[str(dicts_root)])
-    return TestClient(app)
+    return TestClient(app, client=("127.0.0.1", 12345))
 
 
 def test_dictionaries(client):
@@ -38,6 +39,7 @@ def test_lookup(client):
     assert len(r["results"]) == 1
     assert "cat" in r["results"][0]["html"]
     assert '<link rel="stylesheet"' in r["results"][0]["html"]
+    assert r["results"][0]["snippet"] == "ねこ cat"
 
 
 def test_lookup_deinflect(client):
@@ -68,10 +70,75 @@ def test_resource_external_css(client):
     assert "color:blue" in r.text
 
 
+def test_resource_mdd_css(client):
+    did = client.get("/api/dictionaries").json()[0]["id"]
+    r = client.get(f"/api/resource/{did}", params={"name": "style.css"})
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("text/css")
+    assert "color:red" in r.text
+
+
 def test_resource_missing(client):
     did = client.get("/api/dictionaries").json()[0]["id"]
     r = client.get(f"/api/resource/{did}", params={"name": "nope.bin"})
     assert r.status_code == 404
+
+
+def test_resource_blocks_source_and_traversal(client):
+    row = client.get("/api/dictionaries").json()[0]
+    did = row["id"]
+    assert client.get(f"/api/resource/{did}", params={"name": "テスト辞典.mdx"}).status_code == 404
+    assert client.get(f"/api/resource/{did}", params={"name": "../テスト辞典.mdx"}).status_code == 404
+    assert client.get(f"/api/resource/{did}", params={"name": "x.html"}).status_code == 404
+
+
+def test_lookup_preserves_stylesheet_link(tmp_path):
+    root = tmp_path / "dicts"
+    d = root / "LinkDict"
+    d.mkdir(parents=True)
+    with open(d / "LinkDict.mdx", "wb") as f:
+        MDictWriter(
+            {"猫": '<link rel="stylesheet" href="style.css">cat'},
+            title="L", description="",
+        ).write(f)
+    (d / "style.css").write_text("body{color:red}", encoding="utf-8")
+    app = create_app(data_dir=tmp_path / "data", source_dirs=[str(root)])
+    client = TestClient(app, client=("127.0.0.1", 12345))
+    row = client.get("/api/dictionaries").json()[0]
+    html = client.get("/api/lookup", params={"q": "猫"}).json()["results"][0]["html"]
+    assert f'/api/resource/{row["id"]}?name=style.css' in html
+    assert html.count('rel="stylesheet"') == 1
+
+
+def test_multi_volume_mdd_resource(tmp_path):
+    root = tmp_path / "dicts"
+    d = root / "VolDict"
+    d.mkdir(parents=True)
+    with open(d / "VolDict.mdx", "wb") as f:
+        MDictWriter({"猫": "cat"}, title="V", description="").write(f)
+    with open(d / "VolDict.mdd", "wb") as f:
+        MDictWriter({"\\a.txt": b"one"}, title="v", description="", is_mdd=True).write(f)
+    with open(d / "VolDict.1.mdd", "wb") as f:
+        MDictWriter({"\\pic\\p.png": b"PNG"}, title="v", description="", is_mdd=True).write(f)
+    app = create_app(data_dir=tmp_path / "data", source_dirs=[str(root)])
+    client = TestClient(app, client=("127.0.0.1", 12345))
+    row = client.get("/api/dictionaries").json()[0]
+    assert len(row["mdd_paths"]) == 2
+    r = client.get(f'/api/resource/{row["id"]}', params={"name": "pic/p.png"})
+    assert r.content == b"PNG"
+
+
+def test_resource_security_headers_and_svg_csp(client):
+    from pathlib import Path
+
+    row = client.get("/api/dictionaries").json()[0]
+    did = row["id"]
+    (Path(row["dir"]) / "pic.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg'></svg>", encoding="utf-8")
+    r = client.get(f"/api/resource/{did}", params={"name": "pic.svg"})
+    assert r.status_code == 200
+    assert r.headers["x-content-type-options"] == "nosniff"
+    assert "sandbox" in r.headers["content-security-policy"]
+    assert r.headers["access-control-allow-origin"] == "*"
 
 
 def test_disable_dictionary(client):
@@ -81,11 +148,31 @@ def test_disable_dictionary(client):
     assert r["results"] == []
 
 
+def test_html_snippet_never_returns_markup():
+    out = html_to_snippet('<img src=x onerror="evil()"><script>evil()</script>猫 &amp; 犬')
+    assert "<" not in out
+    assert "evil" not in out
+    assert "猫 & 犬" in out
+
+
 def test_rewrite_sound():
     html = '<a href="sound://audio/x.mp3">play</a>'
     out = rewrite_html(html, "abc", None)
     assert "/api/resource/abc?name=audio%2Fx.mp3" in out
     assert "sound://" not in out
+
+
+def test_rewrite_css_urls_fonts():
+    css = '@font-face{src:url("SourceHanSerifJP-Regular.otf")} body{background:url(pic/a.png)}'
+    out = rewrite_css_urls(css, "abc")
+    assert "/api/resource/abc?name=SourceHanSerifJP-Regular.otf" in out
+    assert "/api/resource/abc?name=pic%2Fa.png" in out
+    # absolute/data/protocol-relative urls untouched
+    css2 = 'url(https://x/f.otf) url(data:font/woff;base64,AAA) url(//cdn/f.woff)'
+    assert rewrite_css_urls(css2, "abc") == css2
+    # @import without url() is rewritten too
+    css3 = '@import "base.css";'
+    assert "/api/resource/abc?name=base.css" in rewrite_css_urls(css3, "abc")
 
 
 def test_tags_endpoint(client):
@@ -130,7 +217,9 @@ def test_scan_import_api(client, tmp_path):
     assert r.status_code == 200
     items = r.json()["items"]
     assert len(items) == 1 and items[0]["conflict"] is None
-    imp = client.post("/api/import", json={"items": items}).json()
+    imp = client.post(
+        "/api/import", json={"folder": str(tmp_path / "extra"), "ids": [items[0]["id"]]}
+    ).json()
     assert imp["imported"] == 1
     names = [d["name"] for d in client.get("/api/dictionaries").json()]
     assert "新辞典" in names
@@ -140,6 +229,22 @@ def test_scan_missing_api(client, tmp_path):
     r = client.post("/api/scan", json={"path": str(tmp_path / "nope")})
     assert r.status_code == 400
     assert "目录不存在" in r.json()["detail"]
+
+
+def test_delete_archive_and_restore_api(client):
+    from pathlib import Path
+
+    row = client.get("/api/dictionaries").json()[0]
+    did = row["id"]
+    r = client.post("/api/dictionaries/delete", json={"ids": [did]})
+    assert r.status_code == 200
+    assert r.json()["deleted"] == 1
+    assert Path(row["mdx_path"]).exists()
+    assert client.get("/api/dictionaries").json() == []
+    removed = client.get("/api/dictionaries/removed").json()
+    assert removed and removed[0]["archived"] is True
+    assert client.post("/api/dictionaries/restore", json={"ids": [did]}).status_code == 200
+    assert client.get("/api/dictionaries").json()[0]["id"] == did
 
 
 def test_batch_api(client):
@@ -172,6 +277,15 @@ def test_readings_build_api(client):
     assert r.json()["total_readings"] >= 1
     res = client.get("/api/lookup", params={"q": "ねこ"}).json()
     assert "猫" in {x["key"] for x in res["results"]}
+
+
+def test_setup_and_index_status(client):
+    status = client.get("/api/setup/status").json()
+    assert status["dictionaries"]["total"] == 1
+    assert status["dictionaries"]["available"] == 1
+    assert "unidic" in status and "frequency" in status
+    idx = client.get("/api/index/status").json()
+    assert idx[0]["dict_id"] == client.get("/api/dictionaries").json()[0]["id"]
 
 
 def test_repair_api(client):

@@ -11,13 +11,16 @@ from __future__ import annotations
 
 import re
 import sqlite3
+from functools import lru_cache
 from pathlib import Path
 
 from .japanese import katakana_to_hiragana, norm_key
 from .mdxio import LazyMDict, ensure_key_index, index_path_for
 from .ops import atomic
 
-_KANJI_RE = re.compile(r"[\u4e00-\u9fff\u3005\u3006]")
+_KANJI_RE = re.compile(
+    r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3005\u3006\u3007\U00020000-\U0002ffff]"
+)
 _ROOT = Path(__file__).resolve().parents[3]
 _DEFAULT_UNIDIC = _ROOT.parent / "unidic-cwj-202512"
 
@@ -29,8 +32,14 @@ def has_kanji(text: str) -> bool:
 class ReadingEngine:
     """Lazy fugashi tagger over UniDic CWJ with a persistent reading cache."""
 
-    def __init__(self, unidic_dir: str | Path | None = None, cache_db: str | Path | None = None):
+    def __init__(
+        self,
+        unidic_dir: str | Path | None = None,
+        cache_db: str | Path | None = None,
+        mecabrc_dir: str | Path | None = None,
+    ):
         self.unidic_dir = Path(unidic_dir) if unidic_dir else _DEFAULT_UNIDIC
+        self.mecabrc_dir = Path(mecabrc_dir) if mecabrc_dir else (_ROOT / "data")
         self.cache_db = Path(cache_db) if cache_db else None
         self._tagger = None
         self._mem: dict[str, str] = {}
@@ -49,7 +58,7 @@ class ReadingEngine:
             raise ValueError(f"UniDic 目录不存在：{self.unidic_dir}")
         import fugashi
 
-        rc = _ROOT / "data" / "mecabrc"
+        rc = self.mecabrc_dir / "mecabrc"
         rc.parent.mkdir(parents=True, exist_ok=True)
         if not rc.exists():
             rc.write_text("", encoding="utf-8")
@@ -99,6 +108,38 @@ class ReadingEngine:
             self._con = None
 
 
+@lru_cache(maxsize=8)
+def _lemma_engine(unidic_dir: str, mecabrc_dir: str) -> ReadingEngine:
+    return ReadingEngine(unidic_dir, mecabrc_dir=mecabrc_dir)
+
+
+def lemma_for(
+    word: str,
+    unidic_dir: str | None = None,
+    mecabrc_dir: str | None = None,
+) -> str | None:
+    """Optional UniDic lemma, used only as a reranker (never required)."""
+    try:
+        engine = _lemma_engine(
+            str(unidic_dir or _DEFAULT_UNIDIC),
+            str(mecabrc_dir or (_ROOT / "data")),
+        )
+        engine._ensure_tagger()
+        parts = []
+        for node in engine._tagger(word):
+            f = node.feature
+            lemma = getattr(f, "lemma", None)
+            if not lemma and len(f) > 7:
+                lemma = f[7]
+            lemma = str(lemma or "")
+            if lemma and lemma != "*":
+                parts.append(lemma)
+        out = "".join(parts)
+        return out if out and out != word else None
+    except (ValueError, ImportError, OSError, RuntimeError):
+        return None
+
+
 def _has_readings_table(con: sqlite3.Connection) -> bool:
     return con.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='readings'"
@@ -111,10 +152,11 @@ def build_reading_index(
     index_dir: str,
     unidic_dir: str | None = None,
     cache_db: str | None = None,
+    mecabrc_dir: str | None = None,
 ) -> dict:
     """Build the kanji->kana readings table for one dictionary (incremental)."""
     db_path = ensure_key_index(mdx_path, index_dir)
-    engine = ReadingEngine(unidic_dir, cache_db)
+    engine = ReadingEngine(unidic_dir, cache_db, mecabrc_dir)
     con = sqlite3.connect(db_path)
     con.execute("CREATE TABLE IF NOT EXISTS readings(key TEXT PRIMARY KEY, reading_norm TEXT)")
     done = {r[0] for r in con.execute("SELECT key FROM readings")}
@@ -144,12 +186,29 @@ def build_reading_index(
 
 def reading_matches(db_path: str | Path, query_norm: str) -> list[str]:
     """Keys whose reading matches a normalized kana query (empty if no table)."""
-    con = sqlite3.connect(f"file:{Path(db_path).as_posix()}?mode=ro", uri=True)
+    con = sqlite3.connect(f"{Path(db_path).resolve().as_uri()}?mode=ro", uri=True)
     try:
         if not _has_readings_table(con):
             return []
         rows = con.execute(
             "SELECT key FROM readings WHERE reading_norm=?", (query_norm,)
+        ).fetchall()
+        return [r[0] for r in rows]
+    finally:
+        con.close()
+
+
+def reading_prefix_matches(
+    db_path: str | Path, query_norm: str, limit: int = 8
+) -> list[str]:
+    """Keys whose normalized reading starts with a kana query prefix."""
+    con = sqlite3.connect(f"{Path(db_path).resolve().as_uri()}?mode=ro", uri=True)
+    try:
+        if not _has_readings_table(con):
+            return []
+        rows = con.execute(
+            "SELECT key FROM readings WHERE reading_norm LIKE ? ESCAPE '\\' LIMIT ?",
+            (query_norm.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%", limit),
         ).fetchall()
         return [r[0] for r in rows]
     finally:

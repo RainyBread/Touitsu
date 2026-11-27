@@ -1,103 +1,149 @@
 # Touitsu 統一辞書
 
-Windows 本地优先的日语词典工作站：日语适配阅读器 + 元数据驱动的词典分类管理 + 诊断/修复/制作闭环 + AI Agent 工具层。四位一体，共享同一套**离线原子操作内核**。
+Windows 本地优先的日语词典工作站：离线 mdx/mdd 阅读器 + 词典库管理 + 诊断/修复 + 可选的 UniDic 读音/音调。查词、导入、分类、修复共享同一套本地原子操作内核。
 
-> 设计文档见 [docs/](docs/README.md)。本 README 面向运行与工程结构。
+> 设计文档见 [docs/](docs/README.md)。本 README 面向运行、导入与故障排查。
 
-## 快速开始
+## 30 秒启动（Windows）
 
-```bash
-cd Touitsu
-pip install -e .[dev]        # 或手动安装 mdict-utils beautifulsoup4 fastapi uvicorn typer pytest
-# 启动服务（默认扫描同级 ../mdicts 与 ../mdict2，只读）
-PYTHONPATH=src python -m uvicorn touitsu.api.server:app --host 127.0.0.1 --port 8765
-# 浏览器打开 http://127.0.0.1:8765
+1. 安装 Python 3.11+（安装时勾选“Add Python to PATH”）。
+2. 双击仓库根目录的 **`start.bat`**。
+3. 浏览器打开 `http://127.0.0.1:8765`，按首次向导添加词典。
+
+`start.bat` 只安装基础依赖并启动服务，**不会**在冷启动时编译 fugashi/下载 UniDic；读音与音调是可选增强，缺少时基础查词不受影响。
+
+手动启动：
+
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -e .
+python -m touitsu serve --open
 ```
 
-测试：
+也可以使用 `touitsu serve --open` 或 `uvicorn touitsu.api.asgi:app --host 127.0.0.1 --port 8765`。
+
+## 首次使用
+
+### 1. 添加词典
+
+- 顶部「词典库」→「添加词典」→「选择文件夹…」。
+- 选择包含 `.mdx` 的文件夹（可含子文件夹）；服务端只读扫描。
+- 预览会显示名称、标签、**分组（词典所在最后一级文件夹）**、冲突。
+- 勾选后导入；可选「加入词典源」，下次启动自动扫描该文件夹。
+- 导入后可后台建立索引；首次查询也会自动补建。
+
+### 2. 词典库
+
+- 默认卡片只显示启用开关；点「多选」进入批量模式，出现「启用所选 / 禁用所选 / 删除所选 / 全选 / 取消」。
+- 点卡片名称打开详情：可读标签 chip（可新建自定义标签）、**分组名**、来源、索引/读音状态、兼容性检查。
+- **移除**只从当前词典库归档，不删除磁盘上的 `.mdx/.mdd/.css`；标签/分组/启用/优先级可在设置中恢复。启动重扫不会把已移除词典自动加回来。
+- 标签决定词典库层板与查词筛选；分组只用于查词页「分组」筛选，默认取词典所在最后一级文件夹名。
+
+### 3. 修复词典
+
+- 选择词典 →「诊断」：按词条显示阶段和 `已扫描 x / y 词条`，可取消、失败可重试。
+- 勾选修复算子 →「修复并打包」：生成新 mdx 到 `data/repair/`（带时间戳，源文件只读不改），并自动校验、显示 warnings。
+- 大词典会先做词条数预检；超过上限需要显式确认。
+
+### 4. UniDic（可选）
+
+读音索引和音调需要：
+
+1. 在 `.venv` 中执行 `pip install fugashi`；
+2. 从 [官方 UniDic 页面](https://clrd.ninjal.ac.jp/unidic/) 获取编译版 UniDic；
+3. 打开「设置」→「UniDic」→「选择 UniDic 文件夹…」（需含 `sys.dic`/`dicrc`）；
+4. 点「构建全部读音」，在设置内查看进度。
+
+缺少 fugashi/UniDic 时只提示“可选增强不可用”，不阻塞基础查词。
+
+## 数据与只读约束
+
+- 源词典目录只读；Touitsu 只写自己的 `data/`。
+- `data/` 已 gitignore，包含：
+  - `catalog.db`：词典注册、标签/分组/启用/优先级、归档与 tombstone；
+  - `index/*.keys.db`：每部词典的 SQLite 键索引（+ 可选读音表）；
+  - `readings_cache.db`、`frequency.db`：跨词典读音缓存、收录度参考；
+  - `config.json`、`tag_display.json`、`pairing.json`、`repair/`、`backups/`。
+- **注意**：`catalog.db` 的用户编辑、标签覆盖、config、pairing、归档与修复输出并非全部能由源词典重建；请备份 `data/`。
+- 存储迁移：设置 → 数据维护 →「存储迁移检查 / 执行迁移（自动备份）/ 回滚最近迁移」。索引改名与 catalog schema 迁移会先备份 `data/backups/<timestamp>/`，失败保留旧索引。
+
+## 搜索行为
+
+- 「智能」= 词头精确 + 规范化（大小写/片假名）+ 读音索引 + 活用还原；**不搜释义正文**。
+- 候选分区：精确 / 读音 / 活用还原 / 前方匹配；支持 ↑↓、Enter、Esc。
+- 候选右侧「收录度」= 多少部已启用词典收录该词头（不是语料词频，**不参与排序**）；异步更新，不改变行高。
+- 并置视图默认行优先 masonry；同一词头簇可整体折叠，工具栏「全部收起/展开」。
+- 词典脚本默认**严格禁止**（sandbox + CSP 剥离脚本/事件）；需要时在设置中显式切到兼容模式，或对单部词典覆盖。
+
+## LAN / 手机访问
+
+- 设置 → 网络与连接：本机 / 局域网 / 关闭；修改后需重启。
+- 局域网模式启动时终端打印主 token；手机打开 `http://<LAN-IP>:8765`，输入 token 配对。
+- 配对成功后签发短期 HttpOnly 会话（12h），浏览器不保存主 token；服务重启后需重新配对。
+- 远程写操作需要配对会话；**不支持公网暴露/HTTPS 高级 API**。LAN 读请求开放，敏感操作（scan/fs/config/jobs 写）需会话。
+
+## 测试
+
+先安装测试依赖（`httpx` 为 TestClient 所需）：
 
 ```bash
-python -m pytest                                   # 后端原子操作 + API
-node --test web/lib/measure.test.js web/lib/tags.test.js web/lib/searchstate.test.js   # 前端纯逻辑
+pip install -e .[dev]
 ```
-
-CLI（原子操作的另一种调用形态）：
 
 ```bash
-PYTHONPATH=src python -m touitsu.cli search 猫 ../mdicts/広辞苑6/広辞苑6.mdx
-PYTHONPATH=src python -m touitsu.cli ls
+python -m pytest
+node --test web/lib/commands.test.js web/lib/graph.test.js web/lib/history.test.js \
+  web/lib/library.test.js web/lib/measure.test.js web/lib/pitch.test.js \
+  web/lib/searchstate.test.js web/lib/tags.test.js web/lib/frame.test.js \
+  web/lib/masonry.test.js web/lib/frequency.test.js
 ```
 
-## 硬约束
+（Windows 下请显式列出测试文件；需要 Node 20+。没有 Node 时不影响运行，只是前端纯逻辑测试不可用。）
 
-- **仅写入 `Touitsu/`**；词典源文件（`../mdicts`、`../mdict2` 等）与 `make_dict/` 只读。
-- 新增词典只需指定原始文件夹（见「词典热添加」），无需改代码。
-- 界面不暴露内部标签字段（如 `ja_zh`），一律经标签注册表显示用户可读名（如「日中」）。
+## 故障排查
+
+| 现象 | 处理 |
+|---|---|
+| `start.bat` 提示找不到 Python | 安装 Python 3.11+ 并勾选 PATH；或 `py -3.11` 可用 |
+| 端口 8765 被占用 | 关闭占用进程，或 `python -m touitsu serve --port 8766 --open` |
+| 扫描提示“目录不存在/未发现 .mdx” | 确认路径是本机路径、包含 `.mdx`；可在目录浏览器中逐级进入 |
+| 词典没有样式 | 确认 CSS 与 mdx 同目录或位于 mdd；在词典详情运行兼容性检查；外部资源默认关闭，可在设置放行 https |
+| 词典脚本不执行 | 这是默认严格模式；确认可信后在设置切兼容模式或单词典覆盖 |
+| 读音/音调不可用 | `pip install fugashi`，设置中选择 UniDic 文件夹（含 sys.dic/dicrc） |
+| 词典库移除后重启又出现 | 旧版本无 tombstone；升级后使用“已移除词典”恢复/允许重新发现，或检查 data 备份 |
+| 局域网手机打不开 | 检查防火墙、IP、`network.mode=lan`；应用不广播 mDNS，`.local` 仅建议名 |
 
 ## 工程结构
 
 ```
 Touitsu/
 ├── src/touitsu/
-│   ├── core/            # 离线原子操作层（纯函数，pytest 验收后注册）
-│   │   ├── ops.py       # @atomic 注册表：一次封装 → CLI/REST/MCP 三处可用
-│   │   ├── mdxio.py     # 懒加载随机访问读取器 + SQLite 键索引
-│   │   ├── lookup.py    # 查词：精确/前缀/后方/按模式 + @@@LINK 重定向 + 资源
-│   │   ├── japanese.py  # 假名规范化 + 活用还原规则
-│   │   ├── catalog.py   # 词典注册表：扫描/预览/导入/类型推断/批量/优先级
-│   │   ├── tags.py      # 标签显示注册表（internal→label/color/bg/order）
-│   │   └── config.py    # 源根目录配置与校验
-│   ├── api/server.py    # FastAPI：REST 端点与原子操作一一对应
-│   └── cli.py           # Typer CLI
-├── web/                 # 无构建步骤前端（classic scripts + UMD 纯逻辑库）
-│   ├── tokens.css       # 三层设计 token（基础/语义/组件）
-│   ├── style.css        # 仅消费 token
-│   ├── lib/*.js         # measure/tags/searchstate 纯逻辑（node 可测）
-│   └── app.js           # DOM 装配
-├── tests/               # pytest
-├── data/                # 运行时产物（gitignore）：索引/注册表/配置
-└── docs/                # 设计文档
+│   ├── core/            # 原子操作：mdxio/lookup/japanese/catalog/tags/config/repair/jobs/...
+│   ├── api/             # FastAPI：server.py（factory）+ asgi.py（uvicorn 入口）
+│   └── cli.py           # typer CLI
+├── web/                 # 无构建前端（classic scripts + UMD 纯逻辑）
+│   ├── tokens.css / style.css
+│   ├── lib/*.js         # frame/masonry/frequency/tags/searchstate/...（node 可测）
+│   └── app.js
+├── tests/
+├── data/                # 运行时产物（gitignore）
+└── docs/
 ```
 
-## `data/` 与 `data/index` 说明
+## 原子操作与维护
 
-`data/` 存放**运行时派生产物**，全部可由原始词典重建，已 gitignore：
+每个核心能力尽量以纯函数/`@atomic` op 暴露，并配 pytest；UI 只调用 API。维护原则、支持矩阵与验收指标：
 
-| 路径 | 内容 | 生成 |
-|---|---|---|
-| `data/index/*.keys.db` | 每部词典的 **SQLite 键索引**（+ 可选 `readings` 读音表） | `mdxio.ensure_key_index` / `readings.build_reading_index` |
-| `data/catalog.db` | 词典注册表（id/名称/路径/标签/分组/启用/优先级） | `catalog.scan_catalog` / `import_dictionaries` |
-| `data/tag_display.json` | 标签显示映射覆盖 | `tags.set_tag_display_mapping` |
-| `data/config.json` | 源根目录列表 | `config.set_config` |
-| `data/readings_cache.db` | 全局「词头→假名读音」缓存（跨词典共享） | `readings.ReadingEngine` |
+- [docs/maintenance-principles.md](docs/maintenance-principles.md)
+- [docs/mdx-support.md](docs/mdx-support.md)
+- [docs/setup.md](docs/setup.md)
+- [docs/api.md](docs/api.md)
+- [docs/acceptance.md](docs/acceptance.md)
 
-### `data/index` 键索引
+## 已知边界
 
-- **存储什么**：仅词头（headword），不含释义正文。表 `keys(key TEXT, key_norm TEXT, idx INTEGER)`，`key_norm` 为 NFKC + 片假名→平假名 + casefold 规范化键；`meta` 表记录源文件路径/mtime/size/条目数。
-- **索引格式**：SQLite，`idx_keys_norm` 索引支持规范化前缀/后方匹配；主键 `(key, idx)` 容忍同名词头。
-- **生成流程**：首次查词或启动预热时，`ensure_key_index` 比对源文件 mtime/size，过期则 `build_key_index` 流式遍历词头写入临时库再原子替换（`*.tmp` → `*.keys.db`）。
-- **与原始词典的区别**：原始 mdx 是压缩的「索引+正文」二进制；键索引只抽取词头用于快速检索，**释义正文仍由 `LazyMDict` 按需从原 mdx 随机解码**（块级 LRU 缓存），因此索引体积小、不复制正文，数百 MB 的 mdd 音频也无需全量导出。
-- **兼容性/迁移**：键索引 schema 稳定；新增词典增量建索引，不动旧库。catalog 的 `priority` 列为后加字段，`_connect` 检测缺失时 `ALTER TABLE` 自动迁移并按 rowid 回填。
-
-## 词典热添加（P5）
-
-「添加词典」→ 指定文件夹 → `POST /api/scan` 预览（含冲突标记）→ 勾选 `POST /api/import` → 注册 + 增量索引 → 侧栏热挂载。不重启、不清空当前查词状态。冲突可选 `skip`/`overwrite`/`coexist`。详见 [docs/mdx-hot-add.md](docs/mdx-hot-add.md)。
-
-## 读音索引（UniDic，#6）
-
-解决「汉字词头无法按假名检索」。用 fugashi + 编译版 UniDic CWJ（`../unidic-cwj-202512`）为含汉字的词头生成假名读音，写入键索引的 `readings(key, reading_norm)` 表；查词时 `lookup_exact` 同时匹配键、规范化键与读音。
-
-- **MeCab 仅在显式构建时运行**；查词只读 SQLite，保持快速离线。
-- 全局缓存 `data/readings_cache.db` 跨词典共享，常用词头只分析一次。
-- 构建：`PYTHONPATH=src python -m touitsu.cli readings --all`（或单部 `readings <mdx>`）；API `POST /api/readings/build {dict_id}`。
-- 依赖：`pip install fugashi`（`[readings]` extra）；缺失时查词自动降级为仅键匹配，不报错。
-
-## 原子操作契约
-
-每个核心能力是带类型签名的纯函数，经 pytest 验收后由 `@atomic` 注册进 `ops.OPS`，自动获得 CLI 子命令、REST 端点、（后续）MCP 工具三种调用形态。UI 只调用接口，不拼逻辑。
-
-## 实现进度
-
-- ✅ M0–M2 阅读器内核 / M1 词典库 / P1 卡片高度修复 / P2 token+标签注册表 / P3 标签多选+查词主路径 / P4 三匹配模式
-- 🚧 P5 词典库文件管理器式重构 + 热添加 + 配置根（后端原子操作已就绪，UI 重构进行中）
-- ⏳ P6 增强（书架次序/相关性/历史栈/快捷键/深色）；M3 修复工作台 / M4 制作管线 / M5 MCP server
+- **不承诺 100% MDX/HTML/CSS 还原**：加密 DRM、异常编码、缺失资源、脚本依赖型词典、浏览器差异仍有限制；以兼容性体检和明确报错为准。
+- 本仓库不附带词典或 UniDic，请自备并遵守各自许可。
+- 当前支持源码/editable 安装；不承诺 wheel 包含 `web/`。
+- 不要用 `python -O` 启动（mdict-utils 的完整性校验依赖 assert）。

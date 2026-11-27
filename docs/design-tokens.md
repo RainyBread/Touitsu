@@ -1,6 +1,6 @@
 # 设计 Token 与标签注册表
 
-> 更新日期：2026-11-26 ｜ 状态：已落地首版（P2，`web/tokens.css` + `core/tags.py`，未提交）
+> 更新日期：2026-11-27 ｜ 状态：已落地（`web/tokens.css` + `core/tags.py`；新增进度/收录度/masonry/抽屉 token）
 > 关联：[design-principles.md](design-principles.md)、[operation-logic.md](operation-logic.md)
 > 原则：三层结构「基础 → 语义 → 组件」，界面只消费语义/组件 token，**不硬编码色值/间距**。
 
@@ -160,7 +160,17 @@
 - 深色主题随语义层重映射；节点/边不只靠颜色区分（聚合节点有「+N」文字，强/弱有线宽差异）。
 - 落地：先只读原型（确定性径向布局 + 节点阈值），归入后续探索模式里程碑。
 
-## 十、优先组件池 token（少按钮、多空间）
+## 十、2026-11-27 新增组件 token
+
+| 组件 | 关键 token |
+|---|---|
+| Job 进度条 | 高 8px、`radius.full`、底 `bg.surfaceHover`、填充 `border.focus`；文本 `font.size.sm`/`text.secondary` |
+| 候选收录度条 | 固定宽 92px 容器、条 34×6px；高/中/低/零分别 `state.success`/`border.focus`/`state.warning`/`border.default`；文本 `tabular-nums` |
+| 行优先 masonry | `grid-auto-rows:8px`、`gap:space.3`、卡片 `grid-row-end: span`；列优先仅 A/B/降级 |
+| 词典详情/设置抽屉 | 复用 `entry-panel`：`bg.surface`、`shadow.lg`、宽 min(560px,94vw)、`z.modal` |
+| 布局折叠 | `motion.duration.base`，`prefers-reduced-motion` 归零；状态记忆 localStorage |
+
+## 十一、优先组件池 token（少按钮、多空间）
 
 组件池见 design-principles 十二。每个组件只消费语义/组件 token；引入前须过三问自检（省了哪一步/表达什么关系/收起是否安静），并在 open-questions 登记职责边界与降级形态。
 

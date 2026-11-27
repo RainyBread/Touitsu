@@ -9,12 +9,13 @@ A real corpus frequency list can replace/augment this later (open-questions #8).
 from __future__ import annotations
 
 import sqlite3
+import time
 from collections import Counter
 from pathlib import Path
 
 from .catalog import list_dictionaries
 from .japanese import norm_key
-from .mdxio import index_path_for
+from .mdxio import ensure_key_index
 from .ops import atomic
 
 
@@ -24,12 +25,13 @@ def build_frequency_index(index_dir: str, catalog_db: str, output_db: str) -> di
     counts: Counter = Counter()
     dicts_used = 0
     for d in list_dictionaries(catalog_db):
-        if not d["enabled"]:
+        if not d["enabled"] or not d.get("available", True):
             continue
-        db = index_path_for(d["mdx_path"], index_dir)
-        if not db.exists():
+        try:
+            db = ensure_key_index(d["mdx_path"], index_dir)
+        except (OSError, ValueError):
             continue
-        con = sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True)
+        con = sqlite3.connect(f"{db.resolve().as_uri()}?mode=ro", uri=True)
         try:
             for (kn,) in con.execute("SELECT DISTINCT key_norm FROM keys"):
                 if kn:
@@ -45,6 +47,15 @@ def build_frequency_index(index_dir: str, catalog_db: str, output_db: str) -> di
     con = sqlite3.connect(tmp)
     con.execute("CREATE TABLE freq(word_norm TEXT PRIMARY KEY, dict_count INTEGER)")
     con.executemany("INSERT INTO freq VALUES(?,?)", counts.items())
+    con.execute("CREATE TABLE meta(k TEXT PRIMARY KEY, v TEXT)")
+    con.executemany(
+        "INSERT INTO meta VALUES(?,?)",
+        [
+            ("built_at", str(int(time.time()))),
+            ("total_dicts", str(dicts_used)),
+            ("words", str(len(counts))),
+        ],
+    )
     con.commit()
     con.close()
     tmp.replace(out)
@@ -62,7 +73,7 @@ def frequency_map(freq_db: str | Path) -> dict:
     p = Path(freq_db)
     if not p.exists():
         return {}
-    con = sqlite3.connect(f"file:{p.as_posix()}?mode=ro", uri=True)
+    con = sqlite3.connect(f"{p.resolve().as_uri()}?mode=ro", uri=True)
     try:
         return {w: c for w, c in con.execute("SELECT word_norm, dict_count FROM freq")}
     finally:
@@ -83,9 +94,6 @@ def frequency_reference(
     Returns [{headword, dict_id, source_anchor, count}] for idle async display.
     Reference only — never used to order the suggestion hot path.
     """
-    from .catalog import list_dictionaries
-    from .mdxio import index_path_for
-
     norms: dict[str, str] = {}
     for w in words:
         n = norm_key(w)
@@ -96,7 +104,7 @@ def frequency_reference(
     counts: dict[str, int] = {}
     p = Path(freq_db)
     if p.exists():
-        con = sqlite3.connect(f"file:{p.as_posix()}?mode=ro", uri=True)
+        con = sqlite3.connect(f"{p.resolve().as_uri()}?mode=ro", uri=True)
         try:
             ph = ",".join("?" * len(norms))
             for kn, c in con.execute(
@@ -108,15 +116,16 @@ def frequency_reference(
             con.close()
     anchor: dict[str, str] = {}
     for d in list_dictionaries(catalog_db):
-        if not d["enabled"]:
+        if not d["enabled"] or not d.get("available", True):
             continue
         remaining = [n for n in norms if n not in anchor]
         if not remaining:
             break
-        db = index_path_for(d["mdx_path"], index_dir)
-        if not db.exists():
+        try:
+            db = ensure_key_index(d["mdx_path"], index_dir)
+        except (OSError, ValueError):
             continue
-        con = sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True)
+        con = sqlite3.connect(f"{db.resolve().as_uri()}?mode=ro", uri=True)
         try:
             ph = ",".join("?" * len(remaining))
             for (kn,) in con.execute(

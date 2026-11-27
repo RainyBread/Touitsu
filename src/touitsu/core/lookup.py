@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 from collections import OrderedDict
 from pathlib import Path
 
@@ -9,18 +10,20 @@ from .ops import atomic
 
 _READER_CACHE: OrderedDict[str, LazyMDict] = OrderedDict()
 _READER_CACHE_SIZE = 40
+_READER_LOCK = threading.Lock()
 
 
 def get_reader(path: str | Path) -> LazyMDict:
     key = str(Path(path).resolve())
-    if key in _READER_CACHE:
-        _READER_CACHE.move_to_end(key)
-        return _READER_CACHE[key]
-    reader = LazyMDict(key)
-    _READER_CACHE[key] = reader
-    if len(_READER_CACHE) > _READER_CACHE_SIZE:
-        _READER_CACHE.popitem(last=False)
-    return reader
+    with _READER_LOCK:
+        if key in _READER_CACHE:
+            _READER_CACHE.move_to_end(key)
+            return _READER_CACHE[key]
+        reader = LazyMDict(key)
+        _READER_CACHE[key] = reader
+        if len(_READER_CACHE) > _READER_CACHE_SIZE:
+            _READER_CACHE.popitem(last=False)
+        return reader
 
 
 @atomic
@@ -67,12 +70,25 @@ def _resolve_link(reader, html: str, depth: int = 0) -> str:
 
 
 @atomic
+def exact_keys(mdx_path: str, word: str, index_dir: str, limit: int = 16) -> list[str]:
+    """Headword keys matching a query exactly/after normalization (no HTML)."""
+    db = ensure_key_index(mdx_path, index_dir)
+    con = open_index(db)
+    rows = con.execute(
+        "SELECT DISTINCT key FROM keys WHERE key = ? OR key_norm = ? LIMIT ?",
+        (word, norm_key(word), limit),
+    ).fetchall()
+    con.close()
+    return [row["key"] for row in rows]
+
+
+@atomic
 def lookup_prefix(mdx_path: str, prefix: str, index_dir: str, limit: int = 50) -> list[str]:
     """List headwords starting with a prefix (normalized match included)."""
     db = ensure_key_index(mdx_path, index_dir)
     con = open_index(db)
-    like = prefix.replace("%", "\\%").replace("_", "\\_") + "%"
-    nlike = norm_key(prefix).replace("%", "\\%").replace("_", "\\_") + "%"
+    like = _escape_like(prefix) + "%"
+    nlike = _escape_like(norm_key(prefix)) + "%"
     rows = con.execute(
         "SELECT DISTINCT key FROM keys WHERE key LIKE ? ESCAPE '\\' "
         "OR key_norm LIKE ? ESCAPE '\\' LIMIT ?",

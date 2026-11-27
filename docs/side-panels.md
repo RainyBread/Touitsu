@@ -1,6 +1,6 @@
 # 侧边组件规范
 
-> 更新日期：2026-11-26 ｜ 状态：设计方向（待实现）
+> 更新日期：2026-11-27 ｜ 状态：部分已实现（设置抽屉/词典详情/完整词条侧滑已有；常驻书架侧栏/轨道仍待实现）
 > 关联：[design-principles.md](design-principles.md)、[search-experience.md](search-experience.md)、[mdx-hot-add.md](mdx-hot-add.md)
 > 定位：侧边组件服务于**比较与上下文**，不是第二套导航；随上下文出现，可折叠、可拖拽、可记忆状态。
 > 形态隐喻：侧栏是一座**有索引的书架**，分类是层板，词典按分类排队站好（见 design-principles 七）。

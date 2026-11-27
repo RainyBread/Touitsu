@@ -7,19 +7,44 @@ const state = {
   libFilter: "",
   shelfCollapsed: {},
   addPreview: null,
+  addFolder: "",
   history: TouitsuHistory.empty(),
 };
 const $ = (sel) => document.querySelector(sel);
+try {
+  state.shelfCollapsed = JSON.parse(localStorage.getItem("touitsu.shelves.v1") || "{}") || {};
+} catch {}
+function saveShelfState() {
+  localStorage.setItem("touitsu.shelves.v1", JSON.stringify(state.shelfCollapsed || {}));
+}
 
+function resolveTheme() {
+  const mode = state.ui.themeMode || "system";
+  if (mode === "dark") return "dark";
+  if (mode === "light") return "light";
+  return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches
+    ? "dark" : "light";
+}
 function applyTheme() {
-  const dark = state.ui.theme === "dark";
+  const resolved = resolveTheme();
+  state.ui.theme = resolved;
+  const dark = resolved === "dark";
   document.documentElement.dataset.theme = dark ? "dark" : "";
+  document.documentElement.dataset.themeMode = state.ui.themeMode || "system";
   const b = $("#btn-theme");
   if (b) {
     b.classList.toggle("on", dark);
     b.setAttribute("aria-checked", dark ? "true" : "false");
-    b.querySelector(".theme-switch-icon").textContent = dark ? "☀" : "☾";
+    b.setAttribute("aria-label", dark ? "当前深色，切换到浅色" : "当前浅色，切换到深色");
+    b.title = dark ? "当前深色，点击切换到浅色" : "当前浅色，点击切换到深色";
+    b.querySelector(".theme-switch-icon").textContent = dark ? "☾" : "☀";
   }
+}
+if (window.matchMedia) {
+  const mq = window.matchMedia("(prefers-color-scheme: dark)");
+  const onChange = () => { if ((state.ui.themeMode || "system") === "system") applyTheme(); };
+  if (mq.addEventListener) mq.addEventListener("change", onChange);
+  else if (mq.addListener) mq.addListener(onChange);
 }
 
 function loadUI() {
@@ -53,36 +78,61 @@ function rerunIfQuery() {
 }
 
 /* ---- network mode / pairing / config ---- */
-state.config = { ranking: { frequency: { enabled: false } } };
+state.config = {
+  ranking: { frequency: { enabled: false } },
+  security: { allow_dictionary_scripts: false, allow_external_resources: false },
+};
 state.network = { mode: "localhost", pairing_required: false };
 state.remote = false;
 state.readOnly = false;
+state.pendingCopies = new Map();
+state.libSelectMode = false;
+state.deleteIds = [];
+state.dictPanelId = null;
+state.dictDraftTags = new Set();
+state.dictDraftGroups = "";
+let copySeq = 0;
 
 const _origFetch = window.fetch.bind(window);
 window.fetch = (url, opts = {}) => {
   const method = (opts.method || "GET").toUpperCase();
   const u = typeof url === "string" ? url : (url.url || "");
-  const isWrite = u.startsWith("/api/") && method !== "GET" && u !== "/api/scan";
+  const isPair = u.startsWith("/api/pair");
+  const isWrite = u.startsWith("/api/") && method !== "GET" && !isPair;
   if (isWrite && state.readOnly) {
     toast("只读模式：请先配对设备");
     return Promise.reject(new Error("readonly"));
   }
-  if (isWrite && state.remote) {
-    if (!window.confirm("确认执行此写操作？")) return Promise.reject(new Error("cancelled"));
-    opts.headers = Object.assign({}, opts.headers, {
-      "X-Touitsu-Token": localStorage.getItem("touitsu.token") || "",
-    });
+  if (isWrite && state.remote && !window.confirm("确认执行此写操作？")) {
+    return Promise.reject(new Error("cancelled"));
   }
-  return _origFetch(url, opts);
+  return _origFetch(url, opts).then((r) => {
+    if (isWrite && r.status === 401) {
+      state.readOnly = true;
+      document.body.classList.add("readonly");
+      renderPairBanner();
+    }
+    return r;
+  });
 };
 
 async function loadConfig() {
+  // Old versions stored the master token in localStorage; never keep it.
+  localStorage.removeItem("touitsu.token");
   try { state.config = await (await _origFetch("/api/config")).json(); } catch {}
   try { state.network = await (await _origFetch("/api/network")).json(); } catch {}
+  let paired = false;
+  try {
+    const st = await (await _origFetch("/api/pair/status")).json();
+    paired = !!st.paired;
+  } catch {}
+  state.network.paired = paired;
   const h = location.hostname;
   state.remote = !["localhost", "127.0.0.1", "::1", ""].includes(h);
-  const paired = !!localStorage.getItem("touitsu.token");
   state.readOnly = state.remote && state.network.pairing_required && !paired;
+  if (state.config.search && ["row", "column"].includes(state.config.search.masonry_mode)) {
+    state.ui.masonryMode = state.config.search.masonry_mode;
+  }
   document.body.classList.toggle("readonly", state.readOnly);
   renderPairBanner();
   renderFreqToggle();
@@ -94,92 +144,104 @@ function renderFreqToggle() {
   const cb = $("#freq-enabled");
   if (cb) cb.checked = !!(state.config.ranking && state.config.ranking.frequency.enabled);
 }
-function idleFetchFrequency(q) {
+function idleFetchFrequency(words, seq) {
   if (!(state.config.ranking && state.config.ranking.frequency.enabled)) return;
   const run = async () => {
     try {
-      const data = await (await _origFetch("/api/ranking/frequency?q=" + encodeURIComponent(q))).json();
-      const box = $("#suggest");
-      if (!data.enabled || !data.items.length || box.classList.contains("hidden")) return;
-      const old = box.querySelector(".freq-ref");
-      if (old) old.remove();
-      const sec = document.createElement("div");
-      sec.className = "freq-ref";
-      const h = document.createElement("div");
-      h.className = "freq-ref-h";
-      h.textContent = "词频参考（异步 · 仅参考 · 不参与排序）";
-      sec.appendChild(h);
-      data.items.forEach((it) => {
-        const row = document.createElement("div");
-        row.className = "freq-ref-item";
-        row.textContent = `${it.headword} · ${it.count} 部`;
-        row.title = "点击直接查词";
-        row.onclick = () => {
-          $("#query").value = it.headword;
-          box.classList.add("hidden");
-          doSearch(it.headword);
-        };
-        sec.appendChild(row);
+      const qs = new URLSearchParams({ words: words.join("\n"), limit: "20" });
+      const data = await (await _origFetch("/api/ranking/frequency?" + qs)).json();
+      if (seq !== suggestSeq || $("#suggest").classList.contains("hidden")) return;
+      const total = Number(data.total_enabled) || words.length || 1;
+      if (!data.built) {
+        document.querySelectorAll("#suggest .suggest-coverage").forEach((el) => {
+          const text = el.querySelector(".cov-text");
+          if (text) text.textContent = "收录度未建立";
+        });
+        return;
+      }
+      const byKey = new Map((data.items || []).map((it) => [it.headword, it]));
+      document.querySelectorAll("#suggest .suggest-row").forEach((row) => {
+        const item = byKey.get(row.dataset.key);
+        const cov = row.querySelector(".suggest-coverage");
+        if (!cov) return;
+        const out = TouitsuFrequency.coverage(item ? item.count : 0, total);
+        const bar = cov.querySelector(".cov-fill");
+        const text = cov.querySelector(".cov-text");
+        if (bar) {
+          bar.style.width = out.pct + "%";
+          bar.className = "cov-fill cov-" + out.tier;
+        }
+        if (text) {
+          text.textContent = out.text;
+          text.title = "收录度：已启用词典中包含该词头的数量；不是语料词频，不参与排序";
+        }
       });
-      box.appendChild(sec);
     } catch {}
   };
-  // Defer until after the popup paints; setTimeout fires even in background
-  // tabs (requestIdleCallback is throttled there), so reference never blocks
-  // or stalls the candidate hot path.
+  // Defer until after the popup paints; the hot path never waits for this.
   setTimeout(run, 150);
 }
 
-const INJECT = `<script>
-(function () {
-  function post(m) { parent.postMessage(m, '*'); }
-  function measure() {
-    var de = document.documentElement, b = document.body;
-    if (de) de.style.height = 'auto';
-    if (b) b.style.height = 'auto';
-    // Full document scroll height (includes body margin); body.scrollHeight
-    // alone misses the margin and leaves a ~16px gap -> spurious scrollbar.
-    var h = de ? de.scrollHeight : 0;
-    if (b && b.scrollHeight > h) h = b.scrollHeight;
-    post({ type: 'measure', height: h });
-  }
-  document.addEventListener('click', function (e) {
-    var a = e.target.closest ? e.target.closest('a') : null;
-    if (!a) return;
-    var entry = a.getAttribute('data-entry');
-    if (entry) { e.preventDefault(); post({ type: 'entry', word: entry }); return; }
-    var href = a.getAttribute('href') || '';
-    if (href.indexOf('/api/resource/') === 0 && /\\.(mp3|wav|ogg|m4a|spx|aac|opus)(\\?|$)/i.test(href)) {
-      e.preventDefault(); post({ type: 'audio', url: href });
-    }
-  });
-  document.addEventListener('mouseup', function () {
-    var sel = window.getSelection ? window.getSelection() : null;
-    var text = sel ? String(sel) : '';
-    if (text && text.trim()) {
-      var r = sel.rangeCount ? sel.getRangeAt(0).getBoundingClientRect() : null;
-      post({ type: 'selection', text: text, rect: r ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height } : null });
-    }
-  });
-  if (document.readyState === 'complete') measure();
-  else window.addEventListener('load', measure);
-  if (window.ResizeObserver && document.body) {
-    new ResizeObserver(function () { measure(); }).observe(document.body);
-  }
-  setTimeout(measure, 300);
-  setTimeout(measure, 1200);
-})();
-<\/script>`;
+function dictById(id) {
+  return state.dicts.find((d) => d.id === id) || null;
+}
 
-/* P2-8: normalize dictionary media + isolate color-scheme inside each iframe.
- * Prevents oversized images/audio/SVG and dictionary dark-mode bleed. */
-const NORMALIZE_CSS = `<style>
-html{color-scheme:light}
-img,svg,video,canvas{max-width:100%;height:auto}
-audio{max-width:100%;width:280px;height:32px}
-table{max-width:100%}
-body{overflow-wrap:break-word}
-</style>`;
+function frameSecurity(dict) {
+  const sec = (state.config && state.config.security) || {};
+  const allowScripts = dict && dict.allow_scripts != null
+    ? !!dict.allow_scripts
+    : !!sec.allow_dictionary_scripts;
+  return {
+    strict: !allowScripts,
+    allowExternal: state.network.mode === "off" ? false : !!sec.allow_external_resources,
+    origin: location.origin,
+  };
+}
+
+function buildFrameHtml(html, dict) {
+  const opts = frameSecurity(dict);
+  return TouitsuFrame.buildFrameDocument({
+    html,
+    strict: opts.strict,
+    allowExternal: opts.allowExternal,
+    origin: opts.origin,
+    nonce: TouitsuFrame.makeNonce(),
+  });
+}
+
+function copyFrame(frame) {
+  const id = ++copySeq;
+  state.pendingCopies.set(id, frame);
+  frame.contentWindow.postMessage({ type: "copy-request", id }, "*");
+  setTimeout(() => state.pendingCopies.delete(id), 3000);
+}
+
+function writeClipboard(text, okMessage) {
+  const ok = okMessage || "已复制释义";
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(
+      () => toast(ok),
+      () => fallbackCopy(text, ok)
+    );
+  } else {
+    fallbackCopy(text, ok);
+  }
+}
+function fallbackCopy(text, okMessage) {
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.style.position = "fixed";
+  ta.style.opacity = "0";
+  document.body.appendChild(ta);
+  ta.select();
+  try {
+    document.execCommand("copy");
+    toast(okMessage || "已复制释义");
+  } catch {
+    toast("复制失败");
+  }
+  ta.remove();
+}
 
 let audioEl = null;
 function playAudio(url) {
@@ -238,6 +300,10 @@ document.addEventListener("mouseup", (e) => {
 });
 document.addEventListener("scroll", hideSelBubble, true);
 async function clipboardLookup() {
+  if (!window.isSecureContext) {
+    toast("剪贴板读取需要 localhost 或 HTTPS；局域网 HTTP 下不可用");
+    return;
+  }
   try {
     const t = TouitsuState.cleanSelection(await navigator.clipboard.readText());
     if (!t) { toast("剪贴板无可查词文本"); return; }
@@ -251,32 +317,44 @@ async function clipboardLookup() {
 $("#btn-clipboard").onclick = clipboardLookup;
 
 window.addEventListener("message", (e) => {
+  const frames = [...document.querySelectorAll("#results iframe, #entry-panel-frame")];
+  const frame = frames.find((f) => f.contentWindow === e.source);
+  if (!frame) return;
   const m = e.data || {};
   if (m.type === "entry") {
-    $("#query").value = m.word;
-    doSearch(m.word);
+    const word = String(m.word || "").trim();
+    if (!word) return;
+    $("#query").value = word;
+    doSearch(word);
   } else if (m.type === "audio") {
-    playAudio(m.url);
+    if (typeof m.url === "string" && m.url.startsWith("/api/resource/") &&
+        /\.(mp3|wav|ogg|m4a|spx|aac|opus|flac)(\?|$)/i.test(m.url)) {
+      playAudio(m.url);
+    }
   } else if (m.type === "selection") {
     const t = TouitsuState.cleanSelection(m.text);
     if (t) {
       let rect = m.rect;
-      const f = [...document.querySelectorAll("#results iframe, #entry-panel-frame")].find((x) => x.contentWindow === e.source);
-      if (f && rect) {
-        const fr = f.getBoundingClientRect();
+      if (rect) {
+        const fr = frame.getBoundingClientRect();
         rect = { left: rect.left + fr.left, top: rect.top + fr.top, right: rect.right + fr.left, bottom: rect.bottom + fr.top, width: rect.width, height: rect.height };
       }
       showSelBubble(t, rect || selectionRect());
     }
   } else if (m.type === "measure") {
-    document.querySelectorAll("#results iframe").forEach((f) => {
-      if (f.contentWindow === e.source) {
-        const cur = parseInt(f.style.height || "0", 10) || 0;
-        const r = TouitsuMeasure.nextFrameHeight(m.height, { current: cur, max: 1200, padding: 2, epsilon: 2 });
-        if (r.changed) f.style.height = r.height + "px";
-        f.style.overflow = r.scroll ? "auto" : "hidden";
-      }
-    });
+    const section = frame.closest(".dict-section");
+    if (section && (section.classList.contains("collapsed") || section.offsetParent === null)) return;
+    const cur = parseInt(frame.style.height || "0", 10) || 0;
+    const r = TouitsuMeasure.nextFrameHeight(m.height, { current: cur, max: 1200, padding: 2, epsilon: 2 });
+    if (r.changed) frame.style.height = r.height + "px";
+    frame.style.overflow = r.scroll ? "auto" : "hidden";
+    scheduleMasonry(frame.closest(".cluster"));
+  } else if (m.type === "copy-result") {
+    const target = state.pendingCopies.get(m.id);
+    if (target && target === frame) {
+      state.pendingCopies.delete(m.id);
+      writeClipboard(String(m.text || ""));
+    }
   }
 });
 
@@ -422,7 +500,7 @@ function renderEmptyState() {
   box.innerHTML = "";
   const h2 = document.createElement("div");
   h2.className = "empty-h";
-  h2.textContent = "常用标签";
+  h2.textContent = "快速筛选";
   box.appendChild(h2);
   const row2 = document.createElement("div");
   row2.className = "empty-row";
@@ -452,7 +530,7 @@ function setAdvanced(open) {
 }
 
 /* ---- results ---- */
-function makeSection(dictName, tags, via, htmls) {
+function makeSection(dictName, tags, via, htmls, dict) {
   const sec = document.createElement("div");
   sec.className = "dict-section";
   const head = document.createElement("div");
@@ -480,26 +558,37 @@ function makeSection(dictName, tags, via, htmls) {
   const copy = document.createElement("button");
   copy.className = "link-btn card-copy";
   copy.textContent = "复制";
-  copy.title = "复制释义文本";
+  copy.title = "复制该词典释义文本";
   copy.onclick = (e) => {
     e.stopPropagation();
-    const doc = iframe.contentDocument;
-    const text = doc ? doc.body.innerText : "";
-    navigator.clipboard.writeText(text).then(
-      () => toast("已复制释义"),
-      () => toast("复制失败")
-    );
+    copyFrame(iframe);
   };
   head.appendChild(copy);
   head.appendChild(arrow);
-  head.onclick = () => {
+  const toggle = () => {
     sec.classList.toggle("collapsed");
-    arrow.textContent = sec.classList.contains("collapsed") ? "▶" : "▼";
+    const collapsed = sec.classList.contains("collapsed");
+    arrow.textContent = collapsed ? "▶" : "▼";
+    head.setAttribute("aria-expanded", collapsed ? "false" : "true");
+    if (!collapsed) {
+      iframe.contentWindow.postMessage({ type: "remeasure" }, "*");
+    }
+    scheduleMasonry(sec.closest(".cluster"));
   };
+  head.onclick = toggle;
+  head.tabIndex = 0;
+  head.setAttribute("role", "button");
+  head.setAttribute("aria-expanded", "true");
+  head.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); }
+  });
   const body = document.createElement("div");
   body.className = "dict-body";
   const iframe = document.createElement("iframe");
-  iframe.srcdoc = NORMALIZE_CSS + htmls.join("<hr>") + INJECT;
+  iframe.setAttribute("sandbox", "allow-scripts");
+  iframe.setAttribute("referrerpolicy", "no-referrer");
+  iframe.setAttribute("title", dictName + " 释义");
+  iframe.srcdoc = buildFrameHtml(htmls.join("<hr>"), dict);
   body.appendChild(iframe);
   sec.appendChild(head);
   sec.appendChild(body);
@@ -513,7 +602,7 @@ async function doSearch(q, record = true, fromSelection = false) {
     return;
   }
   const seq = ++searchSeq;
-  $("#suggest").classList.add("hidden");
+  hideSuggest();
   $("#empty-state").classList.add("hidden");
   state.ui.recents = TouitsuState.pushRecent(state.ui.recents, q);
   if (record) state.history = TouitsuHistory.push(state.history, q);
@@ -527,7 +616,7 @@ async function doSearch(q, record = true, fromSelection = false) {
   }
   if (state.ui.group) params.set("groups", state.ui.group);
   params.set("mode", state.ui.matchMode);
-  params.set("use_deinflect", $("#use-deinflect").checked ? "true" : "false");
+  params.set("use_deinflect", state.ui.useDeinflect ? "true" : "false");
   $("#status").textContent = "查询中…";
   let data;
   try {
@@ -545,14 +634,17 @@ async function doSearch(q, record = true, fromSelection = false) {
   renderPitch(q, seq);
   const dictCount = new Set(data.results.map((r) => r.dict_id)).size;
   const tried = data.tried.length > 1 ? `（尝试：${data.tried.join("、")}）` : "";
-  $("#status").textContent = data.results.length
+  const errText = data.errors && data.errors.length
+    ? `；${data.errors.length} 部词典读取失败` : "";
+  $("#status").textContent = (data.results.length
     ? `共 ${data.results.length} 条结果，来自 ${dictCount} 部词典 ${tried}`
-    : `未找到「${q}」${tried}`;
+    : `未找到「${q}」${tried}`) + errText;
   if (!data.results.length) renderNoResult(q);
 }
 
 function renderResults(data) {
   $("#results").innerHTML = "";
+  $("#fold-all").textContent = "全部收起";
   if (state.ui.resultView === "graph") {
     renderGraph(data);
     return;
@@ -563,6 +655,9 @@ function renderResults(data) {
       wrap.className = "cluster" + (cl.shared ? " shared" : "");
       const head = document.createElement("div");
       head.className = "cluster-head";
+      head.tabIndex = 0;
+      head.setAttribute("role", "button");
+      head.setAttribute("aria-expanded", "true");
       const k = document.createElement("span");
       k.className = "cluster-key";
       k.textContent = cl.key;
@@ -573,14 +668,32 @@ function renderResults(data) {
         b.textContent = `共享词条 · ${cl.items.length} 部`;
         head.appendChild(b);
       }
+      const arrow = document.createElement("span");
+      arrow.className = "arrow";
+      arrow.textContent = "▼";
+      head.appendChild(arrow);
+      const toggle = () => {
+        wrap.classList.toggle("collapsed");
+        const collapsed = wrap.classList.contains("collapsed");
+        arrow.textContent = collapsed ? "▶" : "▼";
+        head.setAttribute("aria-expanded", collapsed ? "false" : "true");
+        if (!collapsed) scheduleMasonry(wrap);
+      };
+      head.onclick = toggle;
+      head.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); }
+      });
       wrap.appendChild(head);
       const body = document.createElement("div");
-      body.className = "cluster-body";
+      body.className = "cluster-body"
+        + (state.ui.masonryMode === "column" ? " masonry-column" : "");
+      body.style.setProperty("--cluster-cols", String(Math.min(3, cl.items.length)));
       cl.items.forEach((r) =>
-        body.appendChild(makeSection(r.dict_name, r.tags, r.matched_via, [r.html]))
+        body.appendChild(makeSection(r.dict_name, r.tags, r.matched_via, [r.html], dictById(r.dict_id)))
       );
       wrap.appendChild(body);
       $("#results").appendChild(wrap);
+      scheduleMasonry(wrap);
     });
   } else {
     const byDict = new Map();
@@ -590,16 +703,49 @@ function renderResults(data) {
     });
     let idx = 0;
     byDict.forEach((d) => {
-      const sec = makeSection(d.dict_name, d.tags, d.matched_via, d.htmls);
+      const sec = makeSection(d.dict_name, d.tags, d.matched_via, d.htmls, dictById(d.dict_id));
       if (idx >= 3) {
         sec.classList.add("collapsed");
         sec.querySelector(".arrow").textContent = "▶";
+        sec.querySelector(".dict-head").setAttribute("aria-expanded", "false");
       }
       $("#results").appendChild(sec);
       idx++;
     });
   }
 }
+
+const _masonryQueue = new Set();
+let _masonryRaf = null;
+function scheduleMasonry(cluster) {
+  if (!cluster || state.ui.masonryMode === "column") return;
+  _masonryQueue.add(cluster);
+  if (_masonryRaf) return;
+  _masonryRaf = requestAnimationFrame(() => {
+    _masonryRaf = null;
+    const items = [..._masonryQueue];
+    _masonryQueue.clear();
+    items.forEach(layoutCluster);
+  });
+}
+function layoutCluster(cluster) {
+  const body = cluster.querySelector(".cluster-body");
+  if (!body || body.offsetParent === null) return;
+  const sections = [...body.querySelectorAll(".dict-section")];
+  const cols = TouitsuMasonry.columnsForWidth(body.clientWidth, 320, 3);
+  body.style.setProperty("--cluster-cols", String(cols));
+  sections.forEach((sec) => {
+    const h = sec.getBoundingClientRect().height;
+    sec.style.setProperty("--row-span", String(TouitsuMasonry.spanForHeight(h, 8, 12)));
+  });
+  if (!cluster._masonryRo && window.ResizeObserver) {
+    cluster._masonryRo = new ResizeObserver(() => scheduleMasonry(cluster));
+    sections.forEach((sec) => cluster._masonryRo.observe(sec));
+  }
+}
+window.addEventListener("resize", () => {
+  document.querySelectorAll(".cluster").forEach(scheduleMasonry);
+});
 
 async function renderPitch(q, seq) {
   const strip = $("#pitch-strip");
@@ -641,11 +787,6 @@ async function renderPitch(q, seq) {
   });
 }
 
-function stripHtml(html) {
-  const tmp = document.createElement("div");
-  tmp.innerHTML = html;
-  return (tmp.textContent || "").replace(/\s+/g, " ").trim();
-}
 function showGraphTip(evt, d) {
   const tip = $("#graph-tip");
   tip.innerHTML = "";
@@ -657,7 +798,7 @@ function showGraphTip(evt, d) {
   key.textContent = d.key;
   const snip = document.createElement("div");
   snip.className = "tip-snip";
-  snip.textContent = stripHtml(d.html).slice(0, 60);
+  snip.textContent = String(d.snippet || "").slice(0, 60);
   tip.append(name, key, snip);
   tip.classList.remove("hidden");
   tip.style.left = evt.clientX + 12 + "px";
@@ -669,7 +810,9 @@ function hideGraphTip() {
 function openEntryPanel(d) {
   $("#entry-panel-title").textContent = d.name + " · " + d.key;
   const f = $("#entry-panel-frame");
-  f.srcdoc = NORMALIZE_CSS + d.html + INJECT;
+  f.setAttribute("sandbox", "allow-scripts");
+  f.setAttribute("referrerpolicy", "no-referrer");
+  f.srcdoc = buildFrameHtml(d.html, dictById(d.dict_id));
   $("#entry-panel").classList.remove("hidden");
   $("#entry-panel-close").focus();
 }
@@ -777,7 +920,7 @@ function renderNoResult(q) {
       saveUI(); renderChips(); renderSelectedBar(); doSearch(q, false);
     });
   if (state.ui.matchMode !== "full")
-    mk("切到全文模式", () => {
+    mk("切到智能模式", () => {
       state.ui.matchMode = "full";
       saveUI(); renderMatchMode(); doSearch(q, false);
     });
@@ -837,46 +980,146 @@ function navForward() {
 
 /* ---- suggest ---- */
 let suggestTimer = null;
+let suggestSeq = 0;
+state.suggestItems = [];
+state.suggestActive = -1;
+state.suggestQuery = "";
+state.suggestTotal = 0;
+
+function suggestParams(q) {
+  const params = new URLSearchParams({ q, limit: "20" });
+  if (state.ui.selectedTags.length) {
+    params.set("tags", state.ui.selectedTags.join(","));
+    params.set("tag_mode", state.ui.tagMode);
+  }
+  if (state.ui.group) params.set("groups", state.ui.group);
+  return params;
+}
+function hideSuggest() {
+  $("#suggest").classList.add("hidden");
+  $("#query").setAttribute("aria-expanded", "false");
+  $("#query").removeAttribute("aria-activedescendant");
+  state.suggestActive = -1;
+}
+function showSuggest() {
+  $("#suggest").classList.remove("hidden");
+  $("#query").setAttribute("aria-expanded", "true");
+}
+function selectSuggest(item) {
+  if (!item) return;
+  $("#query").value = item.key;
+  hideSuggest();
+  doSearch(item.key);
+}
+async function fetchSuggest(q) {
+  const seq = ++suggestSeq;
+  state.suggestQuery = q;
+  let data;
+  try {
+    data = await (await fetch("/api/suggest?" + suggestParams(q))).json();
+  } catch {
+    return;
+  }
+  if (seq !== suggestSeq || q !== $("#query").value.trim()) return;
+  const box = $("#suggest");
+  box.innerHTML = "";
+  state.suggestItems = data.items || [];
+  state.suggestTotal = data.total_enabled || 0;
+  state.suggestActive = -1;
+  if (!state.suggestItems.length) {
+    hideSuggest();
+    return;
+  }
+  const labels = { exact: "精确", reading: "读音", deinflect: "活用还原", prefix: "前方匹配" };
+  const order = ["exact", "reading", "deinflect", "prefix"];
+  let index = 0;
+  order.forEach((kind) => {
+    const rows = state.suggestItems.filter((i) => i.kind === kind);
+    if (!rows.length) return;
+    const h = document.createElement("div");
+    h.className = "suggest-section";
+    h.textContent = labels[kind];
+    box.appendChild(h);
+    rows.forEach((item) => {
+      const row = document.createElement("div");
+      row.className = "suggest-row";
+      row.id = "suggest-" + index;
+      row.setAttribute("role", "option");
+      row.dataset.index = String(index);
+      row.dataset.key = item.key;
+      const main = document.createElement("span");
+      main.className = "suggest-main";
+      const key = document.createElement("span");
+      key.className = "suggest-key";
+      key.textContent = item.key;
+      main.appendChild(key);
+      const meta = document.createElement("span");
+      meta.className = "suggest-meta";
+      meta.textContent = item.dict_count > 1 ? `${item.dict_count} 部命中` : item.dict_name;
+      main.appendChild(meta);
+      if (item.trace && item.trace.length) {
+        const tr = document.createElement("span");
+        tr.className = "suggest-trace";
+        tr.textContent = item.trace[item.trace.length - 1];
+        main.appendChild(tr);
+      }
+      row.appendChild(main);
+      const cov = document.createElement("span");
+      cov.className = "suggest-coverage";
+      cov.innerHTML = '<span class="cov-bar"><span class="cov-fill"></span></span><span class="cov-text">—</span>';
+      row.appendChild(cov);
+      row.onclick = () => selectSuggest(item);
+      row.onmouseenter = () => setSuggestActive(index);
+      box.appendChild(row);
+      index++;
+    });
+  });
+  showSuggest();
+  idleFetchFrequency(state.suggestItems.map((i) => i.key), seq);
+}
+function setSuggestActive(index) {
+  const rows = [...document.querySelectorAll("#suggest .suggest-row")];
+  if (!rows.length) return;
+  if (index < 0) index = rows.length - 1;
+  if (index >= rows.length) index = 0;
+  state.suggestActive = index;
+  rows.forEach((row, i) => row.classList.toggle("sel", i === index));
+  $("#query").setAttribute("aria-activedescendant", "suggest-" + index);
+  rows[index].scrollIntoView({ block: "nearest" });
+}
 $("#query").addEventListener("input", () => {
   clearTimeout(suggestTimer);
   const q = $("#query").value.trim();
   if (!q) {
-    $("#suggest").classList.add("hidden");
+    hideSuggest();
     renderEmptyState();
     return;
   }
   $("#empty-state").classList.add("hidden");
-  suggestTimer = setTimeout(async () => {
-    const rows = await (await fetch("/api/suggest?q=" + encodeURIComponent(q))).json();
-    const box = $("#suggest");
-    box.innerHTML = "";
-    if (!rows.length) {
-      box.classList.add("hidden");
-      return;
-    }
-    rows.forEach((r) => {
-      const d = document.createElement("div");
-      d.textContent = r.key;
-      const src = document.createElement("span");
-      src.className = "src";
-      src.textContent = r.dict_name;
-      d.appendChild(src);
-      d.onclick = () => {
-        $("#query").value = r.key;
-        box.classList.add("hidden");
-        doSearch(r.key);
-      };
-      box.appendChild(d);
-    });
-    box.classList.remove("hidden");
-    idleFetchFrequency(q);
-  }, 250);
+  suggestTimer = setTimeout(() => fetchSuggest(q), 250);
+});
+$("#query").addEventListener("focus", () => {
+  const q = $("#query").value.trim();
+  if (q && (state.suggestQuery !== q || !state.suggestItems.length)) fetchSuggest(q);
+  else if (q && state.suggestItems.length) showSuggest();
 });
 $("#query").addEventListener("keydown", (e) => {
-  if (e.key === "Enter") doSearch($("#query").value.trim());
+  const box = $("#suggest");
+  const open = !box.classList.contains("hidden");
+  if (e.key === "ArrowDown" && open) { e.preventDefault(); setSuggestActive(state.suggestActive + 1); return; }
+  if (e.key === "ArrowUp" && open) { e.preventDefault(); setSuggestActive(state.suggestActive - 1); return; }
+  if (e.key === "Escape") { hideSuggest(); return; }
+  if (e.key === "Enter") {
+    if (open && state.suggestActive >= 0) {
+      e.preventDefault();
+      selectSuggest(state.suggestItems[state.suggestActive]);
+    } else {
+      doSearch($("#query").value.trim());
+    }
+  }
 });
 document.addEventListener("click", (e) => {
-  if (!e.target.closest(".searchbar")) $("#suggest").classList.add("hidden");
+  if (!e.target.closest(".searchbar")) hideSuggest();
 });
 $("#btn-search").onclick = () => doSearch($("#query").value.trim());
 $("#btn-advanced").onclick = () => setAdvanced(!state.ui.advancedOpen);
@@ -942,6 +1185,7 @@ function renderManager() {
     head.append(band, title, count, arrow);
     head.onclick = () => {
       state.shelfCollapsed[shelf.tag] = !collapsed;
+      saveShelfState();
       renderManager();
     };
     sec.appendChild(head);
@@ -962,21 +1206,25 @@ function renderManager() {
 
 function makeDictCard(d) {
   const card = document.createElement("div");
-  card.className = "dict-card" + (d.enabled ? "" : " disabled");
+  card.className = "dict-card" + (d.enabled ? "" : " disabled")
+    + (state.libSelection.has(d.id) ? " selected" : "");
   card.dataset.id = d.id;
-  card.draggable = true;
+  card.draggable = !state.libSelectMode;
   card.ondragstart = (e) => {
+    if (state.libSelectMode) { e.preventDefault(); return; }
     e.dataTransfer.setData("text/plain", d.id);
     e.dataTransfer.effectAllowed = "move";
     card.classList.add("dragging");
   };
   card.ondragend = () => card.classList.remove("dragging");
   card.ondragover = (e) => {
+    if (state.libSelectMode) return;
     e.preventDefault();
     card.classList.add("drag-over");
   };
   card.ondragleave = () => card.classList.remove("drag-over");
   card.ondrop = (e) => {
+    if (state.libSelectMode) return;
     e.preventDefault();
     card.classList.remove("drag-over");
     const dragged = e.dataTransfer.getData("text/plain");
@@ -991,8 +1239,7 @@ function makeDictCard(d) {
   sel.setAttribute("aria-label", "选择 " + d.name);
   sel.onclick = (e) => {
     e.stopPropagation();
-    sel.checked ? state.libSelection.add(d.id) : state.libSelection.delete(d.id);
-    updateBatchBar();
+    toggleLibSelection(d.id, sel.checked);
   };
   top.appendChild(sel);
   const nameWrap = document.createElement("div");
@@ -1011,7 +1258,10 @@ function makeDictCard(d) {
     chips.appendChild(c);
   });
   nameWrap.appendChild(chips);
-  nameWrap.onclick = () => card.querySelector(".card-edit").classList.toggle("hidden");
+  nameWrap.onclick = () => {
+    if (state.libSelectMode) toggleLibSelection(d.id, !state.libSelection.has(d.id));
+    else openDictPanel(d.id);
+  };
   top.appendChild(nameWrap);
   const toggle = document.createElement("button");
   toggle.className = "switch" + (d.enabled ? " on" : "");
@@ -1025,27 +1275,242 @@ function makeDictCard(d) {
   card.appendChild(top);
   const path = document.createElement("div");
   path.className = "card-path";
-  path.textContent = d.dir;
-  path.title = d.mdx_path;
+  path.textContent = "分组：" + ((d.groups || []).join("、") || "未分组");
+  path.title = d.dir;
   card.appendChild(path);
-  const ed = document.createElement("div");
-  ed.className = "card-edit hidden";
-  const tagIn = document.createElement("input");
-  tagIn.type = "text";
-  tagIn.value = (d.tags || []).join(", ");
-  tagIn.placeholder = "标签（内部 id，逗号分隔）";
-  const gIn = document.createElement("input");
-  gIn.type = "text";
-  gIn.value = (d.groups || []).join(", ");
-  gIn.placeholder = "分组";
-  const save = document.createElement("button");
-  save.className = "link-btn";
-  save.textContent = "保存";
-  save.onclick = () =>
-    saveDict(d.id, {
-      tags: tagIn.value.split(/[,，]/).map((s) => s.trim()).filter(Boolean),
-      groups: gIn.value.split(/[,，]/).map((s) => s.trim()).filter(Boolean),
+  if (!d.available) {
+    const warn = document.createElement("div");
+    warn.className = "card-path danger-link";
+    warn.textContent = "源文件缺失";
+    card.appendChild(warn);
+  }
+  if (card.draggable) {
+    const grip = document.createElement("span");
+    grip.className = "hint";
+    grip.textContent = "拖拽调整优先级";
+    card.appendChild(grip);
+  }
+  return card;
+}
+
+function toggleLibSelection(id, on) {
+  if (on) state.libSelection.add(id);
+  else state.libSelection.delete(id);
+  updateBatchBar();
+  const card = document.querySelector(`.dict-card[data-id="${id}"]`);
+  if (card) {
+    card.classList.toggle("selected", on);
+    const box = card.querySelector(".card-select");
+    if (box) box.checked = on;
+  }
+}
+
+function setSelectMode(on) {
+  state.libSelectMode = !!on;
+  if (!on) state.libSelection.clear();
+  document.body.classList.toggle("selecting", !!on);
+  $("#btn-select-mode").setAttribute("aria-pressed", on ? "true" : "false");
+  $("#btn-select-mode").textContent = on ? "退出多选" : "多选";
+  $("#batch-actions").classList.toggle("hidden", !on);
+  renderManager();
+}
+
+function openDeleteModal(ids) {
+  state.deleteIds = [...ids];
+  const box = $("#delete-names");
+  box.innerHTML = "";
+  state.deleteIds.forEach((id) => {
+    const d = dictById(id);
+    const row = document.createElement("div");
+    row.textContent = d ? d.name : id;
+    box.appendChild(row);
+  });
+  $("#delete-error").classList.add("hidden");
+  $("#delete-cleanup").checked = false;
+  $("#delete-modal").classList.remove("hidden");
+}
+function closeDeleteModal() {
+  $("#delete-modal").classList.add("hidden");
+  state.deleteIds = [];
+}
+async function confirmDelete() {
+  const ids = state.deleteIds || [];
+  if (!ids.length) return;
+  let r;
+  try {
+    r = await fetch("/api/dictionaries/delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        ids,
+        cleanup_indexes: $("#delete-cleanup").checked,
+      }),
     });
+  } catch {
+    return;
+  }
+  if (!r.ok) {
+    const err = await r.json().catch(() => ({}));
+    $("#delete-error").textContent = err.detail || "移除失败";
+    $("#delete-error").classList.remove("hidden");
+    return;
+  }
+  closeDeleteModal();
+  closeDictPanel();
+  state.libSelection.clear();
+  await loadDicts();
+  renderManager();
+  rerunIfQuery();
+  toast("已从词典库移除（源文件未删除）");
+}
+
+/* ---- dictionary detail panel ---- */
+function openDictPanel(id) {
+  const d = dictById(id);
+  if (!d) return;
+  state.dictPanelId = id;
+  state.dictDraftTags = new Set(d.tags || []);
+  state.dictDraftGroups = (d.groups || []).join("、");
+  renderDictPanel();
+  $("#dict-panel").classList.remove("hidden");
+  $("#dict-panel-close").focus();
+}
+function closeDictPanel() {
+  $("#dict-panel").classList.add("hidden");
+  state.dictPanelId = null;
+  state.dictDraftTags = new Set();
+  state.dictDraftGroups = "";
+}
+function renderDictPanel() {
+  const d = dictById(state.dictPanelId);
+  const body = $("#dict-panel-body");
+  if (!d) { closeDictPanel(); return; }
+  $("#dict-panel-title").textContent = d.name;
+  body.innerHTML = "";
+  const selectedTags = state.dictDraftTags;
+  const selectedGroups = state.dictDraftGroups;
+
+  const tagRow = document.createElement("div");
+  tagRow.className = "detail-row";
+  const tagLabel = document.createElement("div");
+  tagLabel.className = "detail-label";
+  tagLabel.textContent = "标签";
+  const tagHelp = document.createElement("div");
+  tagHelp.className = "detail-help";
+  tagHelp.textContent = "标签决定词典库层板与查词筛选；点击切换，可新建自定义标签。";
+  const chips = document.createElement("div");
+  chips.className = "detail-chips";
+  allTagIds().forEach((tag) => {
+    const btn = document.createElement("button");
+    btn.className = "chip" + (selectedTags.has(tag) ? " on" : "");
+    btn.setAttribute("aria-pressed", selectedTags.has(tag) ? "true" : "false");
+    const dd = applyChipColor(btn, tag);
+    btn.textContent = dd.label;
+    btn.onclick = () => {
+      if (selectedTags.has(tag)) selectedTags.delete(tag);
+      else selectedTags.add(tag);
+      const on = selectedTags.has(tag);
+      btn.classList.toggle("on", on);
+      btn.setAttribute("aria-pressed", on ? "true" : "false");
+    };
+    chips.appendChild(btn);
+  });
+  const newTag = document.createElement("input");
+  newTag.className = "detail-input";
+  newTag.placeholder = "新建标签名，如：惯用语";
+  const addTag = document.createElement("button");
+  addTag.className = "link-btn";
+  addTag.textContent = "添加标签";
+  addTag.onclick = async () => {
+    const label = newTag.value.trim();
+    if (!label) return;
+    const r = await fetch("/api/tags", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ label }),
+    });
+    if (!r.ok) { toast((await r.json().catch(() => ({}))).detail || "新建标签失败"); return; }
+    const created = await r.json();
+    state.tagRegistry = await (await fetch("/api/tags")).json();
+    state.dictDraftTags.add(created.id);
+    renderDictPanel();
+    toast("已新建标签");
+  };
+  tagRow.append(tagLabel, tagHelp, chips, newTag, addTag);
+
+  const groupRow = document.createElement("div");
+  groupRow.className = "detail-row";
+  const gl = document.createElement("div");
+  gl.className = "detail-label";
+  gl.textContent = "分组名";
+  const gh = document.createElement("div");
+  gh.className = "detail-help";
+  gh.textContent = "默认取词典所在最后一级文件夹名；用于查词页的「分组」筛选，不影响词典库层板。多个分组用逗号分隔。";
+  const gInput = document.createElement("input");
+  gInput.className = "detail-input";
+  gInput.value = selectedGroups;
+  gInput.placeholder = "例如：" + (d.dir ? d.dir.split(/[\\/]/).pop() : "");
+  gInput.oninput = () => { state.dictDraftGroups = gInput.value; };
+  const gList = document.createElement("datalist");
+  gList.id = "group-datalist";
+  [...new Set(state.dicts.flatMap((x) => x.groups || []))].forEach((g) => {
+    const o = document.createElement("option");
+    o.value = g;
+    gList.appendChild(o);
+  });
+  gInput.setAttribute("list", "group-datalist");
+  groupRow.append(gl, gh, gInput, gList);
+
+  const info = document.createElement("div");
+  info.className = "detail-row";
+  const infoLabel = document.createElement("div");
+  infoLabel.className = "detail-label";
+  infoLabel.textContent = "来源与状态";
+  const infoText = document.createElement("div");
+  infoText.className = "detail-help";
+  infoText.textContent = `${d.mdx_path} · 分组：${selectedGroups || "未分组"} · 词条：${d.available ? "源文件可用" : "源文件缺失"}`;
+  info.append(infoLabel, infoText);
+
+  const scriptRow = document.createElement("div");
+  scriptRow.className = "detail-row";
+  const sl = document.createElement("div");
+  sl.className = "detail-label";
+  sl.textContent = "词典脚本（覆盖全局）";
+  const sh = document.createElement("div");
+  sh.className = "detail-help";
+  sh.textContent = "默认跟随设置中的严格/兼容模式；允许脚本会降低安全性，需确认。";
+  const scriptSel = document.createElement("select");
+  scriptSel.className = "detail-input";
+  [["inherit", "跟随全局"], ["deny", "禁止（严格）"], ["allow", "允许（兼容）"]].forEach(([v, label]) => {
+    const o = document.createElement("option");
+    o.value = v;
+    o.textContent = label;
+    if ((d.allow_scripts == null && v === "inherit")
+      || (d.allow_scripts === true && v === "allow")
+      || (d.allow_scripts === false && v === "deny")) o.selected = true;
+    scriptSel.appendChild(o);
+  });
+  scriptSel.onchange = () => {
+    if (scriptSel.value === "allow" && !window.confirm("仅对可信词典启用脚本；继续？")) {
+      scriptSel.value = d.allow_scripts === true ? "allow" : "inherit";
+      return;
+    }
+    saveDict(d.id, { script_mode: scriptSel.value });
+  };
+  scriptRow.append(sl, sh, scriptSel);
+
+  const actions = document.createElement("div");
+  actions.className = "detail-actions";
+  const save = document.createElement("button");
+  save.className = "primary-btn";
+  save.textContent = "保存";
+  save.onclick = () => {
+    const tags = [...state.dictDraftTags];
+    const groups = gInput.value.split(/[,，]/).map((s) => s.trim()).filter(Boolean);
+    saveDict(d.id, { tags, groups });
+  };
+  // Chips need a data-tag so debugging/tests don't depend on display labels.
+  [...chips.children].forEach((el, i) => { el.dataset.tag = allTagIds()[i]; });
   const up = document.createElement("button");
   up.className = "link-btn";
   up.textContent = "上移";
@@ -1054,23 +1519,40 @@ function makeDictCard(d) {
   down.className = "link-btn";
   down.textContent = "下移";
   down.onclick = () => movePriority(d.id, 1);
-  ed.append(tagIn, gIn, save, up, down);
-  card.appendChild(ed);
-  return card;
+  const del = document.createElement("button");
+  del.className = "link-btn danger-link";
+  del.textContent = "移除词典";
+  del.onclick = () => openDeleteModal([d.id]);
+  actions.append(save, up, down, del);
+
+  body.append(tagRow, groupRow, scriptRow, info, actions);
 }
+$("#dict-panel-close").onclick = closeDictPanel;
+$("#delete-close").onclick = closeDeleteModal;
+$("#delete-cancel").onclick = closeDeleteModal;
+$("#delete-confirm").onclick = confirmDelete;
+$("#btn-select-mode").onclick = () => setSelectMode(!state.libSelectMode);
+$("#batch-all").onclick = () => {
+  state.dicts.forEach((d) => state.libSelection.add(d.id));
+  renderManager();
+};
+$("#batch-cancel").onclick = () => setSelectMode(false);
+$("#batch-delete").onclick = () => openDeleteModal([...state.libSelection]);
 
 async function reorderDrag(dragged, target) {
   const ordered = [...state.dicts]
     .sort((a, b) => (a.priority || 0) - (b.priority || 0))
     .map((d) => d.id);
   const next = TouitsuLibrary.moveBefore(ordered, dragged, target);
-  await fetch("/api/priority", {
+  const r = await fetch("/api/priority", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ordered_ids: next }),
   });
+  if (!r.ok) { toast("调整优先级失败"); return; }
   await loadDicts();
   renderManager();
+  rerunIfQuery();
   toast("已调整优先级");
 }
 
@@ -1080,44 +1562,585 @@ async function movePriority(id, delta) {
   const j = i + delta;
   if (i < 0 || j < 0 || j >= ordered.length) return;
   [ordered[i], ordered[j]] = [ordered[j], ordered[i]];
-  await fetch("/api/priority", {
+  const r = await fetch("/api/priority", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ordered_ids: ordered.map((d) => d.id) }),
   });
+  if (!r.ok) { toast("调整优先级失败"); return; }
   await loadDicts();
   renderManager();
+  rerunIfQuery();
 }
 
 function updateBatchBar() {
   const n = state.libSelection.size;
   $("#batch-enable").disabled = n === 0;
   $("#batch-disable").disabled = n === 0;
+  $("#batch-delete").disabled = n === 0;
   $("#batch-count").textContent = n ? `已选 ${n} 部` : "";
 }
 async function batchSet(enabled) {
   const ids = [...state.libSelection];
-  await fetch("/api/dictionaries/batch", {
+  const r = await fetch("/api/dictionaries/batch", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ids, enabled }),
   });
+  if (!r.ok) { toast("批量操作失败"); return; }
   state.libSelection.clear();
   await loadDicts();
   renderManager();
+  rerunIfQuery();
   toast(enabled ? "已启用所选" : "已禁用所选");
 }
 
 async function saveDict(id, body) {
-  await fetch("/api/dictionaries/" + id, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
+  let r;
+  try {
+    r = await fetch("/api/dictionaries/" + id, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    return;
+  }
+  if (!r.ok) {
+    const err = await r.json().catch(() => ({}));
+    toast(err.detail || "保存失败");
+    return;
+  }
   toast("已保存");
+  closeDictPanel();
   await loadDicts();
   renderManager();
+  rerunIfQuery();
 }
+
+/* ---- server-side folder browser ---- */
+state.folderPickCallback = null;
+state.folderPath = "";
+
+async function openFolderPicker(callback, initial) {
+  state.folderPickCallback = callback;
+  $("#folder-modal").classList.remove("hidden");
+  $("#folder-error").classList.add("hidden");
+  const roots = await (await fetch("/api/fs/roots")).json();
+  const box = $("#folder-roots");
+  box.innerHTML = "";
+  roots.forEach((r) => {
+    const b = document.createElement("button");
+    b.className = "chip";
+    b.textContent = r.name;
+    b.onclick = () => loadFolder(r.path);
+    box.appendChild(b);
+  });
+  loadFolder(initial || roots[0]?.path || "");
+}
+async function loadFolder(path) {
+  try {
+    const r = await fetch("/api/fs/list?path=" + encodeURIComponent(path));
+    if (!r.ok) {
+      const e = await r.json().catch(() => ({}));
+      $("#folder-error").textContent = e.detail || "无法读取目录";
+      $("#folder-error").classList.remove("hidden");
+      return;
+    }
+    const data = await r.json();
+    state.folderPath = data.path;
+    $("#folder-path").textContent = data.path;
+    const list = $("#folder-list");
+    list.innerHTML = "";
+    if (data.parent) {
+      const up = document.createElement("button");
+      up.className = "folder-row";
+      up.textContent = "↑ 上一级";
+      up.onclick = () => loadFolder(data.parent);
+      list.appendChild(up);
+    }
+    data.dirs.forEach((d) => {
+      const row = document.createElement("button");
+      row.className = "folder-row";
+      row.textContent = "📁 " + d.name;
+      row.onclick = () => loadFolder(d.path);
+      list.appendChild(row);
+    });
+    if (!data.dirs.length && !data.parent) {
+      const empty = document.createElement("div");
+      empty.className = "hint";
+      empty.textContent = "没有可进入的子文件夹";
+      list.appendChild(empty);
+    }
+  } catch {
+    $("#folder-error").textContent = "目录读取失败";
+    $("#folder-error").classList.remove("hidden");
+  }
+}
+function closeFolderPicker() {
+  $("#folder-modal").classList.add("hidden");
+  state.folderPickCallback = null;
+}
+$("#folder-close").onclick = closeFolderPicker;
+$("#folder-cancel").onclick = closeFolderPicker;
+$("#folder-choose").onclick = () => {
+  const cb = state.folderPickCallback;
+  const path = state.folderPath;
+  closeFolderPicker();
+  if (cb && path) cb(path);
+};
+
+/* ---- settings drawer ---- */
+state.setupStatus = null;
+state.removedDicts = [];
+
+function setNested(obj, dotted, value) {
+  const parts = dotted.split(".");
+  let node = obj;
+  parts.slice(0, -1).forEach((p) => {
+    if (!node[p] || typeof node[p] !== "object") node[p] = {};
+    node = node[p];
+  });
+  node[parts[parts.length - 1]] = value;
+}
+async function postSetting(key, value) {
+  let r;
+  try {
+    r = await fetch("/api/config/setting", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ key, value }),
+    });
+  } catch {
+    toast(state.readOnly ? "只读模式：请先配对设备" : "设置保存失败");
+    return false;
+  }
+  if (!r.ok) {
+    toast((await r.json().catch(() => ({}))).detail || "设置保存失败");
+    return false;
+  }
+  state.config = await r.json();
+  setNested(state.config, key, value);
+  return true;
+}
+async function openSettings() {
+  closeDictPanel();
+  closeEntryPanel();
+  $("#settings-panel").classList.remove("hidden");
+  await refreshSetupStatus();
+  renderSettings();
+}
+function closeSettings() {
+  $("#settings-panel").classList.add("hidden");
+}
+async function refreshSetupStatus() {
+  try { state.setupStatus = await (await fetch("/api/setup/status")).json(); } catch {}
+  try { state.removedDicts = await (await fetch("/api/dictionaries/removed")).json(); } catch {}
+}
+function settingsSection(title, nodes) {
+  const sec = document.createElement("section");
+  sec.className = "settings-section";
+  const h = document.createElement("h3");
+  h.textContent = title;
+  sec.appendChild(h);
+  nodes.forEach((n) => sec.appendChild(n));
+  return sec;
+}
+function settingsLine(label, control) {
+  const row = document.createElement("div");
+  row.className = "settings-line";
+  const l = document.createElement("span");
+  l.textContent = label;
+  row.append(l, control);
+  return row;
+}
+function settingsButton(label, cls, fn) {
+  const b = document.createElement("button");
+  b.className = cls || "link-btn";
+  b.textContent = label;
+  b.onclick = fn;
+  return b;
+}
+function settingsSelect(options, value, onChange) {
+  const sel = document.createElement("select");
+  options.forEach(([v, label]) => {
+    const o = document.createElement("option");
+    o.value = String(v);
+    o.textContent = label;
+    if (String(v) === String(value)) o.selected = true;
+    sel.appendChild(o);
+  });
+  sel.onchange = () => onChange(sel.value);
+  return sel;
+}
+function settingsCheckbox(checked, label, onChange) {
+  const lab = document.createElement("label");
+  lab.className = "deinflect-toggle";
+  const cb = document.createElement("input");
+  cb.type = "checkbox";
+  cb.checked = !!checked;
+  cb.onchange = () => onChange(cb.checked);
+  lab.append(cb, document.createTextNode(" " + label));
+  return lab;
+}
+function settingHint(text) {
+  const d = document.createElement("div");
+  d.className = "detail-help";
+  d.textContent = text;
+  return d;
+}
+async function runSettingsJob(path, body, label) {
+  let r;
+  try {
+    r = await fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: body == null ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    toast(state.readOnly ? "只读模式：请先配对设备" : "任务启动失败");
+    return;
+  }
+  if (!r.ok) {
+    toast((await r.json().catch(() => ({}))).detail || "任务启动失败");
+    return;
+  }
+  const { job_id } = await r.json();
+  const el = $("#settings-job");
+  const render = (job) => {
+    if (!el) return;
+    el.textContent = `${label}：${job.phase || "处理中"} ${Math.round(job.percent || 0)}%` +
+      (job.total ? `（${job.done}/${job.total}）` : "");
+  };
+  pollJob(job_id, render, (job) => {
+    if (el) el.textContent = `${label}：完成`;
+    toast(`${label}完成`);
+    refreshSetupStatus().then(renderSettings);
+  }, (job) => {
+    if (el) el.textContent = `${label}：${job.error || "失败"}`;
+    toast(job.error || `${label}失败`);
+  });
+}
+function renderSettings() {
+  const body = $("#settings-body");
+  if (!body) return;
+  body.innerHTML = "";
+  const cfg = state.config || {};
+  const sec = cfg.security || {};
+  const search = cfg.search || {};
+  const st = state.setupStatus || {};
+
+  body.appendChild(settingsSection("外观", [
+    settingsLine("主题", settingsSelect(
+      [["system", "跟随系统"], ["light", "浅色"], ["dark", "深色"]],
+      state.ui.themeMode || "system",
+      (v) => { state.ui.themeMode = v; saveUI(); applyTheme(); renderSettings(); }
+    )),
+  ]));
+
+  const modeSel = settingsSelect(
+    [["localhost", "仅本机"], ["lan", "局域网"], ["off", "关闭（仅本机，无发现）"]],
+    (cfg.network && cfg.network.mode) || "localhost",
+    async (v) => {
+      if (await postSetting("network.mode", v)) {
+        toast("网络模式已保存；重启服务后生效");
+        renderSettings();
+      }
+    }
+  );
+  const netNodes = [
+    settingsLine("网络模式", modeSel),
+    settingHint("网络模式和绑定地址修改后需重启服务；重启后需重新配对。"),
+    settingHint(`LAN 地址：${(state.network && state.network.lan_address) || "未启用"} · mDNS：${(state.network && state.network.mdns_name) || "touitsu"}（需系统/路由支持，应用不广播）`),
+  ];
+  const paired = !!(state.network && state.network.paired);
+  netNodes.push(settingsLine("配对状态", (() => {
+    const span = document.createElement("span");
+    span.textContent = paired ? "已配对（短期会话）" : (state.remote ? "未配对（只读）" : "本机模式（无需配对）");
+    return span;
+  })()));
+  const netActions = document.createElement("div");
+  netActions.className = "detail-actions";
+  if (paired) {
+    netActions.appendChild(settingsButton("退出配对", "link-btn", async () => {
+      await fetch("/api/pair/logout", { method: "POST" }).catch(() => {});
+      state.network.paired = false;
+      state.readOnly = state.remote && state.network.pairing_required;
+      document.body.classList.toggle("readonly", state.readOnly);
+      renderPairBanner();
+      renderSettings();
+    }));
+  }
+  netActions.appendChild(settingsButton("查看/复制主 token", "link-btn", async () => {
+    const r = await fetch("/api/pair/token");
+    if (!r.ok) { toast("主 token 仅限本机查看"); return; }
+    const data = await r.json();
+    writeClipboard(data.token || "", "已复制 token");
+  }));
+  netActions.appendChild(settingsButton("轮换 token", "link-btn danger-link", async () => {
+    if (!window.confirm("轮换后所有已配对设备需重新配对，继续？")) return;
+    const r = await fetch("/api/pair/rotate", { method: "POST" });
+    if (!r.ok) { toast("轮换失败（仅本机/主 token 可操作）"); return; }
+    const data = await r.json();
+    state.network.paired = false;
+    toast("token 已轮换；新 token 已复制");
+    writeClipboard(data.token || "", "已复制 token");
+    renderSettings();
+  }));
+  netNodes.push(netActions);
+  netNodes.push(settingsCheckbox(sec.allow_external_resources, "允许词条加载外部资源（仅 https）", async (v) => {
+    if (await postSetting("security.allow_external_resources", v)) {
+      toast(v ? "外部资源已放行" : "外部资源已限制");
+      rerunIfQuery();
+      renderSettings();
+    }
+  }));
+  const scriptSel = settingsSelect(
+    [[false, "严格（默认禁脚本）"], [true, "兼容（允许词典脚本联网）"]],
+    !!sec.allow_dictionary_scripts,
+    async (v) => {
+      const allow = v === "true";
+      if (allow && !window.confirm("兼容模式会允许词典自带脚本访问网络并降低安全性，确定？")) {
+        renderSettings();
+        return;
+      }
+      if (await postSetting("security.allow_dictionary_scripts", allow)) {
+        toast(allow ? "已切换到兼容模式" : "已切换到严格模式");
+        rerunIfQuery();
+        renderSettings();
+      }
+    }
+  );
+  // Select values are strings; normalize the boolean options.
+  [...scriptSel.options].forEach((o) => { o.value = o.textContent.startsWith("兼容") ? "true" : "false"; });
+  netNodes.push(settingsLine("词典脚本", scriptSel));
+  body.appendChild(settingsSection("网络与连接", netNodes));
+
+  const searchNodes = [
+    settingsLine("默认匹配模式", settingsSelect(
+      [["full", "智能"], ["prefix", "前方"], ["suffix", "后方"]],
+      state.ui.matchMode,
+      (v) => { state.ui.matchMode = v; saveUI(); renderMatchMode(); rerunIfQuery(); }
+    )),
+    settingsCheckbox(state.ui.useDeinflect, "活用还原", (v) => {
+      state.ui.useDeinflect = v;
+      $("#use-deinflect").checked = v;
+      saveUI();
+      rerunIfQuery();
+    }),
+    settingsCheckbox(!!(search.unidic_lemma), "UniDic 词形还原（可选 reranker）", async (v) => {
+      if (await postSetting("search.unidic_lemma", v)) toast(v ? "已启用 UniDic 词形还原" : "已关闭");
+    }),
+    settingsLine("并置排列", settingsSelect(
+      [["row", "行优先（推荐）"], ["column", "列优先（A/B）"]],
+      search.masonry_mode || "row",
+      async (v) => {
+        if (await postSetting("search.masonry_mode", v)) {
+          state.ui.masonryMode = v;
+          saveUI();
+          rerunIfQuery();
+          renderSettings();
+        }
+      }
+    )),
+  ];
+  searchNodes.push(settingsCheckbox(!!(cfg.ranking && cfg.ranking.frequency.enabled), "收录度参考（异步，不参与排序）", async (v) => {
+    if (await postSetting("ranking.frequency.enabled", v)) {
+      toast(v ? "收录度参考已开启" : "收录度参考已关闭");
+      renderFreqToggle();
+      renderSettings();
+    }
+  }));
+  body.appendChild(settingsSection("搜索", searchNodes));
+
+  const rootNodes = [];
+  (cfg.source_roots || []).forEach((root) => {
+    const row = document.createElement("div");
+    row.className = "settings-line";
+    const name = document.createElement("span");
+    name.textContent = root;
+    row.appendChild(name);
+    row.appendChild(settingsButton("移除", "link-btn danger-link", async () => {
+      const roots = (cfg.source_roots || []).filter((x) => x !== root);
+      const r = await fetch("/api/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ source_roots: roots }),
+      });
+      if (!r.ok) { toast("移除失败"); return; }
+      state.config = await r.json();
+      await loadDicts();
+      renderManager();
+      renderSettings();
+    }));
+    rootNodes.push(row);
+  });
+  rootNodes.push(settingsButton("添加词典源文件夹…", "link-btn", () => {
+    openFolderPicker(async (path) => {
+      const roots = [...new Set([...(cfg.source_roots || []), path])];
+      const r = await fetch("/api/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ source_roots: roots }),
+      });
+      if (!r.ok) { toast("添加失败"); return; }
+      state.config = await r.json();
+      await loadDicts();
+      renderManager();
+      renderSettings();
+    });
+  }));
+  body.appendChild(settingsSection("词典源", rootNodes));
+
+  const unidic = st.unidic || {};
+  const uniNodes = [
+    settingHint(`状态：${unidic.valid ? "可用" : "不可用"} · 路径：${unidic.path || "未配置"}`),
+    settingHint(`依赖：fugashi ${st.dependencies && st.dependencies.fugashi ? "已安装" : "未安装（可选）"}`),
+    settingHint("可选安装：在 .venv 中执行 pip install fugashi，然后回来重新检测。"),
+  ];
+  const uniActions = document.createElement("div");
+  uniActions.className = "detail-actions";
+  uniActions.appendChild(settingsButton("选择 UniDic 文件夹…", "link-btn", () => {
+    openFolderPicker(async (path) => {
+      const r = await fetch("/api/setup/unidic", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path }),
+      });
+      if (!r.ok) { toast((await r.json().catch(() => ({}))).detail || "UniDic 路径无效"); return; }
+      toast("UniDic 路径已保存");
+      await refreshSetupStatus();
+      renderSettings();
+    });
+  }));
+  uniActions.appendChild(settingsButton("构建全部读音", "link-btn", () => {
+    runSettingsJob("/api/jobs/readings", {}, "读音构建");
+  }));
+  const link = document.createElement("a");
+  link.href = "https://clrd.ninjal.ac.jp/unidic/";
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.textContent = "官方 UniDic 下载";
+  link.className = "link-btn";
+  uniActions.appendChild(link);
+  uniNodes.push(uniActions);
+  body.appendChild(settingsSection("UniDic（读音/音调可选）", uniNodes));
+
+  const dataNodes = [
+    settingHint(`词典 ${st.dictionaries ? st.dictionaries.total : 0} 部 · 已索引 ${st.dictionaries ? st.dictionaries.indexed : 0} · 读音 ${st.dictionaries ? st.dictionaries.readings : 0}`),
+  ];
+  const dataActions = document.createElement("div");
+  dataActions.className = "detail-actions";
+  dataActions.appendChild(settingsButton("建立全部索引", "link-btn", () => {
+    runSettingsJob("/api/jobs/index", {}, "建立索引");
+  }));
+  dataActions.appendChild(settingsButton("重建收录度索引", "link-btn", () => {
+    runSettingsJob("/api/jobs/frequency", null, "重建收录度");
+  }));
+  const jobState = document.createElement("div");
+  jobState.id = "settings-job";
+  jobState.className = "hint";
+  dataNodes.push(jobState);
+  dataActions.appendChild(settingsButton("存储迁移检查", "link-btn", async () => {
+    const r = await fetch("/api/migrate", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "dry-run" }),
+    });
+    const data = await r.json();
+    toast(data.needs_migration ? "检测到需要迁移（可执行迁移，自动备份）" : "存储格式已是最新");
+  }));
+  dataActions.appendChild(settingsButton("执行迁移（自动备份）", "link-btn", async () => {
+    if (!window.confirm("将备份 data/ 并迁移 schema/groups/索引；失败保留旧数据。继续？")) return;
+    const r = await fetch("/api/migrate", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "apply" }),
+    });
+    const data = await r.json().catch(() => ({}));
+    toast(r.ok ? "迁移完成，备份：" + (data.backup_dir || "") : (data.detail || "迁移失败"));
+    await refreshSetupStatus();
+    await loadDicts();
+    renderManager();
+    renderSettings();
+  }));
+  dataActions.appendChild(settingsButton("回滚最近迁移", "link-btn danger-link", async () => {
+    if (!window.confirm("恢复最近一次迁移备份，并删除本次新建的索引副本。继续？")) return;
+    const r = await fetch("/api/migrate", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "rollback" }),
+    });
+    const data = await r.json().catch(() => ({}));
+    toast(r.ok ? "已回滚" : (data.detail || "回滚失败"));
+    await refreshSetupStatus();
+    await loadDicts();
+    renderManager();
+    renderSettings();
+  }));
+  dataNodes.push(dataActions);
+  if (state.removedDicts.length) {
+    const h = document.createElement("div");
+    h.className = "detail-label";
+    h.textContent = "已移除/忽略的词典";
+    dataNodes.push(h);
+    state.removedDicts.forEach((item) => {
+      const row = document.createElement("div");
+      row.className = "settings-line";
+      const name = document.createElement("span");
+      name.textContent = item.name;
+      row.appendChild(name);
+      row.appendChild(settingsButton("恢复", "link-btn", async () => {
+        const r = await fetch("/api/dictionaries/restore", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ids: [item.id] }),
+        });
+        if (!r.ok) { toast("恢复失败"); return; }
+        await loadDicts(); renderManager(); await refreshSetupStatus(); renderSettings();
+        toast("已恢复词典");
+      }));
+      row.appendChild(settingsButton("允许重新发现", "link-btn", async () => {
+        await fetch("/api/dictionaries/allow-rediscover", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ids: [item.id] }),
+        });
+        await refreshSetupStatus(); renderSettings();
+        toast("下次扫描可重新导入");
+      }));
+      dataNodes.push(row);
+    });
+  }
+  body.appendChild(settingsSection("数据维护", dataNodes));
+
+  body.appendChild(settingsSection("关于", [
+    settingHint("Touitsu 統一辞書 · 本地优先；源词典只读，删除只影响词典库注册。"),
+  ]));
+}
+$("#btn-settings").onclick = openSettings;
+$("#settings-close").onclick = closeSettings;
+
+async function maybeShowSetup() {
+  if (localStorage.getItem("touitsu.setup.dismissed") === "1") return;
+  let st = null;
+  try { st = await (await fetch("/api/setup/status")).json(); } catch { return; }
+  if (st && st.dictionaries && st.dictionaries.total > 0) return;
+  const status = $("#setup-status");
+  if (st) {
+    status.textContent = `当前词典 ${st.dictionaries.total} 部 · UniDic ${st.unidic && st.unidic.valid ? "可用" : "未配置（可选）"} · fugashi ${st.dependencies && st.dependencies.fugashi ? "已安装" : "未安装（可选）"}`;
+  }
+  $("#setup-modal").classList.remove("hidden");
+}
+function closeSetup() {
+  $("#setup-modal").classList.add("hidden");
+  localStorage.setItem("touitsu.setup.dismissed", "1");
+}
+$("#setup-close").onclick = closeSetup;
+$("#setup-later").onclick = closeSetup;
+$("#setup-settings").onclick = () => { closeSetup(); openSettings(); };
+$("#setup-add").onclick = () => {
+  closeSetup();
+  switchTab("manage");
+  openAddModal();
+};
+
+/* ---- hot-add modal (single entry) ---- */
 
 /* ---- hot-add modal (single entry) ---- */
 function openAddModal() {
@@ -1127,6 +2150,7 @@ function openAddModal() {
 function closeAddModal() {
   $("#add-modal").classList.add("hidden");
   state.addPreview = null;
+  state.addFolder = "";
   $("#add-preview").innerHTML = "";
   $("#add-error").classList.add("hidden");
   $("#add-import").disabled = true;
@@ -1149,7 +2173,9 @@ async function scanAdd() {
     $("#add-import").disabled = true;
     return;
   }
-  state.addPreview = (await r.json()).items;
+  const data = await r.json();
+  state.addPreview = data.items;
+  state.addFolder = data.folder;
   renderAddPreview();
 }
 function renderAddPreview() {
@@ -1167,6 +2193,10 @@ function renderAddPreview() {
     nm.className = "name";
     nm.textContent = item.name;
     row.appendChild(nm);
+    const group = document.createElement("span");
+    group.className = "hint";
+    group.textContent = "分组：" + ((item.groups || []).join("、") || "未分组");
+    row.appendChild(group);
     const chips = document.createElement("span");
     chips.className = "card-chips";
     (item.tags || []).forEach((t) => {
@@ -1180,7 +2210,8 @@ function renderAddPreview() {
     if (item.conflict) {
       const badge = document.createElement("span");
       badge.className = "conflict-badge";
-      badge.textContent = item.conflict === "duplicate" ? "重复" : "重名";
+      badge.textContent = item.conflict === "duplicate" ? "重复"
+        : item.conflict === "ignored" ? "已移除/忽略" : "重名";
       row.appendChild(badge);
     }
     box.appendChild(row);
@@ -1194,16 +2225,46 @@ async function importAdd() {
     toast("未选择词典");
     return;
   }
-  const r = await fetch("/api/import", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ items, conflict: $("#add-conflict").value }),
-  });
+  let r;
+  try {
+    r = await fetch("/api/import", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        folder: state.addFolder,
+        ids: items.map((it) => it.id),
+        conflict: $("#add-conflict").value,
+      }),
+    });
+  } catch {
+    return;
+  }
+  if (!r.ok) {
+    const err = await r.json().catch(() => ({}));
+    $("#add-error").textContent = err.detail || "导入失败";
+    $("#add-error").classList.remove("hidden");
+    return;
+  }
   const res = await r.json();
+  if ($("#add-source-root").checked && state.addFolder) {
+    const roots = [...new Set([...(state.config.source_roots || []), state.addFolder])];
+    await fetch("/api/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ source_roots: roots }),
+    }).catch(() => {});
+  }
   closeAddModal();
   await loadDicts();
   renderManager();
   toast(`导入 ${res.imported} 部，跳过 ${res.skipped}，覆盖 ${res.overwritten}`);
+  if (res.ids && res.ids.length) {
+    fetch("/api/jobs/index", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids: res.ids }),
+    }).then(() => toast("索引任务已启动（设置中可查看进度）")).catch(() => {});
+  }
   (res.ids || []).forEach((id) => {
     const c = document.querySelector(`.dict-card[data-id="${id}"]`);
     if (c) {
@@ -1215,6 +2276,7 @@ async function importAdd() {
 
 $("#btn-add-dict").onclick = openAddModal;
 $("#add-close").onclick = closeAddModal;
+$("#add-browse").onclick = () => openFolderPicker((path) => { $("#add-path").value = path; }, $("#add-path").value.trim());
 $("#add-scan").onclick = scanAdd;
 $("#add-import").onclick = importAdd;
 $("#add-path").addEventListener("keydown", (e) => {
@@ -1279,26 +2341,104 @@ function renderFindings(report) {
   });
   $("#btn-repair").disabled = false;
 }
-$("#btn-diagnose").onclick = async () => {
-  const id = $("#repair-dict").value;
-  if (!id) return;
-  $("#repair-findings").textContent = "诊断中…";
+let repairJobId = null;
+let repairRetry = null;
+
+function renderRepairProgress(job) {
+  const wrap = $("#repair-progress");
+  wrap.classList.remove("hidden");
+  const pct = Math.max(0, Math.min(100, Number(job.percent) || 0));
+  $("#repair-progress-phase").textContent = job.phase || "处理中…";
+  $("#repair-progress-pct").textContent = pct ? `${Math.round(pct)}%` : "";
+  $("#repair-progress-text").textContent = job.total
+    ? `已扫描 ${job.done} / ${job.total} 词条`
+    : (job.message || "");
+  const bar = $("#repair-progress-bar");
+  bar.style.width = pct + "%";
+  bar.parentElement.setAttribute("aria-valuenow", String(Math.round(pct)));
+  $("#repair-cancel").classList.toggle(
+    "hidden", !["running", "queued", "cancelling"].includes(job.state)
+  );
+  $("#repair-cancel").disabled = job.state !== "running";
+  $("#repair-retry").classList.toggle("hidden", !["error", "cancelled"].includes(job.state));
+}
+function clearRepairProgress() {
+  $("#repair-progress").classList.add("hidden");
+  $("#repair-cancel").classList.add("hidden");
+  $("#repair-retry").classList.add("hidden");
+}
+async function pollJob(jobId, onUpdate, onDone, onError) {
+  let stopped = false;
+  const tick = async () => {
+    if (stopped) return;
+    try {
+      const r = await fetch("/api/jobs/" + encodeURIComponent(jobId));
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || "任务已失效");
+      const job = await r.json();
+      onUpdate(job);
+      if (job.state === "done") { onDone(job); return; }
+      if (job.state === "error" || job.state === "cancelled") {
+        onError(job);
+        return;
+      }
+      setTimeout(tick, 350);
+    } catch (err) {
+      onError({ state: "error", error: err.message || String(err), phase: "任务已失效" });
+    }
+  };
+  tick();
+}
+function startRepairJob(kind, id, body, label) {
+  if (repairJobId) return;
+  const url = kind === "diagnose"
+    ? `/api/jobs/repair/diagnose/${id}`
+    : `/api/jobs/repair/${id}`;
   $("#repair-result").innerHTML = "";
-  const r = await fetch("/api/repair/diagnose/" + id);
-  renderFindings(await r.json());
-};
-$("#btn-repair").onclick = async () => {
-  const id = $("#repair-dict").value;
-  const ops = [...document.querySelectorAll(".repair-op:checked")].map((c) => c.value);
-  if (!id || !ops.length) { toast("请选择词典与修复算子"); return; }
-  $("#repair-result").textContent = "修复打包中…";
-  const r = await fetch("/api/repair/" + id, {
+  $("#btn-diagnose").disabled = true;
+  $("#btn-repair").disabled = true;
+  $("#repair-progress-phase").textContent = label;
+  $("#repair-progress-text").textContent = "";
+  repairRetry = () => startRepairJob(kind, id, body, label);
+  fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ops }),
+    body: body ? JSON.stringify(body) : undefined,
+  }).then(async (r) => {
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || "任务启动失败");
+    return r.json();
+  }).then(({ job_id }) => {
+    repairJobId = job_id;
+    pollJob(job_id, renderRepairProgress, (job) => {
+      repairJobId = null;
+      $("#btn-diagnose").disabled = false;
+      if (kind === "diagnose") {
+        renderFindings(job.result);
+        $("#btn-repair").disabled = false;
+        toast("诊断完成");
+      } else {
+        renderRepairResult(job.result);
+        toast("修复完成，已生成新 mdx");
+      }
+    }, (job) => {
+      repairJobId = null;
+      $("#btn-diagnose").disabled = false;
+      $("#btn-repair").disabled = kind === "repair";
+      $("#repair-progress-phase").textContent = job.state === "cancelled" ? "已取消" : "失败";
+      $("#repair-progress-text").textContent = job.error || "请重试";
+      $("#repair-retry").classList.remove("hidden");
+      toast(job.state === "cancelled" ? "已取消操作" : (job.error || "操作失败"));
+    });
+  }).catch((err) => {
+    repairJobId = null;
+    $("#btn-diagnose").disabled = false;
+    $("#repair-progress").classList.remove("hidden");
+    $("#repair-progress-phase").textContent = "失败";
+    $("#repair-progress-text").textContent = err.message || String(err);
+    $("#repair-retry").classList.remove("hidden");
+    toast(err.message || "任务启动失败");
   });
-  if (!r.ok) { $("#repair-result").textContent = (await r.json()).detail || "修复失败"; return; }
-  const res = await r.json();
+}
+function renderRepairResult(res) {
   const box = $("#repair-result");
   box.innerHTML = "";
   const h = document.createElement("div");
@@ -1307,23 +2447,61 @@ $("#btn-repair").onclick = async () => {
   box.appendChild(h);
   const cmp = document.createElement("div");
   cmp.className = "repair-cmp";
-  res.after.findings.forEach((f) => {
-    const before = res.before.findings.find((b) => b.id === f.id);
+  (res.after.findings || []).forEach((f) => {
+    const before = (res.before.findings || []).find((b) => b.id === f.id);
     const row = document.createElement("div");
     row.className = "finding";
     row.textContent = `${f.label}：${before ? before.count : "?"} → ${f.count}`;
     cmp.appendChild(row);
   });
   box.appendChild(cmp);
+  if (res.warnings && res.warnings.length) {
+    const warn = document.createElement("div");
+    warn.className = "finding-samples";
+    warn.textContent = `注意：${res.warnings.join("；")}`;
+    box.appendChild(warn);
+  }
   const out = document.createElement("div");
   out.className = "card-path";
   out.textContent = "输出：" + res.output_path;
   box.appendChild(out);
-  toast("修复完成，已生成新 mdx");
+  const importBtn = document.createElement("button");
+  importBtn.className = "link-btn";
+  importBtn.textContent = "导入修复结果到词典库";
+  importBtn.onclick = () => {
+    const dir = String(res.output_path || "").replace(/[\\/][^\\/]+$/, "");
+    if (!dir) return;
+    switchTab("manage");
+    openAddModal();
+    $("#add-path").value = dir;
+    scanAdd();
+  };
+  box.appendChild(importBtn);
+}
+$("#btn-diagnose").onclick = () => {
+  const id = $("#repair-dict").value;
+  if (!id) return;
+  $("#repair-result").innerHTML = "";
+  $("#repair-findings").innerHTML = "";
+  startRepairJob("diagnose", id, null, "诊断中…");
+};
+$("#btn-repair").onclick = () => {
+  const id = $("#repair-dict").value;
+  const ops = [...document.querySelectorAll(".repair-op:checked")].map((c) => c.value);
+  if (!id || !ops.length) { toast("请选择词典与修复算子"); return; }
+  startRepairJob("repair", id, { ops }, "修复打包中…");
+};
+$("#repair-cancel").onclick = () => {
+  if (repairJobId) fetch("/api/jobs/" + repairJobId + "/cancel", { method: "POST" }).catch(() => {});
+};
+$("#repair-retry").onclick = () => {
+  if (repairRetry) repairRetry();
 };
 
 $("#btn-theme").onclick = () => {
-  state.ui.theme = state.ui.theme === "dark" ? "light" : "dark";
+  const next = resolveTheme() === "dark" ? "light" : "dark";
+  state.ui.themeMode = next;
+  state.ui.theme = next;
   saveUI();
   applyTheme();
 };
@@ -1342,9 +2520,39 @@ document.querySelectorAll("#result-view button").forEach((b) => {
     rerunIfQuery();
   };
 });
+$("#fold-all").onclick = () => {
+  const clusters = [...document.querySelectorAll("#results .cluster")];
+  const sections = [...document.querySelectorAll("#results .dict-section")];
+  const anyOpen = clusters.some((c) => !c.classList.contains("collapsed"));
+  clusters.forEach((c) => {
+    c.classList.toggle("collapsed", anyOpen);
+    c.querySelector(".cluster-head")?.setAttribute("aria-expanded", anyOpen ? "false" : "true");
+    const arrow = c.querySelector(".cluster-head .arrow");
+    if (arrow) arrow.textContent = anyOpen ? "▶" : "▼";
+  });
+  sections.forEach((s) => {
+    s.classList.toggle("collapsed", anyOpen);
+    const head = s.querySelector(".dict-head");
+    head?.setAttribute("aria-expanded", anyOpen ? "false" : "true");
+    const arrow = s.querySelector(".arrow");
+    if (arrow) arrow.textContent = anyOpen ? "▶" : "▼";
+  });
+  $("#fold-all").textContent = anyOpen ? "全部展开" : "全部收起";
+  if (!anyOpen) document.querySelectorAll("#results iframe").forEach((f) => f.contentWindow.postMessage({ type: "remeasure" }, "*"));
+  document.querySelectorAll("#results .cluster").forEach(scheduleMasonry);
+};
 document.addEventListener("keydown", (e) => {
   const inField = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
-  if (e.key === "Escape") { closeEntryPanel(); }
+  if (e.key === "Escape") {
+    closeEntryPanel();
+    closeDictPanel();
+    closeSettings();
+    closeDeleteModal();
+    closeAddModal();
+    closeFolderPicker();
+    if (state.libSelectMode) setSelectMode(false);
+    hideSuggest();
+  }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
     e.preventDefault();
     openPalette();
@@ -1417,28 +2625,37 @@ $("#palette").onclick = (e) => { if (e.target.id === "palette") closePalette(); 
 applyTheme();
 renderResultView();
 setAdvanced(state.ui.advancedOpen);
+$("#use-deinflect").checked = state.ui.useDeinflect;
+$("#use-deinflect").onchange = (e) => {
+  state.ui.useDeinflect = e.target.checked;
+  saveUI();
+  rerunIfQuery();
+};
 loadDicts();
 loadConfig();
+maybeShowSetup();
 
-$("#pair-submit").onclick = () => {
+$("#pair-submit").onclick = async () => {
   const tok = $("#pair-token").value.trim();
   if (!tok) return;
-  localStorage.setItem("touitsu.token", tok);
-  state.readOnly = false;
-  document.body.classList.remove("readonly");
-  renderPairBanner();
-  toast("已配对，写操作已解锁");
-};
-$("#freq-enabled").onchange = async (e) => {
   try {
-    await fetch("/api/config/setting", {
+    const r = await fetch("/api/pair", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ key: "ranking.frequency.enabled", value: e.target.checked }),
+      body: JSON.stringify({ token: tok }),
     });
-    state.config.ranking.frequency.enabled = e.target.checked;
-    toast(e.target.checked ? "词频参考已开启（异步）" : "词频参考已关闭");
+    if (!r.ok) {
+      const err = await r.json().catch(() => ({}));
+      toast(err.detail || "配对失败：token 不正确");
+      return;
+    }
+    $("#pair-token").value = "";
+    state.readOnly = false;
+    state.network.paired = true;
+    document.body.classList.remove("readonly");
+    renderPairBanner();
+    toast("已配对，写操作已解锁");
   } catch {
-    e.target.checked = !e.target.checked;
+    toast("配对失败：服务未响应");
   }
 };

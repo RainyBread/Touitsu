@@ -34,3 +34,43 @@ def test_suru_kuru():
 def test_original_included():
     res = deinflect("猫")
     assert res[0] == {"word": "猫", "trace": []}
+
+
+def test_japanese_common_forms():
+    cases = {
+        "買って": "買う",
+        "待って": "待つ",
+        "取って": "取る",
+        "書いて": "書く",
+        "泳いで": "泳ぐ",
+        "話して": "話す",
+        "死んで": "死ぬ",
+        "読んだ": "読む",
+        "書きません": "書く",
+        "書きませんでした": "書く",
+        "食べさせる": "食べる",
+        "食べさせられる": "食べる",
+        "書かせる": "書く",
+        "書かせられる": "書く",
+        "話させる": "話す",
+        "行かせる": "行く",
+        "書ける": "書く",
+        "食べれる": "食べる",
+        "静かだった": "静か",
+        "学生です": "学生",
+        "猫じゃない": "猫",
+        "よかった": "いい",
+        "高そう": "高い",
+        "書きたい": "書く",
+        "行っている": "行く",
+    }
+    for inflected, base in cases.items():
+        words = [r["word"] for r in deinflect(inflected)]
+        assert base in words, f"{inflected}: {words}"
+
+
+def test_false_positive_order():
+    assert deinflect("行った")[1]["word"] == "行く"
+    assert deinflect("した")[1]["word"] == "する"
+    assert deinflect("静かだった")[1]["word"] == "静か"
+    assert deinflect("よかった")[1]["word"] == "いい"

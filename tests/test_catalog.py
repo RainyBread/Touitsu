@@ -1,8 +1,12 @@
 import pytest
 
 from touitsu.core.catalog import (
+    allow_rediscover,
+    delete_dictionaries,
     infer_tags,
     list_dictionaries,
+    list_removed,
+    restore_dictionaries,
     scan_catalog,
     tags_match,
     update_dictionary,
@@ -54,7 +58,7 @@ def test_scan_and_list(dict_tree, tmp_path):
     rows = scan_catalog([str(dict_tree)], db)
     assert len(rows) == 9
     assert all(r["mdd_path"] for r in rows)
-    assert all(r["groups"] == ["mdicts"] for r in rows)
+    assert all(r["groups"] == [r["dir"].split("\\")[-1].split("/")[-1]] for r in rows)
     assert list_dictionaries(db) == rows
 
 
@@ -75,3 +79,54 @@ def test_update_missing(dict_tree, tmp_path):
     scan_catalog([str(dict_tree)], db)
     with pytest.raises(KeyError):
         update_dictionary(db, "nonexistent")
+
+
+def test_delete_archive_tombstone_restore(dict_tree, tmp_path):
+    from pathlib import Path
+
+    db = str(tmp_path / "catalog.db")
+    rows = scan_catalog([str(dict_tree)], db)
+    target = rows[0]
+    update_dictionary(db, target["id"], tags=["grammar"], groups=["自定义组"])
+    res = delete_dictionaries(db, [target["id"]])
+    assert res["deleted"] == 1
+    assert Path(target["mdx_path"]).exists()  # source untouched
+    assert target["id"] not in {r["id"] for r in list_dictionaries(db)}
+    # Startup/rescan must not resurrect a removed dictionary.
+    scan_catalog([str(dict_tree)], db)
+    assert target["id"] not in {r["id"] for r in list_dictionaries(db)}
+    removed = list_removed(db)
+    assert removed and removed[0]["archived"] is True
+    restore_dictionaries(db, [target["id"]])
+    restored = next(r for r in list_dictionaries(db) if r["id"] == target["id"])
+    assert restored["tags"] == ["grammar"]
+    assert restored["groups"] == ["自定义组"]
+
+
+def test_hard_delete_keeps_tombstone_until_rediscover(dict_tree, tmp_path):
+    db = str(tmp_path / "catalog.db")
+    rows = scan_catalog([str(dict_tree)], db)
+    did = rows[0]["id"]
+    delete_dictionaries(db, [did], hard=True)
+    scan_catalog([str(dict_tree)], db)
+    assert did not in {r["id"] for r in list_dictionaries(db)}
+    allow_rediscover(db, [did])
+    scan_catalog([str(dict_tree)], db)
+    assert did in {r["id"] for r in list_dictionaries(db)}
+
+
+def test_multi_css_and_mdd_volumes(dict_tree, tmp_path):
+    db = str(tmp_path / "catalog.db")
+    rows = scan_catalog([str(dict_tree)], db)
+    target = rows[0]
+    folder = target["dir"]
+    from pathlib import Path
+
+    Path(folder, "base.css").write_text("body{}", encoding="utf-8")
+    Path(folder, "extra.css").write_text("body{}", encoding="utf-8")
+    Path(folder, Path(target["mdx_path"]).stem + ".1.mdd").write_bytes(b"")
+    rows2 = scan_catalog([str(dict_tree)], db)
+    again = next(r for r in rows2 if r["id"] == target["id"])
+    assert len(again["css_paths"]) >= 2
+    assert len(again["mdd_paths"]) >= 2
+    assert again["groups"] == [Path(folder).name]

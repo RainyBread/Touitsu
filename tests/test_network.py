@@ -18,7 +18,7 @@ def test_is_local_and_write_path():
     assert network.is_local_host("::1")
     assert not network.is_local_host("192.168.1.5")
     assert network.is_write_path("/api/dictionaries/x")
-    assert not network.is_write_path("/api/scan")  # read-only POST exempt
+    assert network.is_write_path("/api/scan")  # scan needs pairing in LAN mode
     assert not network.is_write_path("/static/app.js")  # non-api
 
 
@@ -59,11 +59,52 @@ def test_lan_remote_write_requires_token(lan_app):
     assert r2.status_code == 200
 
 
-def test_lan_read_post_exempt(lan_app):
+def test_pair_session_and_rotate(lan_app):
+    app, data_dir = lan_app
+    client = TestClient(app)
+    token = network.get_pairing_token(str(data_dir))
+    did = client.get("/api/dictionaries").json()[0]["id"]
+
+    bad = client.post("/api/pair", json={"token": "wrong"})
+    assert bad.status_code == 401
+    ok = client.post("/api/pair", json={"token": token})
+    assert ok.status_code == 200
+    assert client.get("/api/pair/status").json()["paired"] is True
+    assert client.post(f"/api/dictionaries/{did}", json={"enabled": False}).status_code == 200
+
+    # Cross-site writes are rejected even with a session cookie.
+    evil = client.post(
+        f"/api/dictionaries/{did}",
+        json={"enabled": True},
+        headers={"Origin": "http://evil.example"},
+    )
+    assert evil.status_code == 403
+
+    rotated = client.post("/api/pair/rotate", headers={"X-Touitsu-Token": token})
+    assert rotated.status_code == 200
+    assert rotated.json()["token"] != token
+    # Rotation clears all sessions.
+    assert client.post(f"/api/dictionaries/{did}", json={"enabled": True}).status_code == 401
+
+
+def test_pair_rate_limit(lan_app):
     app, _ = lan_app
     client = TestClient(app)
+    for _ in range(5):
+        assert client.post("/api/pair", json={"token": "wrong"}).status_code == 401
+    assert client.post("/api/pair", json={"token": "wrong"}).status_code == 429
+
+
+def test_lan_scan_requires_pairing(lan_app):
+    app, data_dir = lan_app
+    client = TestClient(app)
     r = client.post("/api/scan", json={"path": "nonexistent"})
-    assert r.status_code != 401  # read-only POST not gated (400 for bad path)
+    assert r.status_code == 401
+    token = network.get_pairing_token(str(data_dir))
+    r2 = client.post(
+        "/api/scan", json={"path": "nonexistent"}, headers={"X-Touitsu-Token": token}
+    )
+    assert r2.status_code == 400  # authenticated but bad path
 
 
 def test_localhost_mode_no_guard(tmp_path):
@@ -76,7 +117,7 @@ def test_localhost_mode_no_guard(tmp_path):
     from touitsu.api.server import create_app
 
     app = create_app(data_dir=data_dir, source_dirs=[str(tmp_path / "dicts")])
-    client = TestClient(app)
+    client = TestClient(app, client=("127.0.0.1", 12345))
     did = client.get("/api/dictionaries").json()[0]["id"]
     r = client.post(f"/api/dictionaries/{did}", json={"enabled": False})
-    assert r.status_code == 200  # localhost mode: no token needed
+    assert r.status_code == 200  # localhost mode: local writes need no token

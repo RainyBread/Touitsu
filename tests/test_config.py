@@ -44,6 +44,22 @@ def test_defaults_frequency_off_and_network_localhost(tmp_path):
     assert cfg["network"]["mode"] == "localhost"
 
 
+def test_set_config_preserves_other_settings(tmp_path):
+    good = tmp_path / "good"
+    good.mkdir()
+    (good / "a.mdx").write_bytes(b"")
+    cfg = str(tmp_path / "config.json")
+    from touitsu.core.config import set_setting
+
+    set_setting(cfg, "network.mode", "lan")
+    set_setting(cfg, "ranking.frequency.enabled", True)
+    set_config(cfg, [str(good)])
+    full = get_config(cfg)
+    assert full["source_roots"] == [str(good)]
+    assert full["network"]["mode"] == "lan"
+    assert full["ranking"]["frequency"]["enabled"] is True
+
+
 def test_set_setting(tmp_path):
     from touitsu.core.config import get_config, set_setting
 
@@ -56,3 +72,12 @@ def test_set_setting(tmp_path):
         set_setting(cfg, "network.mode", "public")
     with pytest.raises(ValueError):
         set_setting(cfg, "ranking.frequency.enabled", "yes")
+    set_setting(cfg, "security.allow_external_resources", True)
+    set_setting(cfg, "unidic.path", "D:/unidic")
+    set_setting(cfg, "search.masonry_mode", "column")
+    full = get_config(cfg)
+    assert full["security"]["allow_external_resources"] is True
+    assert full["unidic"]["path"] == "D:/unidic"
+    assert full["search"]["masonry_mode"] == "column"
+    with pytest.raises(ValueError):
+        set_setting(cfg, "search.masonry_mode", "diagonal")
