@@ -11,7 +11,7 @@
 - 前方/后方/读音前方索引区间查询 + schema v3 反向键；长活用候选批量解析。
 - 脱敏测试词快照 + 显式刷新脚本 + env-gated 真实资产回归。
 - 基准 P0/P1 快修（Enter 首候选、移动端 390px、配置源根、修复链接、查询错误态、索引 job 假成功、cluster 计数）。
-- 制作管线 M4 首版（JSONL/JSON/CSV/TSV/HTML → MDX）；释义正文 FTS5；Anki CSV/ZIP 导出（2026-11-28）。
+- 制作管线 M4 首版（JSONL/JSON/CSV/TSV/HTML → MDX）；释义正文 FTS5；Anki CSV/ZIP 导出；MCP stdio 首版（2026-11-28）。
 - 详见 [ux-review-2026-11-27.md](ux-review-2026-11-27.md) 与 [acceptance.md](acceptance.md)。
 
 ## 一、剩余里程碑
@@ -27,10 +27,12 @@
 
 ### M5 · MCP server（AI Agent 工具层）
 - **范围**：把 `core/ops.OPS` 注册的原子操作经 MCP 暴露给 Qoder/Claude 等 Agent；支撑立项初衷 #4「N1 语法清单 + 例句 + 索引」类批量任务。
-- **原子 op**：`list_ops` / `call_op`（带 schema 校验）；只读优先，写操作走配对/确认。
-- **验收**：Agent 经 MCP 完成「按 JLPT 标签筛选词条 → 导出清单 + 首义项 + source_anchor」批量任务；不绕过原子操作契约。
+- **原子 op**：`list_ops` / `call_op`（带 schema 校验）；只读优先，写操作要求显式 `confirm=true`。
+- **验收**：Agent 经 MCP 完成「按标签/前缀筛选词条 → 导出清单 + 首义项 + source_anchor」批量任务；不绕过原子操作契约。
 - **依赖**：`ops.py` 注册表稳定；标签/收录度/读音索引就绪。
-- **状态**：未动工（方向已确认）。
+- **状态**：**stdio 首版完成（2026-11-28）**，见 [mcp.md](mcp.md)。
+  - 已实现：`touitsu mcp`；`initialize/tools/list/call/ping`；`list_ops` 暴露读写分类与 schema；`call_op` 必填/未知参数/类型校验；写操作 confirm 闸门；`list_entries` 批量读 op；stdio 换行 JSON-RPC。
+  - 未实现：resources/prompts、HTTP/SSE/OAuth、远程 MCP、job 进度通知、MCP 客户端侧写操作确认 UI、词条级 JLPT 标签解析。
 
 ## 二、竞品功能缺口（剩余）
 

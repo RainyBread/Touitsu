@@ -24,6 +24,8 @@
 | 正文索引 | `content.content_status` / `build_content_index` | `GET /api/content/status`；`POST /api/jobs/content` | `test_content.py`, `test_content_api.py` |
 | 正文查询 | `content.search_content` | `GET /api/search/content` | `test_content.py`, `test_content_api.py` |
 | Anki 导出 | `export.anki_export` | `POST /api/export/anki` | `test_export.py`, `test_content_api.py` |
+| Agent 批量清单 | `agent.list_entries` | MCP `call_op` | `test_agent.py`, `test_mcp.py` |
+| MCP 工具层 | `mcp.list_ops` / `mcp.call_op` | stdio `touitsu mcp` | `test_mcp.py` |
 | 索引 | `mdxio.ensure_key_index` | `POST /api/jobs/index` | `test_mdxio.py`, `test_index_migration.py` |
 | 读音 | `readings.build_reading_index` | `POST /api/jobs/readings` | `test_readings.py` |
 | 收录度重建 | `frequency.build_frequency_index` | `POST /api/jobs/frequency` | `test_frequency.py` |

@@ -78,6 +78,11 @@
 
 响应带 `Deprecation: true` 与 `Sunset: Sat, 31 Jan 2027 00:00:00 GMT`。
 
+## MCP（非 REST）
+
+- `touitsu mcp --data-dir data` 提供 stdio MCP，工具为 `list_ops` / `call_op`；与 FastAPI 端点分离。
+- 只读 op 直接调用，写 op 需 `confirm=true`；详见 [mcp.md](mcp.md)。
+
 ## 制作管线
 
 - 当前只有 CLI `touitsu build` 与核心原子 op（`build.parse_source`/`to_intermediate`/`pack_mdx`/`verify_pack`）；尚无 REST 端点或 UI。

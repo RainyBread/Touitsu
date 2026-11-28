@@ -160,6 +160,14 @@ def migrate(
 
 
 @app.command()
+def mcp(data_dir: str = "data"):
+    """Run the MCP stdio server (tools: list_ops / call_op)."""
+    from .mcp import run_stdio
+
+    run_stdio(data_dir=data_dir)
+
+
+@app.command()
 def serve(
     port: int = 8765,
     data_dir: str = "data",

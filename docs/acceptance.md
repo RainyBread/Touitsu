@@ -90,6 +90,19 @@ prefix/suffix index only (1.09M keys): 0.1–7ms after range/reverse index; plan
 
 已知未验收：REST/UI、MDD/CSS 资源打包、kaikki 全字段映射、与修复对象模型完全统一。
 
+## MCP 工具层验收（M5 首版）
+
+| 指标 | 目标 | 验证 |
+|---|---|---|
+| 协议握手 | initialize / tools/list / ping 可被 stdio 客户端调用 | `tests/test_mcp.py::test_initialize_and_tools_list`、`test_run_stdio_newline_protocol` |
+| op 发现 | `list_ops` 返回全部 OPS、read/write 分类与 input schema | `test_list_ops_payload_includes_read_only_classification` |
+| schema | 必填缺失、未知参数、类型错误被拒绝 | `test_call_op_read_only_with_schema_validation` |
+| 写闸门 | 写 op 无 `confirm=true` 不执行 | `test_write_op_requires_confirmation`、`test_tools_call_returns_json_text` |
+| 批量清单 | 按标签/前缀返回 key、首义项、source_anchor | `tests/test_agent.py` |
+| 不绕过 op | `call_op` 只调用 `OPS[name].fn` | 代码检查 + 上述测试 |
+
+未验收：MCP resources/prompts、HTTP/SSE/OAuth、远程配对、job 进度通知。
+
 ## 正文 FTS 与 Anki 导出验收
 
 | 指标 | 目标 | 验证 |

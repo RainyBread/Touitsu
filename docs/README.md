@@ -26,13 +26,14 @@
 | [build-pipeline.md](build-pipeline.md) | M4 制作管线：JSONL/JSON/CSV/TSV/HTML → 中间层 → MDX；别名、合并、校验与当前边界 | 首版已实现（2026-11-28） |
 | [content-search.md](content-search.md) | 释义正文 FTS5：懒建索引、短查询回退、API/UI 与当前边界 | 首版已实现（2026-11-28） |
 | [anki-export.md](anki-export.md) | 当前结果卡片导出 Anki CSV/ZIP、字段、音频与限制 | 首版已实现（2026-11-28） |
+| [mcp.md](mcp.md) | M5 MCP stdio：list_ops/call_op、读写确认、参数校验与 Agent 批量任务 | 首版已实现（2026-11-28） |
 | [maintenance-principles.md](maintenance-principles.md) | 维护原则与落地检查 | 已落地（2026-11-27） |
 | [ui-audit.md](ui-audit.md) | 控件→行为→状态审计基线 | 已落地（2026-11-27） |
 | [op-matrix.md](op-matrix.md) | 操作→原子 op→API→测试 | 已落地（2026-11-27） |
 | [api.md](api.md) | 端点、鉴权、job、弃用时间表 | 已落地（2026-11-27） |
 | [acceptance.md](acceptance.md) | 可测验收指标与基线模板 | 已落地（2026-11-27） |
 | [ux-review-2026-11-27.md](ux-review-2026-11-27.md) | 首次体验/响应时间基准的结论、采纳项、延后项与复测口径 | 已落地（2026-11-27） |
-| [roadmap.md](roadmap.md) | 未完成计划与路线图：M4/M5、竞品缺口剩余、设计方向待实现、待验证项、已知限制 | M4 首版完成（2026-11-28） |
+| [roadmap.md](roadmap.md) | 未完成计划与路线图：M4/M5、竞品缺口剩余、设计方向待实现、待验证项、已知限制 | M4/M5 首版完成（2026-11-28） |
 
 ## 实现状态图例
 

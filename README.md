@@ -67,6 +67,14 @@ touitsu build entries/ -o data/build/entries.mdx --format auto
 
 支持 JSONL/JSON、CSV/TSV、HTML；别名写成 `@@@LINK`，重复 key 默认合并，输出已存在默认拒绝，构建后自动重开校验条目数与 `entry://` 死链。源文件只读，源 SHA-256 前后比对。当前不打包 MDD/CSS，也没有 API/UI 入口；详见 [docs/build-pipeline.md](docs/build-pipeline.md)。
 
+### 6. MCP（AI Agent）
+
+```bash
+touitsu mcp --data-dir data
+```
+
+stdio MCP server，暴露 `list_ops` / `call_op`；只读 op 直接执行，写 op 必须显式 `confirm=true`。配套 `list_entries` 支持按词典标签、分组、单词典、词头前缀批量列出词条、首义项与 `source_anchor`，供 Agent 生成清单。详见 [docs/mcp.md](docs/mcp.md)。
+
 ## 数据与只读约束
 
 - 源词典目录只读；Touitsu 只写自己的 `data/`。
@@ -171,6 +179,7 @@ Touitsu/
 - [docs/build-pipeline.md](docs/build-pipeline.md)
 - [docs/content-search.md](docs/content-search.md)
 - [docs/anki-export.md](docs/anki-export.md)
+- [docs/mcp.md](docs/mcp.md)
 - [docs/mdx-support.md](docs/mdx-support.md)
 - [docs/setup.md](docs/setup.md)
 - [docs/api.md](docs/api.md)
