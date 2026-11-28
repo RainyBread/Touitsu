@@ -73,6 +73,11 @@
 
 响应带 `Deprecation: true` 与 `Sunset: Sat, 31 Jan 2027 00:00:00 GMT`。
 
+## 制作管线
+
+- 当前只有 CLI `touitsu build` 与核心原子 op（`build.parse_source`/`to_intermediate`/`pack_mdx`/`verify_pack`）；尚无 REST 端点或 UI。
+- 源格式、别名/合并与校验规则见 [build-pipeline.md](build-pipeline.md)。
+
 ## MDX 修复/兼容
 
 - 修复/诊断 API 的行为、失败边界与验证命令见 [mdx/repair-playbook.md](mdx/repair-playbook.md) 与 [mdx/verification.md](mdx/verification.md)。

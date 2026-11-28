@@ -94,6 +94,45 @@ def repair_cmd(
 
 
 @app.command()
+def build(
+    source: str,
+    output_path: str = typer.Option("", "--output", "-o", help="输出 mdx 路径；留空则写入 data/build/"),
+    output_dir: str = "data/build",
+    fmt: str = typer.Option("auto", "--format", help="auto/jsonl/json/csv/tsv/html"),
+    key_column: str = "",
+    html_column: str = "",
+    html_selector: str = "[data-key]",
+    encoding: str = "utf-8",
+    title: str = "",
+    description: str = "",
+    merge: str = "merge",
+    emit_aliases: bool = True,
+    overwrite: bool = False,
+):
+    """Build a new mdx from JSONL/JSON/CSV/TSV/HTML (source read-only)."""
+    from .core import build as bd
+
+    res = bd.build_dictionary(
+        source,
+        output_path=output_path,
+        output_dir=output_dir,
+        fmt=fmt,
+        key_column=key_column,
+        html_column=html_column,
+        html_selector=html_selector,
+        encoding=encoding,
+        title=title,
+        description=description,
+        merge=merge,
+        emit_aliases=emit_aliases,
+        overwrite=overwrite,
+    )
+    typer.echo(json.dumps(res, ensure_ascii=False, indent=2))
+    if not res.get("verify", {}).get("ok"):
+        raise typer.Exit(1)
+
+
+@app.command()
 def frequency(index_dir: str = "data/index", catalog_db: str = "data/catalog.db", output_db: str = "data/frequency.db"):
     """Build word-frequency (dictionary-coverage) index for ranking."""
     from .core import frequency as fq

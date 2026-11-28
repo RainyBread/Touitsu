@@ -1,6 +1,6 @@
 # 未完成计划与路线图
 
-> 更新日期：2026-11-27 ｜ 状态：规划（逐项标注依赖与验收）
+> 更新日期：2026-11-28 ｜ 状态：M4 首版已实现，其余逐项标注依赖与验收
 > 汇总本次会话提出但尚未完成的计划，供后续排期。已完成项见 [README.md](README.md) 实现快照；待确认决策见 [open-questions.md](open-questions.md)。
 > 约束沿用：仅写入 Touitsu；词典源文件只读；原子操作先测试后暴露；UI 不暴露内部字段。
 
@@ -16,11 +16,13 @@
 ## 一、剩余里程碑
 
 ### M4 · 制作管线（阅读↔创作闭环）
-- **范围**：把 `make_dict/` 的 `build_enja.py`/`pack_enja.py` 通用化移植进 `core/build/`；支持 kaikki/Wiktionary JSONL、CSV、HTML 等源 → 结构化中间层 → mdx 打包；与修复工作台共享结构化表示。
-- **原子 op**：`parse_source` / `to_intermediate` / `pack_mdx` / `verify_pack`。
+- **范围**：把源格式解析、统一中间层、MDX 打包、成品校验收敛到 `core/build/`；支持 kaikki/Wiktionary JSONL、JSON、CSV/TSV、HTML 等源 → `BuildEntry` → mdx 打包。
+- **原子 op**：`parse_source` / `to_intermediate` / `pack_mdx` / `verify_pack` / `build_dictionary`。
 - **验收**：给定一份 JSONL 源，产出可被查词/星图正常渲染的 mdx；打包后 `verify_pack` 重开校验条目数与链接；源文件只读。
-- **依赖**：M3 修复内核的结构化表示；`mdict_utils.writer`。
-- **状态**：未动工。
+- **依赖**：`mdict_utils.writer`；修复内核的 key/`@@@LINK`/`entry://` 语义。
+- **状态**：**首版完成（2026-11-28）**，见 [build-pipeline.md](build-pipeline.md)。
+  - 已实现：JSONL/JSON/CSV/TSV/HTML 解析；kaikki 常用字段渲染；别名 `@@@LINK`；重复 key 合并策略；输出不覆盖；重开校验；源 SHA-256 前后比对；CLI `touitsu build` 与 5 个原子 op。
+  - 未实现：REST/API 与 UI 入口、MDD/CSS/资源打包、与 `repair.load_entries` 完全统一的对象模型、kaikki 全字段/模板映射、大文件作业进度。
 
 ### M5 · MCP server（AI Agent 工具层）
 - **范围**：把 `core/ops.OPS` 注册的原子操作经 MCP 暴露给 Qoder/Claude 等 Agent；支撑立项初衷 #4「N1 语法清单 + 例句 + 索引」类批量任务。

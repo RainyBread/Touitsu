@@ -57,6 +57,16 @@ python -m touitsu serve --open
 
 **fugashi 本身就是 MeCab 的 Python 绑定**；查询热路径不会启动 `mecab` 命令行。设置里显示实际词典路径、当前后端与版本；也可选 `mecab-python3`（可选依赖）作为诊断/兼容后端。缺少 fugashi/UniDic 时只提示“可选增强不可用”，不阻塞基础查词。
 
+### 5. 制作词典（CLI，M4 首版）
+
+```bash
+touitsu build words.jsonl -o data/build/words.mdx --title "My Words"
+touitsu build words.csv -o data/build/words.mdx --key-column head --html-column body
+touitsu build entries/ -o data/build/entries.mdx --format auto
+```
+
+支持 JSONL/JSON、CSV/TSV、HTML；别名写成 `@@@LINK`，重复 key 默认合并，输出已存在默认拒绝，构建后自动重开校验条目数与 `entry://` 死链。源文件只读，源 SHA-256 前后比对。当前不打包 MDD/CSS，也没有 API/UI 入口；详见 [docs/build-pipeline.md](docs/build-pipeline.md)。
+
 ## 数据与只读约束
 
 - 源词典目录只读；Touitsu 只写自己的 `data/`。
@@ -156,6 +166,7 @@ Touitsu/
 每个核心能力尽量以纯函数/`@atomic` op 暴露，并配 pytest；UI 只调用 API。维护原则、支持矩阵与验收指标：
 
 - [docs/maintenance-principles.md](docs/maintenance-principles.md)
+- [docs/build-pipeline.md](docs/build-pipeline.md)
 - [docs/mdx-support.md](docs/mdx-support.md)
 - [docs/setup.md](docs/setup.md)
 - [docs/api.md](docs/api.md)

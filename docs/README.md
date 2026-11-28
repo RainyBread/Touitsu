@@ -23,13 +23,14 @@
 | [mdx/cleaning-pipeline.md](mdx/cleaning-pipeline.md) | 固定 10 阶段清洗管线、当前可执行子集与目标差距 | 已落地（2026-11-28） |
 | [mdx/cleaning-config-schema.md](mdx/cleaning-config-schema.md) | 每本词典的配置项/默认值/三份完整样例 | 目标契约（runner 未实现） |
 | [mdx/verification.md](mdx/verification.md) | 索引计划/P95/链接/去重/资源/真实资产回归 | 已落地（2026-11-28） |
+| [build-pipeline.md](build-pipeline.md) | M4 制作管线：JSONL/JSON/CSV/TSV/HTML → 中间层 → MDX；别名、合并、校验与当前边界 | 首版已实现（2026-11-28） |
 | [maintenance-principles.md](maintenance-principles.md) | 维护原则与落地检查 | 已落地（2026-11-27） |
 | [ui-audit.md](ui-audit.md) | 控件→行为→状态审计基线 | 已落地（2026-11-27） |
 | [op-matrix.md](op-matrix.md) | 操作→原子 op→API→测试 | 已落地（2026-11-27） |
 | [api.md](api.md) | 端点、鉴权、job、弃用时间表 | 已落地（2026-11-27） |
 | [acceptance.md](acceptance.md) | 可测验收指标与基线模板 | 已落地（2026-11-27） |
 | [ux-review-2026-11-27.md](ux-review-2026-11-27.md) | 首次体验/响应时间基准的结论、采纳项、延后项与复测口径 | 已落地（2026-11-27） |
-| [roadmap.md](roadmap.md) | 未完成计划与路线图：M4/M5、竞品缺口剩余、设计方向待实现、待验证项、已知限制 | 规划（2026-11-27） |
+| [roadmap.md](roadmap.md) | 未完成计划与路线图：M4/M5、竞品缺口剩余、设计方向待实现、待验证项、已知限制 | M4 首版完成（2026-11-28） |
 
 ## 实现状态图例
 

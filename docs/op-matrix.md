@@ -16,6 +16,11 @@
 | 恢复/允许重发现 | `catalog.restore_dictionaries` / `allow_rediscover` | `POST /api/dictionaries/restore` / `allow-rediscover` | `test_catalog.py` |
 | 诊断 | `repair.diagnose_dictionary` | `POST /api/jobs/repair/diagnose/{id}` | `test_jobs.py`, `test_repair.py` |
 | 修复 | `repair.repair_dictionary` | `POST /api/jobs/repair/{id}` | `test_repair.py`, `test_jobs.py` |
+| 制作：解析源 | `build.parse_source` | —（CLI `touitsu build`） | `test_build.py` |
+| 制作：中间层 | `build.to_intermediate` | — | `test_build.py` |
+| 制作：打包 | `build.pack_mdx` | — | `test_build.py` |
+| 制作：校验 | `build.verify_pack` | — | `test_build.py` |
+| 制作：端到端 | `build.build_dictionary` | — | `test_build.py` |
 | 索引 | `mdxio.ensure_key_index` | `POST /api/jobs/index` | `test_mdxio.py`, `test_index_migration.py` |
 | 读音 | `readings.build_reading_index` | `POST /api/jobs/readings` | `test_readings.py` |
 | 收录度重建 | `frequency.build_frequency_index` | `POST /api/jobs/frequency` | `test_frequency.py` |

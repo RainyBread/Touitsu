@@ -75,6 +75,21 @@ prefix/suffix index only (1.09M keys): 0.1–7ms after range/reverse index; plan
 390×844: docW=clientW=390; tabs visible; advanced display:none by default
 ```
 
+## 制作管线验收（M4 首版）
+
+| 指标 | 目标 | 验证 |
+|---|---|---|
+| JSONL → MDX | 可被 `lookup_exact` 回读；正文/别名正确 | `tests/test_build.py::test_build_jsonl_roundtrip_and_alias` |
+| kaikki 字段 | `senses/glosses`、`sounds.ipa`、`forms` 生成可读 HTML | `test_parse_jsonl_kaikki_like` |
+| CSV/TSV | 可指定 key/HTML 列；无 HTML 列时渲染其余列 | `test_build_csv_with_configured_columns` |
+| HTML | 单文件回退取标题；目录/`[data-key]` 多词条 | `test_build_html_fragment_contract` |
+| 合并/别名 | 重复 key 按策略合并；真实词头优先于别名；别名冲突报错 | `test_merge_and_alias_collision_rules` |
+| 校验 | 条目数、空词条、`entry://` 死链；输出存在时拒绝覆盖 | `test_pack_refuses_to_overwrite_and_verify_dead_links` |
+| 源只读 | 构建前后源 SHA-256 一致；输出不得等于源 | `source_unchanged` + `test_build_output_must_differ_from_source` |
+| 原子 op | 5 个 op 注册且有 schema | `test_build_ops_registered`、`test_ops_schema` |
+
+已知未验收：REST/UI、MDD/CSS 资源打包、kaikki 全字段映射、与修复对象模型完全统一。
+
 ## MDX 修复/清洗验收
 
 - 修复手册与命令：[mdx/repair-playbook.md](mdx/repair-playbook.md)；验证命令：[mdx/verification.md](mdx/verification.md)。
