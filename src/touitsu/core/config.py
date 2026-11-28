@@ -41,7 +41,7 @@ def resolve_unidic_backend(config_path: str) -> str:
 def _defaults() -> dict:
     return {
         "source_roots": _default_roots(),
-        "ranking": {"frequency": {"enabled": False}},
+        "ranking": {"frequency": {"enabled": False, "corpus_sort": False}},
         "network": {"mode": "localhost", "mdns_name": "touitsu"},
         "security": {
             "allow_dictionary_scripts": False,
@@ -87,6 +87,7 @@ def set_setting(config_path: str, dotted_key: str, value) -> dict:
     parts = dotted_key.split(".")
     bool_keys = {
         ("ranking", "frequency", "enabled"),
+        ("ranking", "frequency", "corpus_sort"),
         ("security", "allow_dictionary_scripts"),
         ("security", "allow_external_resources"),
         ("search", "unidic_lemma"),

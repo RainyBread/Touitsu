@@ -19,6 +19,7 @@ const state = {
   sideIndexKey: "",
   contentStatus: [],
   contentJobId: null,
+  corpusStatus: { built: false, words: 0, source: "" },
 };
 const $ = (sel) => document.querySelector(sel);
 try {
@@ -310,11 +311,15 @@ function idleFetchFrequency(words, seq) {
         return;
       }
       const byKey = new Map((data.items || []).map((it) => [it.headword, it]));
+      const corpusWords = data.corpus && data.corpus.words ? data.corpus.words : 1;
       document.querySelectorAll("#suggest .suggest-row").forEach((row) => {
         const item = byKey.get(row.dataset.key);
         const cov = row.querySelector(".suggest-coverage");
         if (!cov) return;
-        const out = TouitsuFrequency.coverage(item ? item.count : 0, total);
+        const corp = item && item.corpus_count
+          ? TouitsuFrequency.corpus(item.corpus_count, item.corpus_rank, corpusWords)
+          : null;
+        const out = corp || TouitsuFrequency.coverage(item ? item.count : 0, total);
         const bar = cov.querySelector(".cov-fill");
         const text = cov.querySelector(".cov-text");
         if (bar) {
@@ -323,7 +328,9 @@ function idleFetchFrequency(words, seq) {
         }
         if (text) {
           text.textContent = out.text;
-          text.title = "收录度：已启用词典中包含该词头的数量；不是语料词频，不参与排序";
+          text.title = corp
+            ? "语料词频（用户导入；排名越低越常见）"
+            : "收录度：已启用词典中包含该词头的数量；不是语料词频";
         }
       });
     } catch {}
@@ -2449,6 +2456,7 @@ async function refreshSetupStatus() {
   try { state.setupStatus = await (await fetch("/api/setup/status")).json(); } catch {}
   try { state.removedDicts = await (await fetch("/api/dictionaries/removed")).json(); } catch {}
   try { state.contentStatus = await (await fetch("/api/content/status")).json(); } catch { state.contentStatus = []; }
+  try { state.corpusStatus = await (await fetch("/api/corpus/status")).json(); } catch {}
 }
 function settingsSection(title, nodes) {
   const sec = document.createElement("section");
@@ -2670,13 +2678,24 @@ function renderSettings() {
       }
     )),
   ];
-  searchNodes.push(settingsCheckbox(!!(cfg.ranking && cfg.ranking.frequency.enabled), "收录度参考（异步，不参与排序）", async (v) => {
+  searchNodes.push(settingsCheckbox(!!(cfg.ranking && cfg.ranking.frequency.enabled), "收录度/语料词频参考（异步）", async (v) => {
     if (await postSetting("ranking.frequency.enabled", v)) {
-      toast(v ? "收录度参考已开启" : "收录度参考已关闭");
+      toast(v ? "频率参考已开启" : "频率参考已关闭");
       renderFreqToggle();
       renderSettings();
     }
   }));
+  searchNodes.push(settingsCheckbox(
+    !!(cfg.ranking && cfg.ranking.frequency.corpus_sort),
+    "按导入的语料词频排序（候选/结果；无语料时回退原顺序）",
+    async (v) => {
+      if (await postSetting("ranking.frequency.corpus_sort", v)) {
+        toast(v ? "已按语料词频排序" : "已恢复词典顺序");
+        rerunIfQuery();
+        renderSettings();
+      }
+    }
+  ));
   body.appendChild(settingsSection("搜索", searchNodes));
 
   body.appendChild(settingsSection("Anki 导出", [
@@ -2780,10 +2799,12 @@ function renderSettings() {
   const reverseReady = indexes.filter((x) => x.reverse_ready).length;
   const contentIndexes = state.contentStatus || [];
   const contentReady = contentIndexes.filter((x) => x.current).length;
+  const corpus = state.corpusStatus || (st.frequency && st.frequency.corpus) || {};
   const dataNodes = [
     settingHint(`词典 ${st.dictionaries ? st.dictionaries.total : 0} 部 · 已索引 ${st.dictionaries ? st.dictionaries.indexed : 0} · 读音 ${st.dictionaries ? st.dictionaries.readings : 0}`),
     settingHint(`后方查询索引：${reverseReady}/${indexes.length} 部已就绪；未就绪时自动回退并在后台升级。`),
     settingHint(`正文索引：${contentReady}/${contentIndexes.length} 部就绪；正文搜索只读已建索引，不阻塞普通查词。`),
+    settingHint(`语料词频：${corpus.built ? `${corpus.words} 词（${corpus.source || "已导入"}）` : "未导入；当前使用词典收录度回退"}。`),
   ];
   const dataActions = document.createElement("div");
   dataActions.className = "detail-actions";
@@ -2796,6 +2817,21 @@ function renderSettings() {
   dataActions.appendChild(settingsButton("重建收录度索引", "link-btn", () => {
     runSettingsJob("/api/jobs/frequency", null, "重建收录度");
   }));
+  const corpusInput = document.createElement("input");
+  corpusInput.type = "text";
+  corpusInput.className = "detail-input";
+  corpusInput.placeholder = "语料文件路径（TSV/CSV/JSONL）";
+  const corpusImport = settingsButton("导入语料词频", "link-btn", () => {
+    const path = corpusInput.value.trim();
+    if (!path) { toast("请填写语料文件路径"); return; }
+    runSettingsJob("/api/jobs/frequency/import", { path }, "导入语料词频");
+  });
+  const corpusRow = document.createElement("div");
+  corpusRow.className = "settings-line";
+  const corpusLabel = document.createElement("span");
+  corpusLabel.textContent = "语料词频";
+  corpusRow.append(corpusLabel, corpusInput, corpusImport);
+  dataNodes.push(corpusRow);
   const jobState = document.createElement("div");
   jobState.id = "settings-job";
   jobState.className = "hint";

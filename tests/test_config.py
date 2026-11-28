@@ -41,6 +41,7 @@ def test_defaults_frequency_off_and_network_localhost(tmp_path):
 
     cfg = get_config(str(tmp_path / "config.json"))
     assert cfg["ranking"]["frequency"]["enabled"] is False
+    assert cfg["ranking"]["frequency"]["corpus_sort"] is False
     assert cfg["network"]["mode"] == "localhost"
 
 
@@ -65,7 +66,9 @@ def test_set_setting(tmp_path):
 
     cfg = str(tmp_path / "config.json")
     set_setting(cfg, "ranking.frequency.enabled", True)
+    set_setting(cfg, "ranking.frequency.corpus_sort", True)
     assert get_config(cfg)["ranking"]["frequency"]["enabled"] is True
+    assert get_config(cfg)["ranking"]["frequency"]["corpus_sort"] is True
     set_setting(cfg, "network.mode", "lan")
     assert get_config(cfg)["network"]["mode"] == "lan"
     with pytest.raises(ValueError):

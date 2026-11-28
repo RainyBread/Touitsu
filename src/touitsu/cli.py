@@ -141,6 +141,22 @@ def frequency(index_dir: str = "data/index", catalog_db: str = "data/catalog.db"
 
 
 @app.command()
+def corpus_import(
+    corpus_path: str,
+    freq_db: str = "data/frequency.db",
+    source: str = "",
+    encoding: str = "utf-8",
+):
+    """Import a user-supplied corpus frequency list (TSV/CSV/JSONL)."""
+    from .core.frequency import import_corpus
+
+    typer.echo(json.dumps(
+        import_corpus(corpus_path, freq_db, source=source, encoding=encoding),
+        ensure_ascii=False, indent=2,
+    ))
+
+
+@app.command()
 def migrate(
     action: str = typer.Option("dry-run", help="dry-run | apply | rollback"),
     data_dir: str = "data",

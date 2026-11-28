@@ -75,13 +75,21 @@ touitsu mcp --data-dir data
 
 stdio MCP server，暴露 `list_ops` / `call_op`；只读 op 直接执行，写 op 必须显式 `confirm=true`。配套 `list_entries` 支持按词典标签、分组、单词典、词头前缀批量列出词条、首义项与 `source_anchor`，供 Agent 生成清单。详见 [docs/mcp.md](docs/mcp.md)。
 
+### 7. 语料词频（可选）
+
+```bash
+touitsu corpus-import corpus.tsv --freq-db data/frequency.db --source my-corpus
+```
+
+支持 TSV/CSV/JSONL 的 `word/count/rank`。导入后候选参考条优先显示语料排名与次数；设置中可开启「按语料词频排序」。重建收录度索引会保留语料表，缺失词回退收录度。仓库不附带语料。详见 [docs/frequency.md](docs/frequency.md)。
+
 ## 数据与只读约束
 
 - 源词典目录只读；Touitsu 只写自己的 `data/`。
 - `data/` 已 gitignore，包含：
   - `catalog.db`：词典注册、标签/分组/启用/优先级、归档与 tombstone；
   - `index/*.keys.db`：每部词典的 SQLite 键索引（+ 可选读音表）；
-  - `readings_cache.db`、`frequency.db`：跨词典读音缓存、收录度参考；
+  - `readings_cache.db`、`frequency.db`：跨词典读音缓存、收录度与可导入语料词频；
   - `config.json`、`tag_display.json`、`pairing.json`、`repair/`、`backups/`。
 - **注意**：`catalog.db` 的用户编辑、标签覆盖、config、pairing、归档与修复输出并非全部能由源词典重建；请备份 `data/`。
 - 存储迁移：设置 → 数据维护 →「存储迁移检查 / 执行迁移（自动备份）/ 回滚最近迁移」。索引改名与 catalog schema 迁移会先备份 `data/backups/<timestamp>/`，失败保留旧索引。
@@ -98,7 +106,7 @@ stdio MCP server，暴露 `list_ops` / `call_op`；只读 op 直接执行，写 
 - 自动开始查询（默认关闭）：输入停顿 400ms 且长度 ≥2 才触发，自动查询不写历史；行内候选面板（默认关闭）位于搜索框与最近查询之间，有固定最大高度、内部滚动、可整体收起；两个开关都在设置 → 搜索中。
 - 搜索相关控件组成 sticky 搜索控制台；页面下滑时收成紧凑态，结果卡片本身不 sticky。结果唯一词 ≥2 时右侧始终展开半透明单词索引（结果只有 1 个词时不显示；与底部历史键、面包屑分工不同）。
 - 每个词典卡片头部的「Anki」导出当前卡片的词条为 CSV；设置 → Anki 导出可开启音频 ZIP（`anki.csv` + `media/`）。只读已建读音索引，不临时启动 UniDic。
-- 候选右侧「收录度」= 多少部已启用词典收录该词头（不是语料词频，**不参与排序**）；异步更新，不改变行高。
+- 候选右侧默认「收录度」= 多少部已启用词典收录该词头（不是语料词频）；可导入 TSV/CSV/JSONL 语料词频，开启「按语料词频排序」后候选/结果按语料 rank 排序，缺失词回退收录度。异步更新，不改变行高。
 - 并置视图默认行优先 masonry；同一词头簇可整体折叠，工具栏「全部收起/展开」。
 - 词典脚本默认**严格禁止**（sandbox + CSP 剥离脚本/事件）；需要时在设置中显式切到兼容模式，或对单部词典覆盖。
 - 前方/后方匹配使用索引区间查询；后方索引为 schema v3 反向键列，旧索引会回退并在后台升级。基准与改进记录见 [docs/ux-review-2026-11-27.md](docs/ux-review-2026-11-27.md)。
@@ -180,6 +188,7 @@ Touitsu/
 - [docs/content-search.md](docs/content-search.md)
 - [docs/anki-export.md](docs/anki-export.md)
 - [docs/mcp.md](docs/mcp.md)
+- [docs/frequency.md](docs/frequency.md)
 - [docs/mdx-support.md](docs/mdx-support.md)
 - [docs/setup.md](docs/setup.md)
 - [docs/api.md](docs/api.md)

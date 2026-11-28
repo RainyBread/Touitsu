@@ -165,7 +165,7 @@
 | 组件 | 关键 token |
 |---|---|
 | Job 进度条 | 高 8px、`radius.full`、底 `bg.surfaceHover`、填充 `border.focus`；文本 `font.size.sm`/`text.secondary` |
-| 候选收录度条 | 固定宽 92px 容器、条 34×6px；高/中/低/零分别 `state.success`/`border.focus`/`state.warning`/`border.default`；文本 `tabular-nums` |
+| 候选收录度/语料条 | 固定宽 92px 容器、条 34×6px；高/中/低/零分别 `state.success`/`border.focus`/`state.warning`/`border.default`；有语料时文本 `#排名 · 次数`，否则 `N/M 部收录`；`tabular-nums` |
 | 行优先 masonry | `grid-auto-rows:8px`、`gap:space.3`、卡片 `grid-row-end: span`；列优先仅 A/B/降级 |
 | 词典详情/设置抽屉 | 复用 `entry-panel`：`bg.surface`、`shadow.lg`、宽 min(560px,94vw)、`z.modal` |
 | 布局折叠 | `motion.duration.base`，`prefers-reduced-motion` 归零；状态记忆 localStorage |

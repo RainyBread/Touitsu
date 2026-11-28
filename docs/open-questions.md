@@ -12,7 +12,7 @@
 | 5 | 默认匹配模式 | 全文/智能（含活用还原）/ 前方 | 全文/智能 | operation-logic 二 |
 | 6 | 跳转栈快捷键 | Alt+←/→ / 普通←→ / Backspace / 自定义 | **已确认 2026-11-27**：普通←→（非输入态）+ Alt+←/→；顶部箭头删除，底部左右键 | side-panels 四 |
 | 7 | 剪贴板候选权限 | 自动读取 / 按钮触发 / 关闭 | 按钮触发（隐私优先） | search-experience 一 |
-| 8 | 频率权重数据源 | UniDic 词频 / 词典 priority / 查询历史频次 | 已确认：当前为「收录度」词典覆盖度代理，不参与排序；真实语料词频待后续 | search-experience 四 |
+| 8 | 频率权重数据源 | UniDic 词频 / 词典 priority / 查询历史频次 | 已确认：默认「收录度」覆盖度代理；真实语料词频由用户导入，默认不排序，可在设置显式开启语料排序（2026-11-28） | search-experience 四、frequency |
 | 9 | 深色主题默认 | 跟随系统 / 默认浅色 / 手动 | 跟随系统（`prefers-color-scheme`） | design-tokens 三 |
 | 10 | 结果并置/分栏上限 | 2 栏 / 3 栏 / 自适应 | 桌面自适应最多 3 栏，窄屏退化纵向 | design-principles 二 |
 | 11 | 优先级拖拽持久化范围 | 全局 / 按分组 | 仍为全局 priority 列；详情「左移/右移」只交换同 shelf 相邻项，跨 shelf 拖拽提示改标签 | operation-logic 四 |

@@ -39,7 +39,9 @@
   - 返回 `items[{key,kind:exact|reading|deinflect|prefix,dict_count,dict_name,trace}]`、`total_enabled`、`errors`。
   - deinflect 候选一次性批量解析（不再截断前 5 个）；长使役受身可命中词典形。
 - `GET /api/ranking/frequency?words=<newline>&q=&limit=`
-  - `enabled/built/built_at/items[{headword,count}]/total_enabled`；不参与排序。
+  - `enabled/built/items[{headword,count,corpus_count,corpus_rank,corpus_source}]/total_enabled/corpus`；`corpus_sort` 指示是否启用语料排序。
+- `GET /api/corpus/status`：语料词频 `built/words/source/updated_at`。
+- `POST /api/jobs/frequency/import {path,source?}`：导入 TSV/CSV/JSONL 到 `frequency.db`；重建收录度保留 corpus 表。
 - `GET /api/search/content?q=&tags=&groups=&dicts=&limit=`
   - 独立正文 FTS5 检索；返回 `results[{html,content_snippet}]`、`missing_index`、`short_query`、`errors`。
   - 未建/过期索引不报 500；由 UI 显示建立按钮，走 `POST /api/jobs/content`。

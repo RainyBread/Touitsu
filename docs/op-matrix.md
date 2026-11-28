@@ -6,7 +6,9 @@
 |---|---|---|---|
 | 查词 | `lookup.lookup_exact` + `japanese.deinflect` | `GET /api/lookup` | `test_lookup.py`, `test_api.py`, `test_deinflect.py` |
 | 候选 | 索引 exact/prefix/readings + deinflect | `GET /api/suggest` | `test_suggest.py` |
-| 收录度 | `frequency.frequency_reference` | `GET /api/ranking/frequency` | `test_frequency.py` |
+| 收录度/语料参考 | `frequency.frequency_reference` | `GET /api/ranking/frequency` | `test_frequency.py` |
+| 语料词频导入 | `frequency.import_corpus` | `POST /api/jobs/frequency/import` | `test_frequency.py`, `test_api.py` |
+| 语料排序 | `frequency.rank_by_corpus` | 配置 `ranking.frequency.corpus_sort` | `test_frequency.py` |
 | 扫描文件夹 | `catalog.scan_folder` | `POST /api/scan` | `test_import.py`, `test_api.py` |
 | 导入 | `catalog.import_from_folder` | `POST /api/import` | `test_import.py`, `test_api.py` |
 | 启用/禁用 | `catalog.batch_toggle` | `POST /api/dictionaries/batch` | `test_import.py`, `test_api.py` |

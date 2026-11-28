@@ -27,6 +27,7 @@
 | [content-search.md](content-search.md) | 释义正文 FTS5：懒建索引、短查询回退、API/UI 与当前边界 | 首版已实现（2026-11-28） |
 | [anki-export.md](anki-export.md) | 当前结果卡片导出 Anki CSV/ZIP、字段、音频与限制 | 首版已实现（2026-11-28） |
 | [mcp.md](mcp.md) | M5 MCP stdio：list_ops/call_op、读写确认、参数校验与 Agent 批量任务 | 首版已实现（2026-11-28） |
+| [frequency.md](frequency.md) | 收录度代理与真实语料词频：导入格式、回退、排序与边界 | 首版已实现（2026-11-28） |
 | [maintenance-principles.md](maintenance-principles.md) | 维护原则与落地检查 | 已落地（2026-11-27） |
 | [ui-audit.md](ui-audit.md) | 控件→行为→状态审计基线 | 已落地（2026-11-27） |
 | [op-matrix.md](op-matrix.md) | 操作→原子 op→API→测试 | 已落地（2026-11-27） |

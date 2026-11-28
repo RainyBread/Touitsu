@@ -318,6 +318,11 @@ class ReadingJobRequest(BaseModel):
     ids: list[str] | None = None
 
 
+class CorpusJobRequest(BaseModel):
+    path: str
+    source: str = ""
+
+
 class ContentJobRequest(BaseModel):
     ids: list[str] | None = None
 
@@ -679,6 +684,10 @@ def create_app(
     def api_index_status():
         return [_index_info(d) for d in get_dicts()]
 
+    @app.get("/api/corpus/status")
+    def api_corpus_status():
+        return frequency.corpus_status(str(data_dir / "frequency.db"))
+
     @app.get("/api/content/status")
     def api_content_status():
         out = []
@@ -756,6 +765,7 @@ def create_app(
             "frequency": {
                 "built": freq_path.exists(),
                 "size": freq_path.stat().st_size if freq_path.exists() else 0,
+                "corpus": frequency.corpus_status(str(freq_path)),
             },
             "network": {
                 "mode": network_mode,
@@ -908,6 +918,19 @@ def create_app(
             return stats
 
         return start_job_or_409("frequency", "重建收录度索引", runner)
+
+    @app.post("/api/jobs/frequency/import")
+    def api_job_import_corpus(body: CorpusJobRequest):
+        def runner(progress, cancel):
+            check_cancel(cancel)
+            progress("导入语料词频", 0, 1, 0.0)
+            stats = frequency.import_corpus(
+                body.path, str(data_dir / "frequency.db"), body.source
+            )
+            progress("完成", 1, 1, 100.0)
+            return stats
+
+        return start_job_or_409("frequency-corpus", "导入语料词频", runner)
 
     @app.post("/api/jobs/content")
     def api_job_content(body: ContentJobRequest):
@@ -1100,6 +1123,10 @@ def create_app(
         ]
         cfg = config.get_config(config_path)
         use_lemma = mode == "full" and bool(cfg.get("search", {}).get("unidic_lemma"))
+        corpus_sort = bool(cfg.get("ranking", {}).get("frequency", {}).get("corpus_sort"))
+        corpus = (
+            frequency.corpus_map(str(data_dir / "frequency.db")) if corpus_sort else {}
+        )
 
         def candidates_for(query):
             cands = deinflect(query)[1:] if (mode == "full" and use_deinflect) else []
@@ -1157,6 +1184,10 @@ def create_app(
                             "matched_via": matched_via,
                         }
                     )
+            if corpus_sort:
+                results = frequency.rank_by_corpus(
+                    results, corpus, lambda r: r["key"]
+                )
             return results, errors, tried
 
         attempts = [q]
@@ -1275,12 +1306,29 @@ def create_app(
                     add(key, "prefix", d)
             except Exception as exc:
                 errors.append({"dict_id": d["id"], "name": d["name"], "message": str(exc)})
-        items = sorted(
-            best.values(),
-            key=lambda it: (ranks[it["kind"]], len(it["key"]), it["priority"], it["key"]),
-        )[:limit]
+        corpus_sort = bool(cfg.get("ranking", {}).get("frequency", {}).get("corpus_sort"))
+        corpus = (
+            frequency.corpus_map(str(data_dir / "frequency.db")) if corpus_sort else {}
+        )
+
+        def item_key(item):
+            hit = corpus.get(norm_key(item["key"])) if corpus_sort else None
+            if corpus_sort:
+                return (
+                    ranks[item["kind"]],
+                    0 if hit else 1,
+                    int(hit.get("rank") or 10**9) if hit else 10**9,
+                    -int(hit.get("count") or 0) if hit else 0,
+                    len(item["key"]), item["priority"], item["key"],
+                )
+            return (ranks[item["kind"]], len(item["key"]), item["priority"], item["key"])
+
+        items = sorted(best.values(), key=item_key)[:limit]
         for item in items:
             item["dict_count"] = len(item.pop("dict_ids"))
+            hit = corpus.get(norm_key(item["key"])) if corpus_sort else None
+            item["corpus_count"] = int(hit.get("count") or 0) if hit else 0
+            item["corpus_rank"] = hit.get("rank") if hit else None
         return {
             "query": q,
             "items": items,
@@ -1296,8 +1344,12 @@ def create_app(
     ):
         # Idle async reference: per-word PK lookups, never orders candidates.
         cfg = config.get_config(config_path)
+        corpus = frequency.corpus_status(str(data_dir / "frequency.db"))
         if not cfg["ranking"]["frequency"]["enabled"]:
-            return {"enabled": False, "built": False, "items": [], "total_enabled": 0}
+            return {
+                "enabled": False, "built": False, "items": [],
+                "total_enabled": 0, "corpus": corpus,
+            }
         word_list = [w for w in (words.split("\n") if words else []) if w.strip()]
         if not word_list:
             if not q:
@@ -1313,6 +1365,8 @@ def create_app(
             "built": (data_dir / "frequency.db").exists(),
             "items": items,
             "total_enabled": len(enabled),
+            "corpus": corpus,
+            "corpus_sort": bool(cfg["ranking"]["frequency"].get("corpus_sort")),
         }
 
     @app.post("/api/config/setting")

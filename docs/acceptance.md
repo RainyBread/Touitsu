@@ -116,6 +116,17 @@ prefix/suffix index only (1.09M keys): 0.1–7ms after range/reverse index; plan
 | Anki 音频 | ZIP 含 `anki.csv`、`media/`、`README.txt`；`[sound:]` | `test_anki_zip_includes_audio` |
 | 读音无 UniDic | 只读已建 readings；不临时启动 UniDic | `test_export_reading_uses_built_reading_table` |
 
+## 语料词频验收
+
+| 指标 | 目标 | 验证 |
+|---|---|---|
+| 导入/去重/排名 | TSV/CSV/JSONL 归一化；重复词 count 相加、rank 取最小 | `test_import_corpus_and_reference` |
+| 参考字段 | `corpus_count/corpus_rank/source` 与收录度回退并存 | `test_frequency.py` |
+| 重建保留 | 重建收录度不覆盖 corpus 表 | `test_rebuild_frequency_preserves_corpus` |
+| 排序 | `rank_by_corpus` 稳定排序，缺失词保持原顺序 | `test_frequency.py` |
+| API job | 导入 job 完成；`/api/corpus/status` 可读 | `test_api.py::test_corpus_import_job_and_status` |
+| UI | 参考条显示排名/次数；无语料回退收录度 | `frequency.test.js` + 浏览器 smoke |
+
 ## MDX 修复/清洗验收
 
 - 修复手册与命令：[mdx/repair-playbook.md](mdx/repair-playbook.md)；验证命令：[mdx/verification.md](mdx/verification.md)。

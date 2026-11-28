@@ -5,6 +5,7 @@ from touitsu.core.catalog import scan_catalog
 from touitsu.core.frequency import (
     build_frequency_index,
     frequency_map,
+    frequency_reference,
     rank_by_frequency,
 )
 from touitsu.core.mdxio import ensure_key_index
@@ -64,3 +65,46 @@ def test_frequency_reference_structure(tmp_path):
     assert item["count"] == 1
     assert item["dict_id"] == rows[0]["id"]
     assert item["source_anchor"] == f"{rows[0]['id']}:猫"
+
+def test_import_corpus_and_reference(tmp_path):
+    from touitsu.core.frequency import corpus_map, corpus_status, import_corpus, rank_by_corpus
+
+    freq_db = str(tmp_path / "frequency.db")
+    corpus = tmp_path / "corpus.tsv"
+    corpus.write_text("word\tcount\trank\n猫\t100\t1\n犬\t50\t2\n猫\t20\t1\n", encoding="utf-8")
+    stats = import_corpus(str(corpus), freq_db)
+    assert stats["words"] == 2
+    fmap = corpus_map(freq_db)
+    assert fmap["猫"]["count"] == 120
+    assert fmap["猫"]["rank"] == 1
+    assert corpus_status(freq_db)["words"] == 2
+
+    refs = frequency_reference(["猫", "鳥"], freq_db, str(tmp_path / "index"), str(tmp_path / "catalog.db"))
+    cat = next(x for x in refs if x["headword"] == "猫")
+    bird = next(x for x in refs if x["headword"] == "鳥")
+    assert cat["corpus_count"] == 120
+    assert cat["corpus_rank"] == 1
+    assert bird["corpus_count"] == 0
+
+    ranked = rank_by_corpus(
+        [{"key": "鳥"}, {"key": "犬"}, {"key": "猫"}], fmap, lambda x: x["key"]
+    )
+    assert [x["key"] for x in ranked] == ["猫", "犬", "鳥"]
+
+
+def test_rebuild_frequency_preserves_corpus(tmp_path):
+    from touitsu.core.frequency import corpus_map, import_corpus
+
+    root = tmp_path / "dicts"
+    d = root / "A"
+    d.mkdir(parents=True)
+    with open(d / "A.mdx", "wb") as f:
+        MDictWriter({"猫": "cat"}, title="A", description="").write(f)
+    catalog_db = str(tmp_path / "catalog.db")
+    scan_catalog([str(root)], catalog_db)
+    freq_db = str(tmp_path / "frequency.db")
+    corpus = tmp_path / "corpus.tsv"
+    corpus.write_text("猫\t100\t1\n", encoding="utf-8")
+    import_corpus(str(corpus), freq_db)
+    build_frequency_index(str(tmp_path / "index"), catalog_db, freq_db)
+    assert corpus_map(freq_db)["猫"]["count"] == 100

@@ -1,3 +1,5 @@
+import time
+
 import pytest
 from fastapi.testclient import TestClient
 from mdict_utils.base.writemdict import MDictWriter
@@ -362,3 +364,20 @@ def test_lookup_union_across_dictionaries(tmp_path):
         "q": "犬", "tags": "grammar,pitch", "tag_mode": "any",
     }).json()
     assert any(x["dict_name"] == "B" for x in r2["results"])
+
+
+def test_corpus_import_job_and_status(client, tmp_path):
+    corpus = tmp_path / "corpus.tsv"
+    corpus.write_text("word\tcount\trank\n猫\t100\t1\n", encoding="utf-8")
+    started = client.post("/api/jobs/frequency/import", json={"path": str(corpus)})
+    assert started.status_code == 200
+    job_id = started.json()["job_id"]
+    for _ in range(200):
+        job = client.get(f"/api/jobs/{job_id}").json()
+        if job["state"] in ("done", "error"):
+            break
+        time.sleep(0.02)
+    assert job["state"] == "done"
+    status = client.get("/api/corpus/status").json()
+    assert status["built"] is True
+    assert status["words"] == 1
