@@ -22,6 +22,8 @@ const state = {
   corpusStatus: { built: false, words: 0, source: "" },
   compactSuppressUntil: 0,
   sideIndexJumpUntil: 0,
+  compactDeltaSeen: 0,
+  compactExpandedH: -1,
 };
 const $ = (sel) => document.querySelector(sel);
 try {
@@ -212,22 +214,38 @@ function initConsoleChrome() {
   let compactAdjusting = false;
   const applyCompact = (on) => {
     if (document.body.classList.contains("console-compact") === on) return;
+    const headerH = header ? header.offsetHeight : 56;
     const beforeH = consoleEl ? consoleEl.offsetHeight : 0;
     const beforeY = window.scrollY || 0;
+    // Refuse a known-unaffordable shrink before touching the class. Toggling
+    // first and deciding afterwards clamps scrollY to the shorter document;
+    // removing the class does not restore it, so on a short page each slow
+    // wheel step would be applied and then completely reverted at the
+    // boundary, leaving the page unable to move past it.
+    if (on && state.compactDeltaSeen > 0) {
+      const projectedMax = TouitsuCompact.newMaxAfter(
+        document.documentElement.scrollHeight, window.innerHeight,
+        state.compactDeltaSeen
+      );
+      if (!TouitsuCompact.allow({ scrollY: beforeY, newMax: projectedMax, headerH })) return;
+    }
     document.body.classList.toggle("console-compact", on);
     const afterH = consoleEl ? consoleEl.offsetHeight : 0;
     const delta = beforeH - afterH;
     if (!delta) return;
     if (on && delta > 0) {
-      const headerH = header ? header.offsetHeight : 56;
+      state.compactDeltaSeen = delta;
       const newMax = document.documentElement.scrollHeight - window.innerHeight;
-      // Do not shrink when the browser would clamp the current scroll to a
-      // smaller document (short results / already near bottom), and do not
-      // fight the wheel with a compensating scroll. The previous compensation
-      // scrolled up by delta and effectively canceled each downward wheel step
-      // at the boundary.
-      if (beforeY > newMax + 1 || beforeY < headerH + 20 || newMax - beforeY < 160) {
+      if (!TouitsuCompact.allow({ scrollY: beforeY, newMax, headerH })) {
         document.body.classList.remove("console-compact");
+        // The shrink may already have clamped scrollY. Restore the exact
+        // pre-transition position before paint; otherwise the wheel step is
+        // lost and the page stalls at the compact document's old maximum.
+        if (window.scrollY !== beforeY) {
+          window.scrollTo({ top: beforeY, behavior: "instant" });
+        }
+        compactAdjusting = true;
+        requestAnimationFrame(() => { compactAdjusting = false; });
         return;
       }
     }
@@ -244,6 +262,15 @@ function initConsoleChrome() {
     const headerH = header ? header.offsetHeight : 56;
     const top = sentinel ? sentinel.getBoundingClientRect().top : 0;
     const compact = document.body.classList.contains("console-compact");
+    if (!compact && consoleEl) {
+      // Rows (status, selection, advanced) change the expand/collapse gap.
+      // Re-measure only when the expanded height actually changed.
+      const h = consoleEl.offsetHeight;
+      if (h !== state.compactExpandedH) {
+        state.compactExpandedH = h;
+        state.compactDeltaSeen = 0;
+      }
+    }
     // Enter at the sticky boundary, leave only near the actual top. This
     // prevents an enter/leave loop when the console height changes.
     if (!compact) applyCompact(top <= headerH + 1);
@@ -258,7 +285,10 @@ function initConsoleChrome() {
     });
   };
   window.addEventListener("scroll", scheduleCompact, { passive: true });
-  window.addEventListener("resize", scheduleCompact);
+  window.addEventListener("resize", () => {
+    state.compactExpandedH = -1;
+    scheduleCompact();
+  });
   syncCompact();
 }
 

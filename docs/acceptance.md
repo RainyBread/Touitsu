@@ -57,7 +57,7 @@ notes: UI smoke covered setup/settings/manage multi-select/dict detail/search su
 |---|---|---|
 | 拖到右邻居不换位 | 卡片右半区 drop 走 `moveAfter`；左侧仍走 `moveBefore` | `library.test.js::moveAfter supports dropping on a right neighbor` |
 | `file://` 图片 404 | `file://images/x.png` 改写为 MDD 成员 `images/x.png` | `test_api.py::test_rewrite_file_scheme_resources_to_mdd_members`；真实资源 HTTP 200 |
-| 紧凑边界 | 不再反向补偿滚动；滚轮连续 12 步无卡死/回弹；短页跳过 | CDP `Input.dispatchMouseEvent` wheel |
+| 紧凑边界 | 收缩前按高度差预判余量；钳制即恢复 `scrollY`；可滚动高度 100–725px 扫描（10px/50px 滚轮步进）全部能到底，0 回退/0 卡死；回顶正常展开 | CDP `Input.dispatchMouseEvent` wheel，1280×800 与 390×844，共 70 次页高扫描 |
 | 复制出脚本/标签 | 桥接脚本置于 `<head>`；未闭合 `script/style` 尾部丢弃；复制前克隆并剔除脚本/样式 | `frame.test.js` + 浏览器 copy 回调 |
 | 侧边索引 | ≤1/星图隐藏；无底框、右对齐 `词-`；可收起；滚动高亮 | CDP DOM/computed style |
 | 侧边跳转 | cluster/list 均按控制台底边瞬间定位；iframe 内只滚动自身 | CDP `scrollY` + target `rect.top` |
