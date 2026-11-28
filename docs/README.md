@@ -46,7 +46,7 @@
 ## 当前实现快照（2026-11-27 修订）
 
 - **安全**：iframe sandbox + 严格/兼容两套 CSP；父页面移除词典 HTML innerHTML；资源 containment/主动内容拦截；LAN scan 需配对；公网 bind 拒绝；配对改为短期 HttpOnly 会话 + 限速/退避；ASGI 工厂消除 import 副作用。
-- **数据**：分组=最后一级文件夹；tombstone/归档删除与恢复；多 CSS/多分卷 MDD；索引按 dict_id + legacy 迁移/备份/回滚；config 保留无关键。
+- **数据**：分组=词典源根目录名；tombstone/归档删除与恢复；多 CSS/多分卷 MDD；索引按 dict_id + legacy 迁移/备份/回滚；config 保留无关键。
 - **长操作**：job + 诊断/修复进度/取消/校验；索引/读音/收录度 job；旧同步端点标 Deprecation。
 - **内容**：类感知活用还原；候选精确/读音/活用/前方；收录度（覆盖度代理）固定尺度异步条。
 - **交互**：多选模式/词典详情/自定义标签/分组文案/目录浏览器；行优先 masonry + 同 key 引导 + 折叠；主题太阳/月亮；设置抽屉/UniDic 引导/首次向导/start.bat。

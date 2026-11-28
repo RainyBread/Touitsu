@@ -214,26 +214,24 @@ function initConsoleChrome() {
     if (document.body.classList.contains("console-compact") === on) return;
     const beforeH = consoleEl ? consoleEl.offsetHeight : 0;
     const beforeY = window.scrollY || 0;
-    const beforeMax = document.documentElement.scrollHeight - window.innerHeight;
     document.body.classList.toggle("console-compact", on);
     const afterH = consoleEl ? consoleEl.offsetHeight : 0;
     const delta = beforeH - afterH;
     if (!delta) return;
     if (on && delta > 0) {
-      // Shrinking the console moves the results up by delta. Scroll up by the
-      // same amount so the entry under the cursor stays put. Near the top or
-      // on a short page that would either clamp to the new bottom or collapse
-      // too close to the top; keep the expanded console in those cases.
       const headerH = header ? header.offsetHeight : 56;
-      if (beforeY - delta < headerH + 20 || beforeY >= beforeMax - 20) {
+      const newMax = document.documentElement.scrollHeight - window.innerHeight;
+      // Do not shrink when the browser would clamp the current scroll to a
+      // smaller document (short results / already near bottom), and do not
+      // fight the wheel with a compensating scroll. The previous compensation
+      // scrolled up by delta and effectively canceled each downward wheel step
+      // at the boundary.
+      if (beforeY > newMax + 1 || beforeY < headerH + 20 || newMax - beforeY < 160) {
         document.body.classList.remove("console-compact");
         return;
       }
     }
     compactAdjusting = true;
-    if (on && delta > 0) {
-      window.scrollTo({ top: Math.max(0, beforeY - delta), behavior: "instant" });
-    }
     requestAnimationFrame(() => { compactAdjusting = false; });
   };
   const syncCompact = () => {
@@ -247,7 +245,7 @@ function initConsoleChrome() {
     const top = sentinel ? sentinel.getBoundingClientRect().top : 0;
     const compact = document.body.classList.contains("console-compact");
     // Enter at the sticky boundary, leave only near the actual top. This
-    // prevents an enter/leave loop after the compensating scroll.
+    // prevents an enter/leave loop when the console height changes.
     if (!compact) applyCompact(top <= headerH + 1);
     else if (top > headerH + 100) applyCompact(false);
   };
@@ -1205,9 +1203,10 @@ function renderSideIndex() {
   if (!nav) return;
   const keys = sideIndexKeys();
   const searchVisible = !$("#view-search").classList.contains("hidden");
-  // Graph is an exploration canvas; a word list would only add noise there.
+  // The word index belongs to the side-by-side reading surface only.
+  // List and graph views have different navigation models and stay clean.
   const show = searchVisible
-    && state.ui.resultView !== "graph"
+    && state.ui.resultView === "cluster"
     && TouitsuResultIndex.shouldShow(keys.length);
   nav.classList.toggle("hidden", !show);
   if (!show) {

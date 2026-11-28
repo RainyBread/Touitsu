@@ -59,7 +59,7 @@ def test_scan_and_list(dict_tree, tmp_path):
     rows = scan_catalog([str(dict_tree)], db)
     assert len(rows) == 9
     assert all(r["mdd_path"] for r in rows)
-    assert all(r["groups"] == [r["dir"].split("\\")[-1].split("/")[-1]] for r in rows)
+    assert all(r["groups"] == [dict_tree.name] for r in rows)
     assert list_dictionaries(db) == rows
 
 
@@ -130,4 +130,4 @@ def test_multi_css_and_mdd_volumes(dict_tree, tmp_path):
     again = next(r for r in rows2 if r["id"] == target["id"])
     assert len(again["css_paths"]) >= 2
     assert len(again["mdd_paths"]) >= 2
-    assert again["groups"] == [Path(folder).name]
+    assert again["groups"] == [dict_tree.name]

@@ -38,7 +38,7 @@ def test_migrate_apply_and_rollback(tmp_path):
     assert result["ok"] is True
     assert catalog.get_storage_version(db) == 2
     row = catalog.list_dictionaries(db)[0]
-    assert row["groups"] == ["迁移辞典"]
+    assert row["groups"] == ["dicts"]
     new_index = index_path_for(row["mdx_path"], data / "index")
     legacy = legacy_index_path_for(row["mdx_path"], data / "index")
     assert new_index.exists() and legacy.exists()

@@ -167,8 +167,10 @@ def _bundle(mdx: Path, root: Path) -> dict:
         "dir": str(mdx.parent),
         "mdx_path": str(mdx.resolve()),
         "tags": infer_tags(name),
-        # Group = the dictionary's own (last-level) folder, never the root.
-        "groups": [mdx.parent.name],
+        # Group = the source root (mdicts / mdict2), not each dictionary's
+        # own folder: one-folder-per-dictionary roots otherwise create dozens
+        # of single-dictionary "groups" instead of a useful library group.
+        "groups": [root.name],
         "available": True,
         "missing": False,
         **assets,
@@ -211,11 +213,11 @@ def scan_catalog(source_dirs: list[str], catalog_db: str) -> list[dict]:
             existing = con.execute("SELECT * FROM dicts WHERE id=?", (did,)).fetchone()
             if existing is not None and existing["user_modified"]:
                 tags = _json_list(existing["tags"], infer_tags(mdx.stem))
-                groups = _json_list(existing["groups"], [mdx.parent.name])
+                groups = _json_list(existing["groups"], [root.name])
                 enabled = existing["enabled"]
             else:
                 tags = infer_tags(mdx.stem)
-                groups = [mdx.parent.name]
+                groups = [root.name]
                 enabled = 1
             if existing is None:
                 con.execute(
@@ -322,22 +324,31 @@ def set_storage_version(catalog_db: str, version: int) -> None:
 
 @atomic
 def migrate_groups(catalog_db: str, source_roots: list[str]) -> dict:
-    """One-time: legacy groups equal to a scan-root basename become last folder."""
-    root_names = {Path(r).name for r in source_roots if r}
+    """One-time: unmodified single-folder groups become their source-root name."""
+    roots = [Path(r).resolve() for r in source_roots if r]
     con = _connect(catalog_db)
     changed = 0
-    for row in con.execute("SELECT id, dir, groups FROM dicts"):
+    for row in con.execute("SELECT id, dir, groups, user_modified FROM dicts"):
+        if row["user_modified"]:
+            continue
         groups = _json_list(row["groups"])
-        if len(groups) == 1 and groups[0] in root_names:
-            folder = Path(row["dir"]).name
-            con.execute(
-                "UPDATE dicts SET groups=? WHERE id=?",
-                (json.dumps([folder], ensure_ascii=False), row["id"]),
-            )
-            changed += 1
+        if len(groups) != 1 or groups[0] != Path(row["dir"]).name:
+            continue
+        directory = Path(row["dir"]).resolve()
+        root = next(
+            (r for r in roots if directory.is_relative_to(r)),
+            None,
+        )
+        if root is None:
+            continue
+        con.execute(
+            "UPDATE dicts SET groups=? WHERE id=?",
+            (json.dumps([root.name], ensure_ascii=False), row["id"]),
+        )
+        changed += 1
     con.commit()
     con.close()
-    return {"changed": changed, "root_names": sorted(root_names)}
+    return {"changed": changed, "root_names": sorted(r.name for r in roots)}
 
 
 @atomic

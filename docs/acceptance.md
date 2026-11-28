@@ -44,8 +44,8 @@ notes: UI smoke covered setup/settings/manage multi-select/dict detail/search su
 | 自动查询 | 默认关；开启后 400ms、≥2 字触发；不写历史 | 浏览器 smoke（inline + 浮层两种） |
 | 候选/结果 | 候选展开时结果降权；自动查询成功折叠候选 | 浏览器 computed class/`results-muted` |
 | 选词滚动 | 选候选后 `scrollY` 差 ≤50px | CDP：滚到中部 → 点候选 → 读 scrollY |
-| sticky 控制台 | 由 sentinel 触发；进入补偿滚动保持词条位置；短页/贴顶跳过；无边界闪烁 | CDP scroll/rect 对照 |
-| 侧边索引 | ≤1/星图隐藏；无底框右对齐 `词-`；可收起；list/cluster 点击定位；滚动实时高亮 | CDP DOM/rect/class + 浏览器滚动 smoke |
+| sticky 控制台 | 由 sentinel 触发；`overflow-anchor:none`；短页/贴顶/会钳制滚动时不进入；滚轮可连续跨过边界 | CDP 真实 wheel 轨迹 |
+| 侧边索引 | 仅并置；≤1/列表/星图隐藏；无底框右对齐 `词-`；可收起；cluster 点击定位；滚动实时高亮 | CDP DOM/rect/class + 浏览器滚动 smoke |
 | 390px | `scrollWidth==clientWidth`；三 tab 可达；高级设置可完整展开 | CDP 390×844 |
 | 前缀/后缀 | 查询计划 `SEARCH` 非 `SCAN`；热 API 目标 <300ms | `tests/test_lookup_plans.py` + 31 部实测（prefix≈0.34s，suffix≈0.28s） |
 | 索引 v3 | reverse 列/索引存在；旧库迁移保留 readings | `tests/test_mdxio.py` |
@@ -57,11 +57,11 @@ notes: UI smoke covered setup/settings/manage multi-select/dict detail/search su
 |---|---|---|
 | 拖到右邻居不换位 | 卡片右半区 drop 走 `moveAfter`；左侧仍走 `moveBefore` | `library.test.js::moveAfter supports dropping on a right neighbor` |
 | `file://` 图片 404 | `file://images/x.png` 改写为 MDD 成员 `images/x.png` | `test_api.py::test_rewrite_file_scheme_resources_to_mdd_members`；真实资源 HTTP 200 |
-| 紧凑弹跳 | 进入补偿滚动；短页/贴顶不进入；边界不闪烁 | CDP 前后 `rect.top` 对照 |
+| 紧凑边界 | 不再反向补偿滚动；滚轮连续 12 步无卡死/回弹；短页跳过 | CDP `Input.dispatchMouseEvent` wheel |
 | 复制出脚本/标签 | 桥接脚本置于 `<head>`；未闭合 `script/style` 尾部丢弃；复制前克隆并剔除脚本/样式 | `frame.test.js` + 浏览器 copy 回调 |
 | 侧边索引 | ≤1/星图隐藏；无底框、右对齐 `词-`；可收起；滚动高亮 | CDP DOM/computed style |
 | 侧边跳转 | cluster/list 均按控制台底边瞬间定位；iframe 内只滚动自身 | CDP `scrollY` + target `rect.top` |
-| 分组/单词典混排 | 下拉使用两个 optgroup，分别发 `groups` / `dicts` | CDP DOM + 查询参数 |
+| 分组/单词典混排 | 默认分组=源根目录名；仅多部共享分组进「分组」，单部在「单词典」 | CDP DOM + `test_catalog.py` |
 | 输入框焦点错位 | focus 使用内描边，不改变 border box | computed style |
 | 候选滚动/点击 | hover 不滚动候选；只调列表 `scrollTop`；mousedown 保留输入焦点后点击可查询 | CDP 真实鼠标事件 |
 | Wikitionary 样式 | 完整 `<style>` 保留，未闭合 style 尾部才丢弃 | `frame.test.js` + srcdoc 检查 |
