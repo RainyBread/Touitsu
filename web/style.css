@@ -76,7 +76,13 @@ body.readonly #dict-panel .detail-actions { display: none !important; }
   border: 1px solid var(--border-default); border-radius: var(--search-radius);
 }
 #query::placeholder { color: var(--text-placeholder); }
-#query:focus { border-color: var(--border-focus); box-shadow: var(--focus-ring); outline: none; }
+/* Keep the focus stroke inside the same 1px border box. The old outer focus
+ * ring made the highlighted border look shifted against the unfocused one. */
+#query:focus {
+  border-color: var(--border-focus);
+  box-shadow: inset 0 0 0 1px var(--border-focus);
+  outline: none;
+}
 #btn-search {
   font-size: var(--font-size-lg); padding: 0 var(--space-5); border: none;
   border-radius: var(--radius-md); background: var(--border-focus);
@@ -271,6 +277,8 @@ body.readonly #dict-panel .detail-actions { display: none !important; }
 .dict-card.hot-added { border-color: var(--state-success); box-shadow: 0 0 0 2px var(--state-success); }
 .dict-card.dragging { opacity: .5; }
 .dict-card.drag-over { border-color: var(--border-focus); box-shadow: var(--focus-ring); }
+.dict-card.drag-before { box-shadow: inset 3px 0 0 var(--border-focus); }
+.dict-card.drag-after { box-shadow: inset -3px 0 0 var(--border-focus); }
 .card-top { display: flex; align-items: flex-start; gap: var(--space-2); }
 .card-select { margin-top: var(--space-1); }
 .card-name { flex: 1; cursor: pointer; }
@@ -373,10 +381,16 @@ body.selecting .dict-card.selected { border-color: var(--border-focus); box-shad
 }
 /* ---- search console / inline candidates / bottom nav / side index ---- */
 :root { --header-h: 56px; }
+#view-search { position: relative; padding-bottom: 72px; }
+#console-sentinel {
+  position: absolute; top: 160px; left: 0;
+  width: 1px; height: 1px; visibility: hidden; pointer-events: none;
+}
 #search-console {
   position: sticky; top: var(--header-h); z-index: 900;
   background: var(--bg-page); padding: var(--space-2) 0 var(--space-1);
   border-bottom: 1px solid var(--border-default);
+  overflow-anchor: none;
 }
 #search-console .searchbar { margin: 0; }
 body.console-compact #search-console #advanced,
@@ -424,19 +438,15 @@ body.tag-single #tag-all, body.tag-single #tag-invert { display: none; }
 #nav-float-back { left: var(--space-4); }
 #nav-float-forward { right: var(--space-4); }
 .nav-float-btn:disabled { opacity: .45; cursor: default; }
-#view-search { padding-bottom: 72px; }
 
-#side-index { position: fixed; right: var(--space-2); top: 50%; transform: translateY(-50%); z-index: 940; display: flex; align-items: flex-start; gap: var(--space-1); }
-.side-index-handle {
-  width: 40px; min-height: 88px; border-radius: var(--radius-full);
-  border: 1px solid var(--border-default); background: var(--bg-surface);
-  color: var(--text-primary); cursor: pointer; font-size: var(--font-size-sm);
-  writing-mode: vertical-rl; padding: var(--space-2) 0; box-shadow: var(--shadow-sm);
+#side-index {
+  position: fixed; right: var(--space-2); top: 50%; transform: translateY(-50%);
+  z-index: 940;
 }
 .side-index-panel {
   width: 220px; max-height: 70vh; overflow: auto;
   background: var(--bg-surface);
-  background: color-mix(in srgb, var(--bg-surface) 88%, transparent);
+  background: color-mix(in srgb, var(--bg-surface) 92%, transparent);
   backdrop-filter: blur(8px);
   border: 1px solid var(--border-default); border-radius: var(--radius-md);
   box-shadow: var(--shadow-md);
@@ -451,6 +461,7 @@ body.tag-single #tag-all, body.tag-single #tag-invert { display: none; }
   font-size: var(--font-size-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .side-index-item:hover, .side-index-item.on { background: var(--bg-selected); color: var(--border-focus); }
+.side-index-item:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--border-focus); }
 .graph-dict [data-key], .graph-dict { scroll-margin-top: calc(var(--header-h) + 96px); }
 
 @media (max-width: 767px) {
@@ -473,13 +484,8 @@ body.tag-single #tag-all, body.tag-single #tag-invert { display: none; }
   .suggest.inline { max-height: 45vh; }
   .suggest:not(.inline) { left: 0; right: 0; }
   #side-index { right: 4px; }
-  #side-index.expanded { top: auto; bottom: 0; transform: none; }
-  #side-index.expanded .side-index-panel {
-    position: fixed; left: var(--space-3); right: var(--space-3);
-    bottom: var(--space-3); top: auto; width: auto; max-height: 50vh;
-    z-index: 960;
-  }
-  #side-index.expanded .side-index-handle { display: none; }
+  .side-index-panel { width: min(200px, 44vw); max-height: 56vh; }
+  .side-index-item { font-size: var(--font-size-xs); }
   .nav-float-btn { width: 48px; height: 48px; }
   body { overflow-x: hidden; }
   .toast { bottom: 76px; max-width: calc(100vw - 32px); }

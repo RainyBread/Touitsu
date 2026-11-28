@@ -17,7 +17,8 @@
   }
 
   function shouldShow(count, threshold) {
-    var t = threshold == null ? 6 : threshold;
+    // The index is useful with two words; only a single-word result hides it.
+    var t = threshold == null ? 2 : threshold;
     return (count || 0) >= t;
   }
 

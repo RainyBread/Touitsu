@@ -41,7 +41,7 @@ _SRC_RE = re.compile(
     re.I,
 )
 _POSTER_RE = re.compile(
-    r"""\bposter=(["'])(?!https?:|data:|blob:|/api:)([^"']+)\1""", re.I
+    r"""\bposter=(["'])(?!https?:|data:|blob:|/api/)([^"']+)\1""", re.I
 )
 _SRCSET_RE = re.compile(r"""\bsrcset=(["'])([^"']*)\1""", re.I)
 _STYLE_ATTR_RE = re.compile(r"""\bstyle=(["'])(.*?)\1""", re.I | re.S)
@@ -69,6 +69,24 @@ def _csv_list(text: str) -> list[str]:
     return [part.strip() for part in (text or "").split(",") if part.strip()]
 
 
+def _resource_name(ref: str) -> str:
+    """Normalize an HTML/CSS resource reference to an MDD member name.
+
+    Kobo-produced dictionaries commonly write ``file://images/x.png``. The
+    ``file:`` scheme is part of the dictionary's markup, not an absolute URL:
+    stripping it is what makes the image resolvable inside the MDD. Other
+    schemes are left untouched so the caller's absolute-URL guards still see
+    them.
+    """
+    name = unquote(ref or "").strip()
+    low = name.lower()
+    if low.startswith("file://"):
+        name = name[7:]
+    elif low.startswith("file:"):
+        name = name[5:]
+    return name.replace("\\", "/").lstrip("/")
+
+
 def html_to_snippet(html: str, limit: int = 160) -> str:
     """Plain-text excerpt for parent-page UI (never assign HTML in parent)."""
     text = _SCRIPT_RE.sub(" ", html or "")
@@ -86,19 +104,19 @@ def rewrite_css_urls(css: str, dict_id: str) -> str:
     """
     def sub(m: re.Match) -> str:
         ref = m.group(2).strip()
-        if ref.startswith(("http:", "https:", "data:", "blob:", "/api/", "#", "//")):
+        if ref.lower().startswith(("http:", "https:", "data:", "blob:", "/api/", "#", "//")):
             return m.group(0)
-        return f"url(/api/resource/{dict_id}?name={quote(ref, safe='')})"
+        return f"url(/api/resource/{dict_id}?name={quote(_resource_name(ref), safe='')})"
 
     css = _CSS_URL_RE.sub(sub, css)
 
     def import_sub(m: re.Match) -> str:
         ref = m.group(2).strip()
-        if ref.startswith(("http:", "https:", "data:", "blob:", "/api/", "#", "//")):
+        if ref.lower().startswith(("http:", "https:", "data:", "blob:", "/api/", "#", "//")):
             return m.group(0)
         return (
             f'@import url("/api/resource/{dict_id}'
-            f'?name={quote(ref, safe="")}")'
+            f'?name={quote(_resource_name(ref), safe="")}")'
         )
 
     return re.sub(
@@ -116,12 +134,11 @@ def _stylesheet_link(tag: str, dict_id: str) -> str | None:
     if not m:
         return ""
     href = html_mod.unescape(m.group(2))
-    if href.startswith(("http:", "https:", "data:", "blob:", "/api/")):
+    if href.lower().startswith(("http:", "https:", "data:", "blob:", "/api/")):
         return tag
-    name = unquote(href)
     return (
         f'<link rel="stylesheet" href="/api/resource/{dict_id}'
-        f'?name={quote(name, safe="")}">'
+        f'?name={quote(_resource_name(href), safe="")}">'
     )
 
 
@@ -132,7 +149,7 @@ def rewrite_html(
     css_names: list[str] | None = None,
 ) -> str:
     def sound_sub(m: re.Match) -> str:
-        name = unquote(m.group(1))
+        name = _resource_name(m.group(1))
         return f"/api/resource/{dict_id}?name={quote(name, safe='')}"
 
     def entry_sub(m: re.Match) -> str:
@@ -155,7 +172,7 @@ def rewrite_html(
         return replaced
 
     def resource_url(name: str) -> str:
-        return f"/api/resource/{dict_id}?name={quote(unquote(name), safe='')}"
+        return f"/api/resource/{dict_id}?name={quote(_resource_name(name), safe='')}"
 
     def src_sub(m: re.Match) -> str:
         return m.group(0)[: m.start(4) - m.start(0)] + resource_url(m.group(4)) + m.group(0)[

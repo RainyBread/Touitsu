@@ -39,14 +39,28 @@
       .replace(/<\/?body\b[^>]*>/gi, "");
   }
 
+  /* Remove complete elements first; if an opening tag is still present the
+   * dictionary left it unclosed, so the browser would render the rest as
+   * script/style text. Dropping that tail keeps function declarations and CSS
+   * out of the visible entry and out of the copy buffer. */
+  function stripElement(out, tag) {
+    out = out.replace(
+      new RegExp("<" + tag + "\\b[^>]*>[\\s\\S]*?<\\/" + tag + "\\s*>", "gi"),
+      ""
+    );
+    out = out.replace(new RegExp("<" + tag + "\\b[^>]*\\/\\s*>", "gi"), "");
+    var open = out.search(new RegExp("<" + tag + "\\b", "i"));
+    return open >= 0 ? out.slice(0, open) : out;
+  }
+
   /* Strict mode sanitization. This is intentionally regex-based (dictionary
    * HTML is parsed by the browser, not by us) and is defense-in-depth on top
    * of the iframe sandbox + CSP. It removes executable vectors without
    * touching normal markup/text. */
   function sanitizeStrict(html) {
     var out = stripDocumentWrappers(html);
-    out = out.replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, "");
-    out = out.replace(/<script\b[^>]*\/?\s*>/gi, "");
+    out = stripElement(out, "script");
+    out = stripElement(out, "style");
     out = out.replace(/<title\b[^>]*>[\s\S]*?<\/title\s*>/gi, "");
     out = out.replace(/<meta\b[^>]*\/?\s*>/gi, "");
     out = out.replace(/<iframe\b[^>]*>[\s\S]*?<\/iframe\s*>/gi, "");
@@ -105,6 +119,18 @@
       "var h=de?de.scrollHeight:0;if(b&&b.scrollHeight>h)h=b.scrollHeight;",
       "post({type:'measure',height:h});",
       "}",
+      "function copyText(){",
+      "var body=document.body;if(!body)return '';",
+      "var clone=body.cloneNode(true);",
+      "var blocked=clone.querySelectorAll?clone.querySelectorAll('script,style,noscript,template'):[];",
+      "for(var i=0;i<blocked.length;i++){if(blocked[i].parentNode)blocked[i].parentNode.removeChild(blocked[i]);}",
+      "var host=document.createElement('div');",
+      "host.style.cssText='position:fixed;left:-10000px;top:0;width:800px;visibility:visible;pointer-events:none;';",
+      "host.appendChild(clone);document.documentElement.appendChild(host);",
+      "var text=host.innerText||host.textContent||'';",
+      "if(host.parentNode)host.parentNode.removeChild(host);",
+      "return text.replace(/\\r\\n?/g,'\\n').replace(/[ \\t]+\\n/g,'\\n').replace(/\\n{3,}/g,'\\n\\n').trim();",
+      "}",
       "document.addEventListener('click',function(e){",
       "var a=e.target&&e.target.closest?e.target.closest('a'):null;if(!a)return;",
       "var entry=a.getAttribute('data-entry');",
@@ -125,11 +151,16 @@
       "window.addEventListener('message',function(e){",
       "var d=e.data||{};",
       "if(d.type==='copy-request'){",
-      "var text=document.body?document.body.innerText:'';",
-      "post({type:'copy-result',id:d.id,text:text});",
+      "post({type:'copy-result',id:d.id,text:copyText()});",
       "}else if(d.type==='scroll-entry'){",
       "var el=d.id?document.getElementById(d.id):null;",
-      "if(el&&el.scrollIntoView)el.scrollIntoView({block:'start'});",
+      "if(el){",
+      "var r=el.getBoundingClientRect();",
+      // Scroll only this iframe. Element.scrollIntoView() can also scroll the
+      // parent page, which used to land the selected word above the sticky
+      // console.
+      "window.scrollTo({top:Math.max(0,r.top+(window.pageYOffset||0)-4),left:0,behavior:'instant'});",
+      "}",
       "}else if(d.type==='remeasure'){measure();}",
       "});",
       "if(document.readyState==='complete')measure();else window.addEventListener('load',measure);",
@@ -158,8 +189,12 @@
       '<style>' + NORMALIZE_CSS + '</style>'
     ].join("");
     var lang = opts.lang || "ja";
+    // The bridge lives in <head>, before any dictionary markup. Putting it at
+    // the end of <body> lets an unclosed <textarea>/<style> in a malformed
+    // entry swallow the script as visible text; that text was then copied as
+    // "function ..." instead of the entry.
     return "<!doctype html><html lang=\"" + escapeAttr(lang) + "\"><head>" + head +
-      "</head><body>" + html + bridgeScript(strict ? nonce : "") + "</body></html>";
+      bridgeScript(strict ? nonce : "") + "</head><body>" + html + "</body></html>";
   }
 
   function makeNonce(cryptoObj) {

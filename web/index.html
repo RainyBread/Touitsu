@@ -29,6 +29,7 @@
 </div>
 
 <section id="view-search">
+  <div id="console-sentinel" aria-hidden="true"></div>
   <div id="search-console" class="search-console">
     <div class="searchbar">
       <input id="query" type="text" placeholder="输入单词 / 活用形 / 假名…回车即搜" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="suggest" aria-expanded="false">
@@ -75,7 +76,7 @@
         <button id="match-reset" class="link-btn">重置匹配模式</button>
       </div>
       <div class="adv-row">
-        <select id="group-select" aria-label="词典分组"><option value="">全部分组</option></select>
+        <select id="group-select" aria-label="词典范围：分组或单词典"><option value="">全部（不限分组/单词典）</option></select>
         <label class="deinflect-toggle"><input type="checkbox" id="use-deinflect" checked> 活用还原</label>
       </div>
     </div>
@@ -102,12 +103,10 @@
   </div>
 
   <nav id="side-index" class="side-index hidden" aria-label="本页单词索引">
-    <button id="side-index-toggle" class="side-index-handle" aria-expanded="false" title="展开当前结果的单词索引（不是查询历史）">索</button>
-    <div id="side-index-panel" class="side-index-panel hidden">
+    <div id="side-index-panel" class="side-index-panel">
       <div class="side-index-head">
         <span>本页单词</span>
         <span id="side-index-count" class="hint"></span>
-        <button id="side-index-close" class="link-btn" aria-label="收起单词索引">×</button>
       </div>
       <div id="side-index-list" class="side-index-list"></div>
     </div>

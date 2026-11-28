@@ -11,8 +11,9 @@ test("uniqueKeys preserves first-seen word order", () => {
   );
 });
 
-test("shouldShow hides tiny result sets", () => {
-  assert.equal(R.shouldShow(5), false);
-  assert.equal(R.shouldShow(6), true);
+test("shouldShow hides only a single-word result by default", () => {
+  assert.equal(R.shouldShow(0), false);
+  assert.equal(R.shouldShow(1), false);
+  assert.equal(R.shouldShow(2), true);
   assert.equal(R.shouldShow(6, 10), false);
 });

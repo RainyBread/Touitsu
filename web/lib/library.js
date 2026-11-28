@@ -111,6 +111,18 @@
     return arr;
   }
 
+  /* Drop on the right half of a card means "after", not "before"; using
+   * moveBefore for both directions made dragging onto a right neighbor a
+   * no-op. */
+  function moveAfter(ids, dragged, target) {
+    if (dragged === target) return ids.slice();
+    var arr = ids.filter(function (x) { return x !== dragged; });
+    var i = arr.indexOf(target);
+    if (i < 0) return ids.slice();
+    arr.splice(i + 1, 0, dragged);
+    return arr;
+  }
+
   /* Group lookup results into related-dictionary clusters by shared key. */
   function clusterResults(results) {
     var byKey = {};
@@ -136,6 +148,7 @@
     formatGroups: formatGroups,
     shelfNeighbors: shelfNeighbors,
     moveBefore: moveBefore,
+    moveAfter: moveAfter,
     clusterResults: clusterResults,
   };
 });

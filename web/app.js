@@ -197,18 +197,32 @@ function initConsoleChrome() {
   window.addEventListener("resize", setHeaderVar);
   setConsoleCollapsed(!!state.ui.consoleCollapsed, { persist: false });
   $("#btn-console").onclick = () => setConsoleCollapsed(!state.ui.consoleCollapsed);
-  // Compact after leaving the top; expand again near the top. Using absolute
-  // thresholds (instead of scroll direction) keeps this stable with smooth
-  // anchor jumps and iframe height changes.
-  window.addEventListener("scroll", () => {
-    const y = window.scrollY || 0;
+  // Toggle compact state from a stable sentinel in normal flow. The previous
+  // scrollY thresholds oscillated at the boundary: hiding console rows
+  // changed the document height, scroll anchoring nudged scrollY back, and
+  // the next scroll event expanded the console again. The sentinel's position
+  // does not depend on the console's own height.
+  const sentinel = $("#console-sentinel");
+  const syncCompact = () => {
     if (state.ui.consoleCollapsed) {
       document.body.classList.remove("console-compact");
       return;
     }
-    if (y > 160) document.body.classList.add("console-compact");
-    else if (y < 80) document.body.classList.remove("console-compact");
-  }, { passive: true });
+    const headerH = header ? header.offsetHeight : 56;
+    const top = sentinel ? sentinel.getBoundingClientRect().top : 0;
+    document.body.classList.toggle("console-compact", top <= headerH + 1);
+  };
+  let compactRaf = 0;
+  const scheduleCompact = () => {
+    if (compactRaf) return;
+    compactRaf = requestAnimationFrame(() => {
+      compactRaf = 0;
+      syncCompact();
+    });
+  };
+  window.addEventListener("scroll", scheduleCompact, { passive: true });
+  window.addEventListener("resize", scheduleCompact);
+  syncCompact();
 }
 
 /* ---- network mode / pairing / config ---- */
@@ -494,19 +508,67 @@ window.addEventListener("message", (e) => {
   }
 });
 
+function scopeValue() {
+  if (state.ui.dictFilter) return "dict:" + state.ui.dictFilter;
+  if (state.ui.group) return "group:" + state.ui.group;
+  return "";
+}
+function applyScopeQuery(params) {
+  if (state.ui.dictFilter) params.set("dicts", state.ui.dictFilter);
+  else if (state.ui.group) params.set("groups", state.ui.group);
+}
+function setScopeFromSelect(value) {
+  if (value.startsWith("dict:")) {
+    state.ui.dictFilter = value.slice(5);
+    state.ui.group = "";
+  } else if (value.startsWith("group:")) {
+    state.ui.group = value.slice(6);
+    state.ui.dictFilter = "";
+  } else {
+    state.ui.group = "";
+    state.ui.dictFilter = "";
+  }
+}
 async function loadDicts() {
   state.dicts = await (await fetch("/api/dictionaries")).json();
   state.tagRegistry = await (await fetch("/api/tags")).json();
   const groups = [...new Set(state.dicts.flatMap((d) => d.groups))];
   const sel = $("#group-select");
-  sel.innerHTML = '<option value="">全部分组</option>';
-  groups.forEach((g) => {
-    const o = document.createElement("option");
-    o.value = g;
-    o.textContent = g;
-    sel.appendChild(o);
-  });
-  sel.value = state.ui.group;
+  sel.innerHTML = "";
+  const all = document.createElement("option");
+  all.value = "";
+  all.textContent = "全部（不限分组/单词典）";
+  sel.appendChild(all);
+  if (groups.length) {
+    const og = document.createElement("optgroup");
+    og.label = "分组（多部词典）";
+    groups.forEach((g) => {
+      const o = document.createElement("option");
+      o.value = "group:" + g;
+      o.textContent = "分组：" + g;
+      og.appendChild(o);
+    });
+    sel.appendChild(og);
+  }
+  const searchable = state.dicts.filter((d) => d.enabled);
+  if (searchable.length) {
+    const od = document.createElement("optgroup");
+    od.label = "单词典";
+    searchable.forEach((d) => {
+      const o = document.createElement("option");
+      o.value = "dict:" + d.id;
+      o.textContent = "词典：" + d.name;
+      od.appendChild(o);
+    });
+    sel.appendChild(od);
+  }
+  // Drop a stale group/dictionary selection instead of silently querying an
+  // empty scope.
+  if (state.ui.group && !groups.includes(state.ui.group)) state.ui.group = "";
+  if (state.ui.dictFilter && !state.dicts.some((d) => d.id === state.ui.dictFilter)) {
+    state.ui.dictFilter = "";
+  }
+  sel.value = scopeValue();
   renderChips();
   renderSelectedBar();
   renderRecents();
@@ -693,6 +755,7 @@ function makeSection(dictName, tags, via, entries, dict) {
   iframe.setAttribute("sandbox", "allow-scripts");
   iframe.setAttribute("referrerpolicy", "no-referrer");
   iframe.setAttribute("title", dictName + " 释义");
+  iframe.addEventListener("load", () => { iframe.dataset.loaded = "1"; });
   const wrapped = items.map((e) => {
     const id = "touitsu-anchor-" + (++entrySeq);
     e._id = id;
@@ -759,7 +822,7 @@ async function doSearch(q, recordOrOpts = true, fromSelectionArg = false) {
     // UI always uses union; tag_mode is kept only for old clients.
     params.set("tag_mode", "any");
   }
-  if (state.ui.group) params.set("groups", state.ui.group);
+  applyScopeQuery(params);
   params.set("mode", state.ui.matchMode);
   params.set("use_deinflect", state.ui.useDeinflect ? "true" : "false");
   if (trim) params.set("trim", "true");
@@ -917,10 +980,11 @@ function renderSideIndex() {
   if (!nav) return;
   const keys = sideIndexKeys();
   const searchVisible = !$("#view-search").classList.contains("hidden");
-  const show = searchVisible && TouitsuResultIndex.shouldShow(keys.length, 6);
+  // Word index is always present once there is more than one distinct word.
+  const show = searchVisible && TouitsuResultIndex.shouldShow(keys.length);
   nav.classList.toggle("hidden", !show);
   if (!show) {
-    setSideIndexExpanded(false, { persist: false });
+    state.sideIndexKey = "";
     return;
   }
   $("#side-index-count").textContent = keys.length + " 个词";
@@ -935,69 +999,71 @@ function renderSideIndex() {
     b.onclick = () => jumpToResultKey(key);
     list.appendChild(b);
   });
-  setSideIndexExpanded(!!state.ui.sideIndexExpanded, { persist: false });
 }
-function setSideIndexExpanded(open, opts = {}) {
-  const nav = $("#side-index");
-  if (!nav) return;
-  nav.classList.toggle("expanded", !!open);
-  $("#side-index-panel").classList.toggle("hidden", !open);
-  $("#side-index-toggle").setAttribute("aria-expanded", open ? "true" : "false");
-  $("#side-index-toggle").setAttribute("aria-label", open ? "收起单词索引" : "展开单词索引");
-  document.body.classList.toggle("side-index-open", !!open);
-  if (opts.persist !== false) {
-    state.ui.sideIndexExpanded = !!open;
-    saveUI();
+
+function instantScrollTo(el) {
+  if (el) el.scrollIntoView({ block: "start", behavior: "instant" });
+}
+
+function postEntryScroll(frame, entryId) {
+  if (!frame || !entryId || !frame.contentWindow) return;
+  const send = () => frame.contentWindow.postMessage(
+    { type: "scroll-entry", id: entryId }, "*"
+  );
+  send();
+  // A just-created srcdoc frame may not have registered its bridge yet. The
+  // one-shot load listener keeps the word jump working without polling.
+  if (frame.dataset.loaded !== "1") {
+    frame.addEventListener("load", send, { once: true });
   }
 }
+
 function jumpToResultKey(key) {
   state.sideIndexKey = key;
   document.querySelectorAll("#side-index-list .side-index-item").forEach((b) => {
     b.classList.toggle("on", b.dataset.key === key);
   });
-  const candidates = [...document.querySelectorAll("#results [data-key]")];
-  const target = candidates.find((el) => el.dataset.key === key);
+
+  const target = [...document.querySelectorAll("#results .cluster[data-key], #results .graph-dict[data-key]")]
+    .find((el) => el.dataset.key === key);
   if (target) {
-    if (target.classList.contains("cluster") && target.classList.contains("collapsed")) {
+    const expand = target.classList.contains("cluster") && target.classList.contains("collapsed");
+    if (expand) {
       const head = target.querySelector(".cluster-head");
       if (head) head.click();
     }
-    target.scrollIntoView({ block: "start", behavior: "smooth" });
+    // Expanding changes the offset; wait two frames, then jump without the
+    // long smooth animation that made the target look "missed".
+    if (expand) requestAnimationFrame(() => requestAnimationFrame(() => instantScrollTo(target)));
+    else instantScrollTo(target);
     return;
   }
+
   const sections = [...document.querySelectorAll("#results .dict-section")];
   for (const sec of sections) {
     const keys = (sec.dataset.resultKeys || "").split("\u0001");
     const i = keys.indexOf(key);
     if (i < 0) continue;
-    if (sec.classList.contains("collapsed")) {
+    const expand = sec.classList.contains("collapsed");
+    if (expand) {
       sec.classList.remove("collapsed");
       const arrow = sec.querySelector(".dict-head .arrow");
       if (arrow) arrow.textContent = "▼";
       const head = sec.querySelector(".dict-head");
       if (head) head.setAttribute("aria-expanded", "true");
     }
-    sec.scrollIntoView({ block: "start", behavior: "smooth" });
     const entries = sec._entries || [];
     const entry = entries.find((e) => e.key === key);
     const frame = sec.querySelector("iframe");
-    if (entry && entry._id && frame && frame.contentWindow) {
-      setTimeout(() => frame.contentWindow.postMessage(
-        { type: "scroll-entry", id: entry._id }, "*"
-      ), 80);
-    }
+    const go = () => {
+      instantScrollTo(sec);
+      if (entry && entry._id) postEntryScroll(frame, entry._id);
+    };
+    if (expand) requestAnimationFrame(() => requestAnimationFrame(go));
+    else go();
     return;
   }
 }
-$("#side-index-toggle").onclick = () => setSideIndexExpanded(
-  !$("#side-index").classList.contains("expanded")
-);
-$("#side-index-close").onclick = () => setSideIndexExpanded(false);
-document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && $("#side-index").classList.contains("expanded")) {
-    setSideIndexExpanded(false);
-  }
-});
 
 const _masonryQueue = new Set();
 let _masonryRaf = null;
@@ -1209,9 +1275,10 @@ function renderNoResult(q) {
       state.ui.matchMode = "full";
       saveUI(); renderMatchMode(); doSearch(q, false);
     });
-  if (state.ui.group)
+  if (state.ui.group || state.ui.dictFilter)
     mk("扩大词典范围", () => {
       state.ui.group = "";
+      state.ui.dictFilter = "";
       $("#group-select").value = "";
       saveUI(); doSearch(q, false);
     });
@@ -1304,7 +1371,7 @@ function suggestParams(q) {
     params.set("tags", state.ui.selectedTags.join(","));
     params.set("tag_mode", "any");
   }
-  if (state.ui.group) params.set("groups", state.ui.group);
+  applyScopeQuery(params);
   return params;
 }
 function suggestVisible() {
@@ -1457,7 +1524,17 @@ function setSuggestActive(index) {
   state.suggestActive = index;
   rows.forEach((row, i) => row.classList.toggle("sel", i === index));
   $("#query").setAttribute("aria-activedescendant", "suggest-" + index);
-  rows[index].scrollIntoView({ block: "nearest" });
+  // Scroll only the candidate list. scrollIntoView() also scrolled the page,
+  // so moving the mouse over a sticky candidate panel while reading pulled
+  // the document back to the active row.
+  const box = $("#suggest");
+  if (!box) return;
+  const boxRect = box.getBoundingClientRect();
+  const rowRect = rows[index].getBoundingClientRect();
+  if (rowRect.top < boxRect.top) box.scrollTop += rowRect.top - boxRect.top;
+  else if (rowRect.bottom > boxRect.bottom) {
+    box.scrollTop += rowRect.bottom - boxRect.bottom;
+  }
 }
 function updateSuggestInputState() {
   const q = $("#query").value.trim();
@@ -1560,7 +1637,7 @@ $("#btn-advanced").onclick = () => {
   setAdvanced(!advancedEffectiveOpen());
 };
 $("#group-select").onchange = (e) => {
-  state.ui.group = e.target.value;
+  setScopeFromSelect(e.target.value);
   saveUI();
   rerunIfQuery();
 };
@@ -1651,19 +1728,31 @@ function makeDictCard(d) {
     e.dataTransfer.effectAllowed = "move";
     card.classList.add("dragging");
   };
-  card.ondragend = () => card.classList.remove("dragging");
+  card.ondragend = () => {
+    card.classList.remove("dragging", "drag-over", "drag-before", "drag-after");
+  };
+  const dropSide = (e) => {
+    const r = card.getBoundingClientRect();
+    return e.clientX > r.left + r.width / 2 ? "after" : "before";
+  };
   card.ondragover = (e) => {
     if (state.libSelectMode) return;
     e.preventDefault();
+    card.classList.toggle("drag-after", dropSide(e) === "after");
+    card.classList.toggle("drag-before", dropSide(e) === "before");
     card.classList.add("drag-over");
   };
-  card.ondragleave = () => card.classList.remove("drag-over");
+  card.ondragleave = () => {
+    card.classList.remove("drag-over", "drag-before", "drag-after");
+  };
   card.ondrop = (e) => {
     if (state.libSelectMode) return;
     e.preventDefault();
-    card.classList.remove("drag-over");
+    card.classList.remove("drag-over", "drag-before", "drag-after");
     const dragged = e.dataTransfer.getData("text/plain");
-    if (dragged && dragged !== d.id) reorderDrag(dragged, d.id);
+    if (dragged && dragged !== d.id) {
+      reorderDrag(dragged, d.id, dropSide(e) === "after");
+    }
   };
   const top = document.createElement("div");
   top.className = "card-top";
@@ -1985,7 +2074,7 @@ function samePrimaryShelf(a, b) {
   return TouitsuLibrary.primaryTag(a, state.tagRegistry)
     === TouitsuLibrary.primaryTag(b, state.tagRegistry);
 }
-async function reorderDrag(dragged, target) {
+async function reorderDrag(dragged, target, after = false) {
   const a = dictById(dragged);
   const b = dictById(target);
   if (!a || !b) return;
@@ -1996,7 +2085,10 @@ async function reorderDrag(dragged, target) {
   const ordered = [...state.dicts]
     .sort((x, y) => (x.priority || 0) - (y.priority || 0))
     .map((d) => d.id);
-  const next = TouitsuLibrary.moveBefore(ordered, dragged, target);
+  const next = after
+    ? TouitsuLibrary.moveAfter(ordered, dragged, target)
+    : TouitsuLibrary.moveBefore(ordered, dragged, target);
+  if (next.join("\u0001") === ordered.join("\u0001")) return;
   const r = await fetch("/api/priority", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -2817,7 +2909,6 @@ function switchTab(name) {
   if (name === "repair") renderRepairDicts();
   updateFloatNav();
   renderSideIndex();
-  if (name !== "search") setSideIndexExpanded(false, { persist: false });
 }
 
 /* ---- repair workbench ---- */

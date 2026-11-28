@@ -11,6 +11,18 @@ test("defaults are sane and persistent features stay off", () => {
   assert.equal(d.inlineSuggest, false);
   assert.equal(d.advancedOpen, null);
   assert.equal(d.advancedTouched, false);
+  assert.equal(d.group, "");
+  assert.equal(d.dictFilter, "");
+});
+
+test("normalizeState keeps explicit group and single-dictionary scope separate", () => {
+  const g = S.normalizeState({ group: "JLPT", dictFilter: "" });
+  assert.equal(g.group, "JLPT");
+  assert.equal(g.dictFilter, "");
+  const d = S.normalizeState({ group: "", dictFilter: "abc123" });
+  assert.equal(d.group, "");
+  assert.equal(d.dictFilter, "abc123");
+  assert.equal(S.normalizeState({ dictFilter: 5 }).dictFilter, "");
 });
 
 test("normalizeState migrates old tagMode to multi and keeps valid fields", () => {

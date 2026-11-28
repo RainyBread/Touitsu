@@ -54,6 +54,13 @@ test("moveBefore reorders for drag", () => {
   assert.deepEqual(L.moveBefore(["a", "b"], "a", "zzz"), ["a", "b"]);
 });
 
+test("moveAfter supports dropping on a right neighbor", () => {
+  assert.deepEqual(L.moveAfter(["a", "b", "c"], "a", "b"), ["b", "a", "c"]);
+  assert.deepEqual(L.moveAfter(["a", "b", "c"], "b", "c"), ["a", "c", "b"]);
+  assert.deepEqual(L.moveAfter(["a", "b", "c"], "a", "c"), ["b", "c", "a"]);
+  assert.deepEqual(L.moveAfter(["a", "b"], "a", "a"), ["a", "b"]);
+});
+
 test("clusterResults groups by shared key", () => {
   const results = [
     { key: "猫", dict_id: "1" },

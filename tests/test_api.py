@@ -175,6 +175,22 @@ def test_rewrite_css_urls_fonts():
     assert "/api/resource/abc?name=base.css" in rewrite_css_urls(css3, "abc")
 
 
+def test_rewrite_file_scheme_resources_to_mdd_members():
+    html = (
+        '<div class="anchored-image">'
+        '<img src="file://images/0001_img_opt.jpeg" alt="0001_img.ai">'
+        "</div>"
+    )
+    out = rewrite_html(html, "abc", None)
+    assert "file:" not in out
+    assert "/api/resource/abc?name=images%2F0001_img_opt.jpeg" in out
+
+    css = 'body{background:url("file://images/bg.png")}'
+    css_out = rewrite_css_urls(css, "abc")
+    assert "file:" not in css_out
+    assert "/api/resource/abc?name=images%2Fbg.png" in css_out
+
+
 def test_tags_endpoint(client):
     reg = client.get("/api/tags").json()
     assert reg["ja_zh"]["label"] == "日中"
