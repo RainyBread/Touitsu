@@ -44,12 +44,26 @@ notes: UI smoke covered setup/settings/manage multi-select/dict detail/search su
 | 自动查询 | 默认关；开启后 400ms、≥2 字触发；不写历史 | 浏览器 smoke（inline + 浮层两种） |
 | 候选/结果 | 候选展开时结果降权；自动查询成功折叠候选 | 浏览器 computed class/`results-muted` |
 | 选词滚动 | 选候选后 `scrollY` 差 ≤50px | CDP：滚到中部 → 点候选 → 读 scrollY |
-| sticky 控制台 | 滚动 >160px 紧凑；结果卡片无 sticky | CDP computed style；`.cluster-head position:static` |
-| 侧边索引 | <6 唯一词隐藏；点击跳到词条；对比度 ≥4.5 | CDP DOM + computed color |
+| sticky 控制台 | 由 sentinel 触发紧凑；边界上下滚动各只切换一次；结果卡片无 sticky | CDP computed style + 边界扫描 |
+| 侧边索引 | ≤1 唯一词隐藏；≥2 常驻展开；点击瞬间跳到词条；无收起按钮；对比度 ≥4.5 | CDP DOM + scrollY/rect + computed color |
 | 390px | `scrollWidth==clientWidth`；三 tab 可达；高级设置可完整展开 | CDP 390×844 |
 | 前缀/后缀 | 查询计划 `SEARCH` 非 `SCAN`；热 API 目标 <300ms | `tests/test_lookup_plans.py` + 31 部实测（prefix≈0.34s，suffix≈0.28s） |
 | 索引 v3 | reverse 列/索引存在；旧库迁移保留 readings | `tests/test_mdxio.py` |
 | 测试词 | 快照脱敏、分层；刷新脚本可重复；真资产需 env | `pytest tests/test_corpus.py`；`MDX_REAL_ASSETS=1`（兼容 `TOUITSU_REAL_ASSETS=1`） |
+
+## 2026-11-28 交互回归
+
+| 问题 | 验收 | 验证 |
+|---|---|---|
+| 拖到右邻居不换位 | 卡片右半区 drop 走 `moveAfter`；左侧仍走 `moveBefore` | `library.test.js::moveAfter supports dropping on a right neighbor` |
+| `file://` 图片 404 | `file://images/x.png` 改写为 MDD 成员 `images/x.png` | `test_api.py::test_rewrite_file_scheme_resources_to_mdd_members`；真实资源 HTTP 200 |
+| 紧凑边界闪烁 | 上下扫过 160px 各只切换一次 | CDP 双向边界扫描 |
+| 复制出脚本/标签 | 桥接脚本置于 `<head>`；未闭合 `script/style` 尾部丢弃；复制前克隆并剔除脚本/样式 | `frame.test.js` + 浏览器 copy 回调 |
+| 侧边索引 | ≤1 词隐藏，≥2 常驻展开，无收起按钮 | CDP DOM |
+| 侧边跳转 | cluster/list 均瞬间定位；iframe 内只滚动自身 | CDP `scrollY` + target `rect.top` |
+| 分组/单词典混排 | 下拉使用两个 optgroup，分别发 `groups` / `dicts` | CDP DOM + 查询参数 |
+| 输入框焦点错位 | focus 使用内描边，不改变 border box | computed style |
+| 候选面板拉回页面 | 只调整 `#suggest.scrollTop`，不调用 `scrollIntoView` | 代码检查 + 浏览器滚动 smoke |
 
 ### 2026-11-27 补充基线
 

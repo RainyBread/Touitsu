@@ -61,7 +61,7 @@
 
 | 组件 | 关键 token |
 |---|---|
-| 搜索框 | 高 40px（紧凑 36）、`radius.lg`、`font.size.lg`、聚焦 `border.focus`+`focus.ring` |
+| 搜索框 | 高 40px（紧凑 36）、`radius.lg`、`font.size.lg`、聚焦 `border.focus` + 1px 内描边（不改变 border box） |
 | 分段控件 | 高 32px、`radius.md`、默认 gray.100、选中 `bg.surface`+`shadow.sm` |
 | 标签 chip | 高 28px、`radius.full`、内边距 8/12、默认标签浅底+标签色字、选中标签色底+白字 |
 | 词典卡片 | `bg.surface`、`radius.md`、内边距 16、悬停 hover+`shadow.sm`、禁用 opacity .56 |
@@ -194,11 +194,11 @@
 
 | 组件 | 关键 token | 收起/降级 |
 |---|---|---|
-| sticky 搜索控制台 | `position:sticky; top:var(--header-h)`、`z.sticky`、`bg.page`、`border.default` | 滚动 >160px 收成紧凑态（隐藏高级/已选/最近/状态）；<80px 恢复；手动收起记忆 `consoleCollapsed` |
+| sticky 搜索控制台 | `position:sticky; top:var(--header-h)`、`z.sticky`、`bg.page`、`border.default` | 由 `#console-sentinel` 位置触发紧凑态（约 160px；隐藏高级/已选/最近/状态）；回到阈值上方恢复；手动收起记忆 `consoleCollapsed` |
 | 底部历史键 | 44px 圆形、`bg.surface`、`border.default`、`shadow.md`、`z.sticky` | 仅搜索页显示；无历史隐藏；移动端 48px |
 | 行内候选面板 | `bg.surface`、`border.default`、`radius.md`、`max-height:280px`、内部 `overflow:auto` | 整体收起仅留标题行；记忆 `suggestExpanded`；默认开关关闭时使用原浮层 |
 | 候选/结果二选一 | 候选态结果 `opacity:.55`；自动查询成功折叠候选 | 候选手动展开时暂停自动查询；不播双进入动画 |
-| 侧边单词索引 | 收起 40px 把手；展开 220px、`max-height:70vh`、`bg.surface` 88% + blur；文字 `text.primary` | 唯一词 <6 隐藏；移动端把手/底部抽屉（max-height:50vh）；对比度 ≥4.5:1 |
+| 侧边单词索引 | 始终展开 220px、`max-height:70vh`、`bg.surface` 92% + blur；文字 `text.primary` | 唯一词 <2 隐藏；移动端宽度 `min(200px,44vw)`、`max-height:56vh`；对比度 ≥4.5:1 |
 | 单词锚点 | `.cluster[data-key]`、`.dict-section[data-resultKeys]`、iframe `entry-anchor` | list 视图用 iframe `scroll-entry` postMessage；折叠节先展开 |
 | 索引 schema v3 | 反向键列/索引是数据层，不产生 UI 色值 | 旧索引回退 + 后台升级，设置显示就绪数 |
 
@@ -208,4 +208,4 @@
 |---|---|---|---|
 | 行内候选 | 不再把视线移到浮层外 | 输入 → 候选 → 结果的连续关系 | 收起后仅一行“候选 N” |
 | sticky 控制台 | 不用滚回顶部改查询/切视图 | 搜索条件与结果同一上下文 | 滚动时只留搜索框 + 视图 tab 的紧凑态 |
-| 侧边索引 | 不用长距离滚动找某个词 | 当前结果的单词级目录 | <6 词不显示；收起为半透明把手 |
+| 侧边索引 | 不用长距离滚动找某个词 | 当前结果的单词级目录 | ≤1 词不显示；常驻列表不提供收起按钮 |
