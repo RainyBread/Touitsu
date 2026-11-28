@@ -53,6 +53,15 @@
     return open >= 0 ? out.slice(0, open) : out;
   }
 
+  /* Keep complete <style> blocks (they are the dictionary's actual styling),
+   * but an unclosed one must not swallow the rest of the entry as CSS text. */
+  function stripUnclosedStyleTail(out) {
+    var lower = out.toLowerCase();
+    var close = lower.lastIndexOf("</style");
+    var open = lower.lastIndexOf("<style");
+    return open > close ? out.slice(0, open) : out;
+  }
+
   /* Strict mode sanitization. This is intentionally regex-based (dictionary
    * HTML is parsed by the browser, not by us) and is defense-in-depth on top
    * of the iframe sandbox + CSP. It removes executable vectors without
@@ -60,7 +69,7 @@
   function sanitizeStrict(html) {
     var out = stripDocumentWrappers(html);
     out = stripElement(out, "script");
-    out = stripElement(out, "style");
+    out = stripUnclosedStyleTail(out);
     out = out.replace(/<title\b[^>]*>[\s\S]*?<\/title\s*>/gi, "");
     out = out.replace(/<meta\b[^>]*\/?\s*>/gi, "");
     out = out.replace(/<iframe\b[^>]*>[\s\S]*?<\/iframe\s*>/gi, "");
@@ -131,6 +140,15 @@
       "if(host.parentNode)host.parentNode.removeChild(host);",
       "return text.replace(/\\r\\n?/g,'\\n').replace(/[ \\t]+\\n/g,'\\n').replace(/\\n{3,}/g,'\\n\\n').trim();",
       "}",
+      "var lastVisible='';",
+      "function reportVisible(){",
+      "var els=document.querySelectorAll('[data-key]'),best=null,bestTop=-1e9;",
+      "for(var i=0;i<els.length;i++){var r=els[i].getBoundingClientRect();if(r.bottom>0&&r.top<window.innerHeight&&r.top>bestTop){best=els[i];bestTop=r.top;}}",
+      "var key=best?best.getAttribute('data-key'):'';",
+      "if(key&&key!==lastVisible){lastVisible=key;post({type:'visible-entry',key:key});}",
+      "}",
+      "var visibleTimer=0;",
+      "window.addEventListener('scroll',function(){if(visibleTimer)return;visibleTimer=setTimeout(function(){visibleTimer=0;reportVisible()},80)},{passive:true});",
       "document.addEventListener('click',function(e){",
       "var a=e.target&&e.target.closest?e.target.closest('a'):null;if(!a)return;",
       "var entry=a.getAttribute('data-entry');",
@@ -163,9 +181,9 @@
       "}",
       "}else if(d.type==='remeasure'){measure();}",
       "});",
-      "if(document.readyState==='complete')measure();else window.addEventListener('load',measure);",
+      "if(document.readyState==='complete'){measure();reportVisible();}else window.addEventListener('load',function(){measure();reportVisible();});",
       "if(window.ResizeObserver&&document.body){new ResizeObserver(function(){measure()}).observe(document.body);}",
-      "setTimeout(measure,300);setTimeout(measure,1200);",
+      "setTimeout(measure,300);setTimeout(measure,1200);setTimeout(reportVisible,350);",
       "})();",
       "<" + "/script>"
     ].join("\n");

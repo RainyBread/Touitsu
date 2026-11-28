@@ -724,11 +724,13 @@ def create_app(
         backends = tokenizer.available_backends()
         fugashi = backends["fugashi"]
         configured_backend = config.resolve_unidic_backend(config_path)
+        available = [
+            name for name in ("fugashi", "mecab") if backends.get(name)
+        ]
         actual_backend = (
-            "fugashi" if fugashi else ("mecab" if backends["mecab"] else None)
+            configured_backend if configured_backend in available
+            else (available[0] if available else None)
         )
-        if configured_backend in ("fugashi", "mecab"):
-            actual_backend = configured_backend if backends[configured_backend] else None
         dicts = get_dicts()
         indexes = [_index_info(d) for d in dicts]
         roots = []
@@ -750,6 +752,7 @@ def create_app(
                 "fugashi": fugashi,
                 "backend": actual_backend,
                 "configured_backend": configured_backend,
+                "fallback_used": actual_backend != configured_backend,
                 "backend_version": tokenizer.backend_version(actual_backend),
                 "mecab_version": tokenizer.mecab_version(),
             },

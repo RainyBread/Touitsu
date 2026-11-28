@@ -14,6 +14,15 @@ body {
   color: var(--text-primary);
 }
 :focus-visible { outline: none; box-shadow: var(--focus-ring); }
+/* Text controls keep their border box: an inset stroke cannot look shifted
+ * against the unfocused border or overflow into neighboring controls. */
+input:not([type="checkbox"]):not([type="radio"]):focus,
+select:focus,
+textarea:focus {
+  outline: none;
+  border-color: var(--border-focus) !important;
+  box-shadow: inset 0 0 0 2px var(--border-focus);
+}
 
 header {
   display: flex; align-items: center; gap: var(--space-4);
@@ -170,6 +179,7 @@ body.readonly #dict-panel .detail-actions { display: none !important; }
   border-radius: var(--radius-md); border: 1px solid var(--border-default);
   background: var(--bg-surface); color: var(--text-primary);
 }
+#group-select:focus { border-color: var(--border-focus); }
 .deinflect-toggle { font-size: var(--font-size-sm); color: var(--text-secondary); }
 .status { font-size: var(--font-size-sm); color: var(--text-secondary); margin-bottom: var(--space-2); min-height: 18px; }
 .content-index-note {
@@ -464,24 +474,43 @@ body.tag-single #tag-all, body.tag-single #tag-invert { display: none; }
   z-index: 940;
 }
 .side-index-panel {
-  width: 220px; max-height: 70vh; overflow: auto;
-  background: var(--bg-surface);
-  background: color-mix(in srgb, var(--bg-surface) 92%, transparent);
-  backdrop-filter: blur(8px);
-  border: 1px solid var(--border-default); border-radius: var(--radius-md);
-  box-shadow: var(--shadow-md);
+  width: 190px; max-height: 70vh; overflow: auto;
+  background: transparent; border: none; box-shadow: none;
+  padding: var(--space-1) 0;
 }
-.side-index-head { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border-default); font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); }
-.side-index-head .hint { margin-left: auto; font-weight: var(--font-weight-regular); }
-.side-index-list { display: flex; flex-direction: column; padding: var(--space-1); }
+.side-index-head {
+  display: flex; align-items: center; justify-content: flex-end;
+  gap: var(--space-2); padding: 0 var(--space-1) var(--space-1);
+  color: var(--text-secondary); font-size: var(--font-size-xs);
+}
+.side-index-head .hint { font-weight: var(--font-weight-regular); }
+.side-index-close {
+  border: none; background: transparent; color: var(--text-secondary);
+  cursor: pointer; font-size: var(--font-size-md); line-height: 1;
+  padding: 2px 4px; border-radius: var(--radius-sm);
+}
+.side-index-close:hover { color: var(--text-primary); background: var(--bg-surface-hover); }
+.side-index-list { display: flex; flex-direction: column; }
 .side-index-item {
-  border: none; background: none; text-align: left; cursor: pointer;
-  min-height: var(--tap-target); padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius-sm); color: var(--text-primary);
+  border: none; background: transparent; text-align: right; cursor: pointer;
+  min-height: 28px; padding: 2px var(--space-1);
+  color: var(--text-primary); text-shadow: 0 0 3px var(--bg-page);
   font-size: var(--font-size-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.side-index-item:hover, .side-index-item.on { background: var(--bg-selected); color: var(--border-focus); }
+.side-index-item:hover, .side-index-item.on {
+  background: transparent; color: var(--border-focus);
+  font-weight: var(--font-weight-semibold);
+}
 .side-index-item:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--border-focus); }
+.side-index-handle {
+  display: none; width: 32px; min-height: 84px; padding: var(--space-2) 0;
+  border: none; border-left: 1px solid var(--border-default);
+  background: transparent; color: var(--text-secondary);
+  font-size: var(--font-size-sm); writing-mode: vertical-rl;
+  cursor: pointer; text-shadow: 0 0 3px var(--bg-page);
+}
+#side-index.collapsed .side-index-panel { display: none; }
+#side-index.collapsed .side-index-handle { display: block; }
 .graph-dict [data-key], .graph-dict { scroll-margin-top: calc(var(--header-h) + 96px); }
 
 @media (max-width: 767px) {

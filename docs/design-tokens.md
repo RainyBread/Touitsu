@@ -94,7 +94,7 @@
 ## 六、可访问性与交互 token
 
 1. 点击目标：桌面最小 28×28，推荐 32×32（`--tap-target:32px`）；移动 ≥ 44×44。
-2. 焦点可见：所有可交互元素有 `focus.ring`（`:focus-visible`），不只靠 hover。
+2. 焦点可见：所有可交互元素有焦点反馈；文本输入/select/textarea 使用 `inset` 描边，不改变 border box，不只靠 hover。
 3. 对比度：正文/背景 ≥ 4.5:1，大字号 ≥ 3:1，标签文字/chip 底 ≥ 4.5:1。
 4. 禁用态：opacity .56 且保留文字对比度。
 5. 动效降级：`prefers-reduced-motion` 关闭非必要动画（token 时长归零）。
@@ -194,11 +194,11 @@
 
 | 组件 | 关键 token | 收起/降级 |
 |---|---|---|
-| sticky 搜索控制台 | `position:sticky; top:var(--header-h)`、`z.sticky`、`bg.page`、`border.default` | 由 `#console-sentinel` 位置触发紧凑态（约 160px；隐藏高级/已选/最近/状态）；回到阈值上方恢复；手动收起记忆 `consoleCollapsed` |
+| sticky 搜索控制台 | `position:sticky; top:var(--header-h)`、`z.sticky`、`bg.page`、`border.default` | 由 `#console-sentinel` 触发紧凑态；进入时补偿滚动保持词条位置；短页/贴近顶部不进入；退出只在近顶部；手动收起记忆 `consoleCollapsed` |
 | 底部历史键 | 44px 圆形、`bg.surface`、`border.default`、`shadow.md`、`z.sticky` | 仅搜索页显示；无历史隐藏；移动端 48px |
 | 行内候选面板 | `bg.surface`、`border.default`、`radius.md`、`max-height:280px`、内部 `overflow:auto` | 整体收起仅留标题行；记忆 `suggestExpanded`；默认开关关闭时使用原浮层 |
 | 候选/结果二选一 | 候选态结果 `opacity:.55`；自动查询成功折叠候选 | 候选手动展开时暂停自动查询；不播双进入动画 |
-| 侧边单词索引 | 始终展开 220px、`max-height:70vh`、`bg.surface` 92% + blur；文字 `text.primary` | 唯一词 <2 隐藏；移动端宽度 `min(200px,44vw)`、`max-height:56vh`；对比度 ≥4.5:1 |
+| 侧边单词索引 | 无底框/无边框/无阴影，190px、`max-height:70vh`；文字右对齐加尾随 `-`，`text-shadow` 保证可读 | 唯一词 <2、星图隐藏；可收起为右侧把手；移动端 `min(200px,44vw)`、`max-height:56vh`；对比度 ≥4.5:1 |
 | 单词锚点 | `.cluster[data-key]`、`.dict-section[data-resultKeys]`、iframe `entry-anchor` | list 视图用 iframe `scroll-entry` postMessage；折叠节先展开 |
 | 索引 schema v3 | 反向键列/索引是数据层，不产生 UI 色值 | 旧索引回退 + 后台升级，设置显示就绪数 |
 
@@ -208,4 +208,4 @@
 |---|---|---|---|
 | 行内候选 | 不再把视线移到浮层外 | 输入 → 候选 → 结果的连续关系 | 收起后仅一行“候选 N” |
 | sticky 控制台 | 不用滚回顶部改查询/切视图 | 搜索条件与结果同一上下文 | 滚动时只留搜索框 + 视图 tab 的紧凑态 |
-| 侧边索引 | 不用长距离滚动找某个词 | 当前结果的单词级目录 | ≤1 词不显示；常驻列表不提供收起按钮 |
+| 侧边索引 | 不用长距离滚动找某个词 | 当前结果的单词级目录 | ≤1 词/星图不显示；可收起为把手；滚动联动高亮 |

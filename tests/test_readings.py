@@ -61,3 +61,16 @@ def test_reading_matches_empty_without_table(sample_mdx, index_dir):
 
     db = ensure_key_index(str(sample_mdx), str(index_dir))
     assert reading_matches(db, "ねこ") == []
+
+def test_explicit_missing_mecab_backend_falls_back_to_fugashi(tmp_path):
+    import pytest
+    from touitsu.core import tokenizer
+    from touitsu.core.readings import _DEFAULT_UNIDIC
+
+    backends = tokenizer.available_backends()
+    if not backends["fugashi"] or backends["mecab"]:
+        pytest.skip("needs fugashi and no MeCab binding")
+    if not (_DEFAULT_UNIDIC / "sys.dic").is_file():
+        pytest.skip("UniDic not available")
+    tagger = tokenizer.get_tokenizer(_DEFAULT_UNIDIC, tmp_path, backend="mecab")
+    assert tagger.backend == "fugashi"

@@ -22,7 +22,7 @@ test("strict sanitizer removes scripts and event handlers", () => {
   assert.match(out, /<p>x<\/p>/);
 });
 
-test("strict sanitizer drops unclosed script/style tails", () => {
+test("strict sanitizer drops unclosed script/style tails but keeps complete style", () => {
   const html = '<p>ok</p><script>function evil(){return 1}<div>lost</div>';
   const out = Frame.sanitizeStrict(html);
   assert.match(out, /<p>ok<\/p>/);
@@ -30,6 +30,11 @@ test("strict sanitizer drops unclosed script/style tails", () => {
 
   const style = '<p>ok</p><style>body{display:none}';
   assert.equal(Frame.sanitizeStrict(style), "<p>ok</p>");
+
+  const complete = '<style>.entry{color:red}</style><p class="entry">ok</p>';
+  const styled = Frame.sanitizeStrict(complete);
+  assert.match(styled, /<style>\.entry\{color:red\}<\/style>/);
+  assert.match(styled, /class="entry"/);
 });
 
 test("compat CSP keeps inline scripts and links connect-src", () => {
@@ -62,6 +67,7 @@ test("frame document puts CSP meta in head and injects bridge nonce", () => {
   // The bridge must be parsed before arbitrary dictionary markup.
   assert.ok(doc.indexOf('<script nonce="nonce42">') < doc.indexOf("</head>"));
   assert.match(doc, /function copyText\(\)/);
+  assert.match(doc, /visible-entry/);
 });
 
 test("strict mode strips dictionary document wrappers", () => {

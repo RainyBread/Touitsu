@@ -20,6 +20,8 @@ const state = {
   contentStatus: [],
   contentJobId: null,
   corpusStatus: { built: false, words: 0, source: "" },
+  compactSuppressUntil: 0,
+  sideIndexJumpUntil: 0,
 };
 const $ = (sel) => document.querySelector(sel);
 try {
@@ -206,14 +208,48 @@ function initConsoleChrome() {
   // the next scroll event expanded the console again. The sentinel's position
   // does not depend on the console's own height.
   const sentinel = $("#console-sentinel");
+  const consoleEl = $("#search-console");
+  let compactAdjusting = false;
+  const applyCompact = (on) => {
+    if (document.body.classList.contains("console-compact") === on) return;
+    const beforeH = consoleEl ? consoleEl.offsetHeight : 0;
+    const beforeY = window.scrollY || 0;
+    const beforeMax = document.documentElement.scrollHeight - window.innerHeight;
+    document.body.classList.toggle("console-compact", on);
+    const afterH = consoleEl ? consoleEl.offsetHeight : 0;
+    const delta = beforeH - afterH;
+    if (!delta) return;
+    if (on && delta > 0) {
+      // Shrinking the console moves the results up by delta. Scroll up by the
+      // same amount so the entry under the cursor stays put. Near the top or
+      // on a short page that would either clamp to the new bottom or collapse
+      // too close to the top; keep the expanded console in those cases.
+      const headerH = header ? header.offsetHeight : 56;
+      if (beforeY - delta < headerH + 20 || beforeY >= beforeMax - 20) {
+        document.body.classList.remove("console-compact");
+        return;
+      }
+    }
+    compactAdjusting = true;
+    if (on && delta > 0) {
+      window.scrollTo({ top: Math.max(0, beforeY - delta), behavior: "instant" });
+    }
+    requestAnimationFrame(() => { compactAdjusting = false; });
+  };
   const syncCompact = () => {
+    if (compactAdjusting) return;
+    if ((state.compactSuppressUntil || 0) > performance.now()) return;
     if (state.ui.consoleCollapsed) {
       document.body.classList.remove("console-compact");
       return;
     }
     const headerH = header ? header.offsetHeight : 56;
     const top = sentinel ? sentinel.getBoundingClientRect().top : 0;
-    document.body.classList.toggle("console-compact", top <= headerH + 1);
+    const compact = document.body.classList.contains("console-compact");
+    // Enter at the sticky boundary, leave only near the actual top. This
+    // prevents an enter/leave loop after the compensating scroll.
+    if (!compact) applyCompact(top <= headerH + 1);
+    else if (top > headerH + 100) applyCompact(false);
   };
   let compactRaf = 0;
   const scheduleCompact = () => {
@@ -619,6 +655,20 @@ window.addEventListener("message", (e) => {
     if (r.changed) frame.style.height = r.height + "px";
     frame.style.overflow = r.scroll ? "auto" : "hidden";
     scheduleMasonry(frame.closest(".cluster"));
+  } else if (m.type === "visible-entry") {
+    const key = String(m.key || "").trim();
+    const fr = frame.getBoundingClientRect();
+    if (key && fr.bottom > 0 && fr.top < window.innerHeight) {
+      if ((state.sideIndexJumpUntil || 0) > performance.now()) return;
+      const sec = frame.closest(".dict-section");
+      if (state.ui.resultView === "list" && sec && sec !== activeListSection()) {
+        // Other cards can be visible below the current section; only the
+        // section under the reading line owns the word-index highlight.
+        return;
+      }
+      if (sec) sec._visibleKey = key;
+      updateSideIndexActive(key);
+    }
   } else if (m.type === "copy-result") {
     const target = state.pendingCopies.get(m.id);
     if (target && target === frame) {
@@ -652,20 +702,28 @@ function setScopeFromSelect(value) {
 async function loadDicts() {
   state.dicts = await (await fetch("/api/dictionaries")).json();
   state.tagRegistry = await (await fetch("/api/tags")).json();
-  const groups = [...new Set(state.dicts.flatMap((d) => d.groups))];
+  const groupCounts = new Map();
+  state.dicts.forEach((d) => {
+    [...new Set(d.groups || [])].forEach((g) => {
+      groupCounts.set(g, (groupCounts.get(g) || 0) + 1);
+    });
+  });
+  const multiGroups = [...groupCounts.entries()]
+    .filter(([, count]) => count >= 2)
+    .map(([g]) => g);
   const sel = $("#group-select");
   sel.innerHTML = "";
   const all = document.createElement("option");
   all.value = "";
   all.textContent = "全部（不限分组/单词典）";
   sel.appendChild(all);
-  if (groups.length) {
+  if (multiGroups.length) {
     const og = document.createElement("optgroup");
     og.label = "分组（多部词典）";
-    groups.forEach((g) => {
+    multiGroups.forEach((g) => {
       const o = document.createElement("option");
       o.value = "group:" + g;
-      o.textContent = "分组：" + g;
+      o.textContent = `分组：${g}（${groupCounts.get(g)} 部）`;
       og.appendChild(o);
     });
     sel.appendChild(og);
@@ -683,8 +741,9 @@ async function loadDicts() {
     sel.appendChild(od);
   }
   // Drop a stale group/dictionary selection instead of silently querying an
-  // empty scope.
-  if (state.ui.group && !groups.includes(state.ui.group)) state.ui.group = "";
+  // empty scope. A group used by only one dictionary stays a dictionary-scope
+  // choice, not a fake "multi-dictionary group".
+  if (state.ui.group && !multiGroups.includes(state.ui.group)) state.ui.group = "";
   if (state.ui.dictFilter && !searchable.some((d) => d.id === state.ui.dictFilter)) {
     state.ui.dictFilter = "";
   }
@@ -1031,7 +1090,7 @@ async function doSearch(q, recordOrOpts = true, fromSelectionArg = false) {
   state.lastQuery = used;
   renderSideIndex();
   renderContentIndexNote(missingIndex);
-  if (!contentMode) renderPitch(used, seq);
+  renderPitch(used, seq);
   const currentQuery = $("#query").value.trim();
   const committed = currentQuery === used;
   if (isInlineSuggest() && committed) collapseSuggestForResults();
@@ -1146,12 +1205,19 @@ function renderSideIndex() {
   if (!nav) return;
   const keys = sideIndexKeys();
   const searchVisible = !$("#view-search").classList.contains("hidden");
-  // Word index is always present once there is more than one distinct word.
-  const show = searchVisible && TouitsuResultIndex.shouldShow(keys.length);
+  // Graph is an exploration canvas; a word list would only add noise there.
+  const show = searchVisible
+    && state.ui.resultView !== "graph"
+    && TouitsuResultIndex.shouldShow(keys.length);
   nav.classList.toggle("hidden", !show);
   if (!show) {
     state.sideIndexKey = "";
     return;
+  }
+  nav.classList.toggle("collapsed", !!state.ui.sideIndexCollapsed);
+  $("#side-index-handle").setAttribute("aria-expanded", state.ui.sideIndexCollapsed ? "false" : "true");
+  if (!state.sideIndexKey || keys.indexOf(state.sideIndexKey) < 0) {
+    state.sideIndexKey = keys[0];
   }
   $("#side-index-count").textContent = keys.length + " 个词";
   const list = $("#side-index-list");
@@ -1159,16 +1225,111 @@ function renderSideIndex() {
   keys.forEach((key) => {
     const b = document.createElement("button");
     b.className = "side-index-item" + (state.sideIndexKey === key ? " on" : "");
-    b.textContent = key;
+    // The trailing mark keeps the right-aligned word visually attached to
+    // the edge without drawing a panel/box over the entry text.
+    b.textContent = key + "-";
     b.title = "跳到「" + key + "」";
     b.dataset.key = key;
     b.onclick = () => jumpToResultKey(key);
     list.appendChild(b);
   });
+  updateSideIndexActive(state.sideIndexKey, { scrollList: false });
+  scheduleSideIndexSpy();
 }
 
+function updateSideIndexActive(key, opts = {}) {
+  if (!key || state.ui.resultView === "graph") return;
+  const keys = sideIndexKeys();
+  if (keys.indexOf(key) < 0) return;
+  state.sideIndexKey = key;
+  const list = $("#side-index-list");
+  if (!list) return;
+  const item = [...list.querySelectorAll(".side-index-item")].find((b) => b.dataset.key === key);
+  list.querySelectorAll(".side-index-item").forEach((b) => {
+    b.classList.toggle("on", b === item);
+  });
+  if (!item || opts.scrollList === false) return;
+  // Scroll only the index itself; scrollIntoView would also move the page.
+  const lr = list.getBoundingClientRect();
+  const ir = item.getBoundingClientRect();
+  if (ir.top < lr.top) list.scrollTop += ir.top - lr.top - 4;
+  else if (ir.bottom > lr.bottom) list.scrollTop += ir.bottom - lr.bottom + 4;
+}
+
+function setSideIndexCollapsed(collapsed) {
+  state.ui.sideIndexCollapsed = !!collapsed;
+  saveUI();
+  const nav = $("#side-index");
+  if (!nav) return;
+  nav.classList.toggle("collapsed", !!collapsed);
+  $("#side-index-handle").setAttribute("aria-expanded", collapsed ? "false" : "true");
+  $("#side-index-handle").title = collapsed ? "展开本页单词索引" : "收起本页单词索引";
+  if (!collapsed) scheduleSideIndexSpy();
+}
+
+function activeListSection() {
+  const consoleEl = $("#search-console");
+  const threshold = (consoleEl ? consoleEl.getBoundingClientRect().bottom : 0) + 8;
+  let best = null;
+  let bestTop = -Infinity;
+  document.querySelectorAll("#results .dict-section").forEach((el) => {
+    const r = el.getBoundingClientRect();
+    if (r.top <= threshold && r.bottom > 0 && r.top > bestTop) {
+      best = el;
+      bestTop = r.top;
+    }
+  });
+  return best;
+}
+
+function currentSideIndexKeyFromViewport() {
+  if (state.ui.resultView === "graph") return "";
+  if (state.ui.resultView === "list") {
+    const best = activeListSection() || document.querySelector("#results .dict-section");
+    return best
+      ? (best._visibleKey
+        || (best.dataset.resultKeys || "").split("\u0001")[0]
+        || "")
+      : "";
+  }
+  const consoleEl = $("#search-console");
+  const threshold = (consoleEl ? consoleEl.getBoundingClientRect().bottom : 0) + 8;
+  let best = null;
+  let bestTop = -Infinity;
+  document.querySelectorAll("#results .cluster[data-key]").forEach((el) => {
+    const r = el.getBoundingClientRect();
+    if (r.top <= threshold && r.bottom > 0 && r.top > bestTop) {
+      best = el;
+      bestTop = r.top;
+    }
+  });
+  if (best) return best.dataset.key || "";
+  const first = document.querySelector("#results .cluster[data-key]");
+  return first ? first.dataset.key || "" : "";
+}
+
+let sideIndexSpyRaf = 0;
+function scheduleSideIndexSpy() {
+  if (sideIndexSpyRaf) return;
+  sideIndexSpyRaf = requestAnimationFrame(() => {
+    sideIndexSpyRaf = 0;
+    const nav = $("#side-index");
+    if (!nav || nav.classList.contains("hidden")) return;
+    if ((state.sideIndexJumpUntil || 0) > performance.now()) return;
+    const key = currentSideIndexKeyFromViewport();
+    if (key) updateSideIndexActive(key);
+  });
+}
+window.addEventListener("scroll", scheduleSideIndexSpy, { passive: true });
+
 function instantScrollTo(el) {
-  if (el) el.scrollIntoView({ block: "start", behavior: "instant" });
+  if (!el) return;
+  // Avoid CSS scroll-margin guesses: the console can be expanded, compact,
+  // or manually collapsed, so use its actual bottom edge as the reading line.
+  const consoleEl = $("#search-console");
+  const top = window.scrollY + el.getBoundingClientRect().top
+    - ((consoleEl ? consoleEl.getBoundingClientRect().bottom : 0) + 16);
+  window.scrollTo({ top: Math.max(0, top), behavior: "instant" });
 }
 
 function postEntryScroll(frame, entryId) {
@@ -1185,11 +1346,12 @@ function postEntryScroll(frame, entryId) {
 }
 
 function jumpToResultKey(key) {
-  state.sideIndexKey = key;
-  document.querySelectorAll("#side-index-list .side-index-item").forEach((b) => {
-    b.classList.toggle("on", b.dataset.key === key);
-  });
-
+  updateSideIndexActive(key);
+  // Let the programmatic scroll settle before auto compact changes the
+  // reading line; otherwise a jump can land under the console and the
+  // scroll-spy immediately highlights the next section.
+  state.compactSuppressUntil = performance.now() + 900;
+  state.sideIndexJumpUntil = performance.now() + 900;
   const target = [...document.querySelectorAll("#results .cluster[data-key], #results .graph-dict[data-key]")]
     .find((el) => el.dataset.key === key);
   if (target) {
@@ -1220,6 +1382,10 @@ function jumpToResultKey(key) {
     }
     const entries = sec._entries || [];
     const entry = entries.find((e) => e.key === key);
+    // A list section can contain many entries; the parent scroll spy would
+    // otherwise fall back to the section's old first entry before the iframe
+    // reports its new topmost anchor.
+    sec._visibleKey = key;
     const frame = sec.querySelector("iframe");
     const go = () => {
       instantScrollTo(sec);
@@ -1230,6 +1396,8 @@ function jumpToResultKey(key) {
     return;
   }
 }
+$("#side-index-close").onclick = () => setSideIndexCollapsed(true);
+$("#side-index-handle").onclick = () => setSideIndexCollapsed(false);
 
 const _masonryQueue = new Set();
 let _masonryRaf = null;
@@ -1655,8 +1823,13 @@ async function fetchSuggest(q) {
       cov.className = "suggest-coverage";
       cov.innerHTML = '<span class="cov-bar"><span class="cov-fill"></span></span><span class="cov-text">—</span>';
       row.appendChild(cov);
+      // Keep the input focused until click fires; blurring first used to hide
+      // the floating panel before the click reached the row.
+      row.addEventListener("mousedown", (e) => e.preventDefault());
       row.onclick = () => selectSuggest(item);
-      row.onmouseenter = () => setSuggestActive(index);
+      // Hover highlights but must not scroll the candidate list: the list is
+      // often being wheel-scrolled toward its bottom items.
+      row.onmouseenter = () => setSuggestActive(index, { scrollList: false });
       box.appendChild(row);
       index++;
     });
@@ -1673,7 +1846,7 @@ async function fetchSuggest(q) {
   setResultsMuted(true);
   idleFetchFrequency(state.suggestItems.map((i) => i.key), seq);
 }
-function setSuggestActive(index) {
+function setSuggestActive(index, opts = {}) {
   const rows = [...document.querySelectorAll("#suggest .suggest-row")];
   if (!rows.length) return;
   if (!suggestVisible()) {
@@ -1690,6 +1863,7 @@ function setSuggestActive(index) {
   state.suggestActive = index;
   rows.forEach((row, i) => row.classList.toggle("sel", i === index));
   $("#query").setAttribute("aria-activedescendant", "suggest-" + index);
+  if (opts.scrollList === false) return;
   // Scroll only the candidate list. scrollIntoView() also scrolled the page,
   // so moving the mouse over a sticky candidate panel while reading pulled
   // the document back to the active row.
@@ -2751,6 +2925,9 @@ function renderSettings() {
   const uniNodes = [
     settingHint(`状态：${unidic.valid ? "可用" : "不可用"} · 实际路径：${unidic.path || "未配置"}`),
     settingHint(`后端：${backendLabel} · 版本：${unidic.backend_version || "—"} · fugashi：${deps.fugashi ? "已安装" : "未安装"} · MeCab：${deps.mecab ? "已安装" : "未安装"}`),
+    ...(unidic.fallback_used
+      ? [settingHint(`已选择 ${unidic.configured_backend}，当前不可用；读音/音调自动回退到 ${unidic.backend}。`)]
+      : []),
     settingHint("fugashi 本身就是 MeCab 的 Python 绑定；查询热路径不会启动 mecab 命令行。缺失时基础查词仍可用，读音/音调降级。"),
     settingsLine("分词后端", settingsSelect(
       [["auto", "自动（优先 fugashi）"], ["fugashi", "fugashi（推荐）"], ["mecab", "MeCab 绑定（可选）"]],

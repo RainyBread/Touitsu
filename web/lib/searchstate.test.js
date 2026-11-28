@@ -14,6 +14,7 @@ test("defaults are sane and persistent features stay off", () => {
   assert.equal(d.group, "");
   assert.equal(d.dictFilter, "");
   assert.equal(d.ankiAudio, false);
+  assert.equal(d.sideIndexCollapsed, false);
 });
 
 test("normalizeState keeps explicit group and single-dictionary scope separate", () => {

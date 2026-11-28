@@ -117,7 +117,15 @@ def get_tokenizer(
     if not rc.exists():
         rc.write_text("", encoding="utf-8")
     args = f'-d "{unidic_dir}" -r "{rc}"'
-    choices = ["fugashi", "mecab"] if backend == "auto" else [backend]
+    if backend == "auto":
+        choices = ["fugashi", "mecab"]
+    elif backend in ("fugashi", "mecab"):
+        # An explicitly selected optional backend that is not installed must
+        # not make pitch/readings silently disappear. Try the other binding
+        # before reporting unavailable; the actual backend is on Tokenizer.
+        choices = [backend] + [b for b in ("fugashi", "mecab") if b != backend]
+    else:
+        choices = [backend]
     errors = []
     for name in choices:
         try:
