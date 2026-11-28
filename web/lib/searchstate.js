@@ -9,7 +9,7 @@
 
   var MAX_RECENTS = 12;
   var TAG_SELECT_MODES = ["single", "multi"];
-  var MATCH_MODES = ["full", "prefix", "suffix"];
+  var MATCH_MODES = ["full", "prefix", "suffix", "content"];
   var THEME_MODES = ["light", "dark", "system"];
 
   function defaults() {
@@ -27,6 +27,7 @@
       autoSearch: false,
       inlineSuggest: false,
       suggestExpanded: true,
+      ankiAudio: false,
       theme: "light",
       themeMode: "system",
       resultView: "cluster",
@@ -79,6 +80,7 @@
       autoSearch: raw.autoSearch === true,
       inlineSuggest: raw.inlineSuggest === true,
       suggestExpanded: raw.suggestExpanded !== false,
+      ankiAudio: raw.ankiAudio === true,
       theme: raw.theme === "dark" ? "dark" : "light",
       themeMode: themeMode,
       resultView: ["list", "cluster", "graph"].indexOf(raw.resultView) >= 0 ? raw.resultView : base.resultView,

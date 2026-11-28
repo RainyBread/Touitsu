@@ -1,6 +1,6 @@
 # API 参考（本地优先）
 
-> 更新：2026-11-27 ｜ 除 `/api/pair` 外，非 GET `/api` 写请求在局域网远端需要配对会话；本机写免配对。旧同步端点标记 Deprecation，2027-01-31 删除。
+> 更新：2026-11-28 ｜ 除 `/api/pair` 外，非 GET `/api` 写请求在局域网远端需要配对会话；本机写免配对。旧同步端点标记 Deprecation，2027-01-31 删除。
 
 ## 认证 / 网络
 
@@ -40,12 +40,17 @@
   - deinflect 候选一次性批量解析（不再截断前 5 个）；长使役受身可命中词典形。
 - `GET /api/ranking/frequency?words=<newline>&q=&limit=`
   - `enabled/built/built_at/items[{headword,count}]/total_enabled`；不参与排序。
+- `GET /api/search/content?q=&tags=&groups=&dicts=&limit=`
+  - 独立正文 FTS5 检索；返回 `results[{html,content_snippet}]`、`missing_index`、`short_query`、`errors`。
+  - 未建/过期索引不报 500；由 UI 显示建立按钮，走 `POST /api/jobs/content`。
+- `GET /api/content/status`：每词典正文索引 `indexed/current/stale/entries`。
+- `POST /api/export/anki {items:[{dict_id,key}],include_audio}`：CSV 或音频 ZIP；响应头 `X-Touitsu-Notes`/`X-Touitsu-Audio`。
 
 ## Job / 长操作
 
 - `POST /api/jobs/repair/diagnose/{id}` -> `{job_id}`
 - `POST /api/jobs/repair/{id} {ops,allow_large?}` -> `{job_id}`
-- `POST /api/jobs/index {ids?}`；`POST /api/jobs/readings {ids?}`；`POST /api/jobs/frequency`
+- `POST /api/jobs/index {ids?}`；`POST /api/jobs/readings {ids?}`；`POST /api/jobs/frequency`；`POST /api/jobs/content {ids?}`
 - `GET /api/jobs?active=1`；`GET /api/jobs/{id}`；`POST /api/jobs/{id}/cancel`
 - Job 同一时间只跑一个重任务（409）；进度 `phase/done/total/percent`。
 

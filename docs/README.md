@@ -24,6 +24,8 @@
 | [mdx/cleaning-config-schema.md](mdx/cleaning-config-schema.md) | 每本词典的配置项/默认值/三份完整样例 | 目标契约（runner 未实现） |
 | [mdx/verification.md](mdx/verification.md) | 索引计划/P95/链接/去重/资源/真实资产回归 | 已落地（2026-11-28） |
 | [build-pipeline.md](build-pipeline.md) | M4 制作管线：JSONL/JSON/CSV/TSV/HTML → 中间层 → MDX；别名、合并、校验与当前边界 | 首版已实现（2026-11-28） |
+| [content-search.md](content-search.md) | 释义正文 FTS5：懒建索引、短查询回退、API/UI 与当前边界 | 首版已实现（2026-11-28） |
+| [anki-export.md](anki-export.md) | 当前结果卡片导出 Anki CSV/ZIP、字段、音频与限制 | 首版已实现（2026-11-28） |
 | [maintenance-principles.md](maintenance-principles.md) | 维护原则与落地检查 | 已落地（2026-11-27） |
 | [ui-audit.md](ui-audit.md) | 控件→行为→状态审计基线 | 已落地（2026-11-27） |
 | [op-matrix.md](op-matrix.md) | 操作→原子 op→API→测试 | 已落地（2026-11-27） |

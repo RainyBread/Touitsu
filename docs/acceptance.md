@@ -90,6 +90,19 @@ prefix/suffix index only (1.09M keys): 0.1–7ms after range/reverse index; plan
 
 已知未验收：REST/UI、MDD/CSS 资源打包、kaikki 全字段映射、与修复对象模型完全统一。
 
+## 正文 FTS 与 Anki 导出验收
+
+| 指标 | 目标 | 验证 |
+|---|---|---|
+| 正文索引缺失 | 不阻塞查询；API 返回 `missing_index` | `test_content_api.py::test_content_status_and_search_requires_index` |
+| 懒建索引 | job 建立后可搜；3+ 字 trigram 命中 | `test_content_job_then_search` |
+| 短查询 | 1–2 字走有界回退并标记 `short_query` | `test_content.py`、`test_content_api.py` |
+| 源变化 | mtime 变化后索引 stale，不返回旧正文 | `test_content_index_lifecycle` |
+| 索引清理 | 删除词典 cleanup 同时删除 `.content.db` | `catalog.delete_dictionaries` |
+| Anki CSV | 字段/释义/标签/读音；无音频下载 CSV | `test_export.py`、`test_anki_export_api_csv_and_zip` |
+| Anki 音频 | ZIP 含 `anki.csv`、`media/`、`README.txt`；`[sound:]` | `test_anki_zip_includes_audio` |
+| 读音无 UniDic | 只读已建 readings；不临时启动 UniDic | `test_export_reading_uses_built_reading_table` |
+
 ## MDX 修复/清洗验收
 
 - 修复手册与命令：[mdx/repair-playbook.md](mdx/repair-playbook.md)；验证命令：[mdx/verification.md](mdx/verification.md)。

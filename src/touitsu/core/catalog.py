@@ -656,6 +656,7 @@ def delete_dictionaries(
             for path in (
                 Path(index_dir) / f"{did}.keys.db",
                 Path(index_dir) / f"{stem}.keys.db",
+                Path(index_dir) / f"{did}.content.db",
             ):
                 try:
                     if path.is_file():

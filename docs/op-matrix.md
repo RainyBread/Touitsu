@@ -21,6 +21,9 @@
 | 制作：打包 | `build.pack_mdx` | — | `test_build.py` |
 | 制作：校验 | `build.verify_pack` | — | `test_build.py` |
 | 制作：端到端 | `build.build_dictionary` | — | `test_build.py` |
+| 正文索引 | `content.content_status` / `build_content_index` | `GET /api/content/status`；`POST /api/jobs/content` | `test_content.py`, `test_content_api.py` |
+| 正文查询 | `content.search_content` | `GET /api/search/content` | `test_content.py`, `test_content_api.py` |
+| Anki 导出 | `export.anki_export` | `POST /api/export/anki` | `test_export.py`, `test_content_api.py` |
 | 索引 | `mdxio.ensure_key_index` | `POST /api/jobs/index` | `test_mdxio.py`, `test_index_migration.py` |
 | 读音 | `readings.build_reading_index` | `POST /api/jobs/readings` | `test_readings.py` |
 | 收录度重建 | `frequency.build_frequency_index` | `POST /api/jobs/frequency` | `test_frequency.py` |

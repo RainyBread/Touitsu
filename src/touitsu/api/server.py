@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from ..core import catalog, compat, config, frequency, fsbrowse, jobs, lookup, migrate, network, pitch, readings, repair, tags, tokenizer
+from ..core import catalog, compat, config, content, export as export_core, frequency, fsbrowse, jobs, lookup, migrate, network, pitch, readings, repair, tags, tokenizer
 from ..core.japanese import deinflect, norm_key
 from ..core.mdxio import (
     _index_has_reverse,
@@ -316,6 +316,20 @@ class IndexJobRequest(BaseModel):
 
 class ReadingJobRequest(BaseModel):
     ids: list[str] | None = None
+
+
+class ContentJobRequest(BaseModel):
+    ids: list[str] | None = None
+
+
+class ExportItem(BaseModel):
+    dict_id: str
+    key: str
+
+
+class ExportRequest(BaseModel):
+    items: list[ExportItem]
+    include_audio: bool = False
 
 
 def create_app(
@@ -665,6 +679,20 @@ def create_app(
     def api_index_status():
         return [_index_info(d) for d in get_dicts()]
 
+    @app.get("/api/content/status")
+    def api_content_status():
+        out = []
+        for d in get_dicts():
+            if not d.get("mdx_path"):
+                out.append({"dict_id": d["id"], "indexed": False, "current": False})
+                continue
+            out.append({
+                "dict_id": d["id"],
+                "name": d["name"],
+                **content.content_status(d["mdx_path"], str(index_dir)),
+            })
+        return out
+
     @app.get("/api/fs/roots")
     def api_fs_roots(request: Request):
         if not trusted_browser(request):
@@ -881,6 +909,26 @@ def create_app(
 
         return start_job_or_409("frequency", "重建收录度索引", runner)
 
+    @app.post("/api/jobs/content")
+    def api_job_content(body: ContentJobRequest):
+        selected = [
+            d for d in get_dicts()
+            if d.get("mdx_path")
+            and d.get("available", True)
+            and (not body.ids or d["id"] in body.ids)
+        ]
+        if not selected:
+            raise HTTPException(400, "没有可建立正文索引的词典")
+
+        def runner(progress, cancel):
+            return content.rebuild_all_content(
+                selected, str(index_dir),
+                progress=progress,
+                cancel=lambda: check_cancel(cancel),
+            )
+
+        return start_job_or_409("content", "建立正文索引", runner)
+
     @app.get("/api/jobs")
     def api_jobs(active: int = 0):
         return app.state.jobs.list(active_only=bool(active))
@@ -935,6 +983,94 @@ def create_app(
             )
         except ValueError as e:
             raise HTTPException(400, str(e))
+
+    @app.get("/api/search/content")
+    def api_search_content(
+        q: str = Query(min_length=1),
+        tags: str = "",
+        tag_mode: str = "any",
+        groups: str = "",
+        dicts: str = "",
+        limit: int = 5,
+    ):
+        """Definition-body search. Separate from smart headword lookup."""
+        tag_filter = _csv_list(tags)
+        group_filter = set(_csv_list(groups))
+        id_filter = set(_csv_list(dicts))
+        targets = [
+            d
+            for d in get_dicts()
+            if d["enabled"]
+            and d.get("available", True)
+            and (not id_filter or d["id"] in id_filter)
+            and catalog.tags_match(d["tags"], tag_filter, tag_mode)
+            and (not group_filter or group_filter & set(d["groups"]))
+        ]
+        limit = max(1, min(int(limit), 20))
+        missing, errors, results = [], [], []
+        short_query = False
+        for d in targets:
+            try:
+                hits = content.search_content(d["mdx_path"], str(index_dir), q, limit=limit)
+            except content.ContentIndexMissing:
+                missing.append({"dict_id": d["id"], "name": d["name"]})
+                continue
+            except Exception as exc:
+                errors.append({"dict_id": d["id"], "name": d["name"], "message": str(exc)})
+                continue
+            short_query = short_query or bool(hits.get("short_query"))
+            reader = lookup.get_reader(d["mdx_path"])
+            css_name = Path(d["css_path"]).name if d["css_path"] else None
+            for hit in hits.get("items", []):
+                try:
+                    parts = reader.get_html(hit["key"])
+                except Exception:
+                    continue
+                if not parts:
+                    continue
+                raw_html = "<hr>".join(parts)
+                results.append({
+                    "dict_id": d["id"],
+                    "dict_name": d["name"],
+                    "tags": d["tags"],
+                    "key": hit["key"],
+                    "html": rewrite_html(raw_html, d["id"], css_name, d.get("css_paths")),
+                    "snippet": html_to_snippet(raw_html),
+                    "content_snippet": hit.get("snippet", ""),
+                    "matched_via": None,
+                })
+        return {
+            "query": q,
+            "used_query": q,
+            "mode": "content",
+            "short_query": short_query,
+            "tried": [q],
+            "results": results,
+            "missing_index": missing,
+            "errors": errors,
+        }
+
+    @app.post("/api/export/anki")
+    def api_export_anki(body: ExportRequest):
+        try:
+            result = export_core.anki_export(
+                [item.model_dump() for item in body.items],
+                get_dicts(),
+                str(index_dir),
+                include_audio=body.include_audio,
+            )
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
+        headers = {
+            "Content-Disposition": f'attachment; filename="{result["filename"]}"',
+            "X-Touitsu-Notes": str(result.get("notes", 0)),
+            "X-Touitsu-Audio": str(result.get("audio", 0)),
+        }
+        return Response(
+            content=result["content"],
+            media_type=result["media_type"],
+            headers=headers,
+        )
 
     @app.get("/api/lookup")
     def api_lookup(

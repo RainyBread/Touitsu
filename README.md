@@ -81,6 +81,7 @@ touitsu build entries/ -o data/build/entries.mdx --format auto
 ## 搜索行为
 
 - 「智能」= 词头精确 + 规范化（大小写/片假名）+ 读音索引 + 活用还原；**不搜释义正文**。
+- 「正文」= 独立的释义全文检索；首次使用在提示条点击「建立正文索引」，走后台 job，不阻塞普通查词。索引按词典保存在 `data/index/<id>.content.db`，3 字以上使用 FTS5 trigram，1–2 字使用回退扫描。
 - 候选分区：精确 / 读音 / 活用还原 / 前方匹配；支持 ↑↓、Enter、Esc。候选可见时 Enter 会选中首候选，不再出现“候选已显示却返回未找到”。
 - 标签选择：**单选 / 多选**。单选点击一个标签即替换其他；多选点击开关。标签过滤始终是**并集**：单词在任一所选标签的词典中出现就会显示，不要求同时在多部词典出现。
 - 无结果查询不写入历史/最近查询，也不推进查询轨迹；清空标签/换模式后的重跑同样不写。
@@ -88,6 +89,7 @@ touitsu build entries/ -o data/build/entries.mdx --format auto
 - 底部左下/右下是查询历史的上一条/下一条（顶部箭头已移除）；键盘 `←/→` 在非输入框状态切换，`Alt+←/→` 保留。
 - 自动开始查询（默认关闭）：输入停顿 400ms 且长度 ≥2 才触发，自动查询不写历史；行内候选面板（默认关闭）位于搜索框与最近查询之间，有固定最大高度、内部滚动、可整体收起；两个开关都在设置 → 搜索中。
 - 搜索相关控件组成 sticky 搜索控制台；页面下滑时收成紧凑态，结果卡片本身不 sticky。结果唯一词 ≥2 时右侧始终展开半透明单词索引（结果只有 1 个词时不显示；与底部历史键、面包屑分工不同）。
+- 每个词典卡片头部的「Anki」导出当前卡片的词条为 CSV；设置 → Anki 导出可开启音频 ZIP（`anki.csv` + `media/`）。只读已建读音索引，不临时启动 UniDic。
 - 候选右侧「收录度」= 多少部已启用词典收录该词头（不是语料词频，**不参与排序**）；异步更新，不改变行高。
 - 并置视图默认行优先 masonry；同一词头簇可整体折叠，工具栏「全部收起/展开」。
 - 词典脚本默认**严格禁止**（sandbox + CSP 剥离脚本/事件）；需要时在设置中显式切到兼容模式，或对单部词典覆盖。
@@ -167,6 +169,8 @@ Touitsu/
 
 - [docs/maintenance-principles.md](docs/maintenance-principles.md)
 - [docs/build-pipeline.md](docs/build-pipeline.md)
+- [docs/content-search.md](docs/content-search.md)
+- [docs/anki-export.md](docs/anki-export.md)
 - [docs/mdx-support.md](docs/mdx-support.md)
 - [docs/setup.md](docs/setup.md)
 - [docs/api.md](docs/api.md)
@@ -175,6 +179,7 @@ Touitsu/
 ## 已知边界
 
 - **不承诺 100% MDX/HTML/CSS 还原**：加密 DRM、异常编码、缺失资源、脚本依赖型词典、浏览器差异仍有限制；以兼容性体检和明确报错为准。
+- 正文检索需要先建立索引；1–2 字查询使用回退扫描，超大词典上可能较慢。Anki 导出不生成 `.apkg`，也不直接调用 AnkiConnect。
 - 本仓库不附带词典或 UniDic，请自备并遵守各自许可。
 - 当前支持源码/editable 安装；不承诺 wheel 包含 `web/`。
 - 不要用 `python -O` 启动（mdict-utils 的完整性校验依赖 assert）。

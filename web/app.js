@@ -17,6 +17,8 @@ const state = {
   suggestAutoCollapsed: false,
   suggestPaused: false,
   sideIndexKey: "",
+  contentStatus: [],
+  contentJobId: null,
 };
 const $ = (sel) => document.querySelector(sel);
 try {
@@ -362,6 +364,117 @@ function copyFrame(frame) {
   state.pendingCopies.set(id, frame);
   frame.contentWindow.postMessage({ type: "copy-request", id }, "*");
   setTimeout(() => state.pendingCopies.delete(id), 3000);
+}
+
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename || "touitsu-export";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+async function exportAnki(items, dictId) {
+  const body = {
+    items: items
+      .filter((x) => x && x.key)
+      .map((x) => ({ dict_id: dictId, key: x.key })),
+    include_audio: !!state.ui.ankiAudio,
+  };
+  if (!body.items.length) { toast("没有可导出的词条"); return; }
+  let r;
+  try {
+    r = await fetch("/api/export/anki", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    toast("导出失败：网络错误");
+    return;
+  }
+  if (!r.ok) {
+    const data = await r.json().catch(() => ({}));
+    toast(data.detail || "导出失败");
+    return;
+  }
+  const blob = await r.blob();
+  const disposition = r.headers.get("Content-Disposition") || "";
+  const match = /filename="([^"]+)"/.exec(disposition);
+  const filename = match ? match[1] : "touitsu-anki.csv";
+  downloadBlob(blob, filename);
+  const notes = r.headers.get("X-Touitsu-Notes");
+  const audio = r.headers.get("X-Touitsu-Audio");
+  toast(`已导出 ${notes || body.items.length} 条 Anki 卡片` + (audio ? `（音频 ${audio}）` : ""));
+}
+
+function clearContentIndexNote() {
+  const note = $("#content-index-note");
+  if (note) { note.classList.add("hidden"); note.innerHTML = ""; }
+}
+
+function renderContentIndexNote(missing) {
+  const note = $("#content-index-note");
+  if (!note) return;
+  if (!missing || !missing.length) { clearContentIndexNote(); return; }
+  note.innerHTML = "";
+  const text = document.createElement("span");
+  text.textContent = `正文索引未建立：${missing.slice(0, 3).map((m) => m.name).join("、")}`
+    + (missing.length > 3 ? ` 等 ${missing.length} 部` : "");
+  const btn = document.createElement("button");
+  btn.className = "link-btn";
+  btn.textContent = state.contentJobId ? "正在建立…" : "建立正文索引";
+  btn.disabled = !!state.contentJobId;
+  btn.onclick = () => buildContentIndexes(missing.map((m) => m.dict_id));
+  note.append(text, btn);
+  note.classList.remove("hidden");
+}
+
+async function buildContentIndexes(ids) {
+  if (state.contentJobId) return;
+  const q = $("#query").value.trim();
+  const note = $("#content-index-note");
+  let r;
+  try {
+    r = await fetch("/api/jobs/content", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids }),
+    });
+  } catch {
+    toast("启动正文索引失败");
+    return;
+  }
+  if (!r.ok) {
+    toast((await r.json().catch(() => ({}))).detail || "启动正文索引失败");
+    return;
+  }
+  const { job_id } = await r.json();
+  state.contentJobId = job_id;
+  if (note) {
+    note.classList.remove("hidden");
+    note.textContent = "正文索引：准备中…";
+  }
+  pollJob(job_id, (job) => {
+    if (note) {
+      note.textContent = `${job.phase || "正文索引处理中"} ${Math.round(job.percent || 0)}%`;
+    }
+  }, () => {
+    state.contentJobId = null;
+    toast("正文索引建立完成");
+    if (q) doSearch(q, { record: false, keepScroll: true });
+    else clearContentIndexNote();
+  }, (job) => {
+    state.contentJobId = null;
+    if (note) {
+      note.classList.remove("hidden");
+      note.textContent = `正文索引：${job.error || "建立失败"}`;
+    }
+    toast(job.error || "正文索引建立失败");
+  });
 }
 
 function writeClipboard(text, okMessage) {
@@ -730,7 +843,17 @@ function makeSection(dictName, tags, via, entries, dict) {
     e.stopPropagation();
     copyFrame(iframe);
   };
+  const anki = document.createElement("button");
+  anki.className = "link-btn card-export";
+  anki.textContent = "Anki";
+  anki.title = "导出该卡片的词条到 Anki CSV/ZIP";
+  anki.onclick = (e) => {
+    e.stopPropagation();
+    if (!dict) { toast("词典信息不可用"); return; }
+    exportAnki(items, dict.id);
+  };
   head.appendChild(copy);
+  head.appendChild(anki);
   head.appendChild(arrow);
   const toggle = () => {
     sec.classList.toggle("collapsed");
@@ -767,6 +890,18 @@ function makeSection(dictName, tags, via, entries, dict) {
   sec._entries = items;
   body.appendChild(iframe);
   sec.appendChild(head);
+  const snippets = items.map((e) => e.content_snippet).filter(Boolean);
+  if (snippets.length) {
+    const hit = document.createElement("div");
+    hit.className = "content-hit";
+    snippets.forEach((text) => {
+      const row = document.createElement("div");
+      row.className = "content-hit-row";
+      row.innerHTML = text;
+      hit.appendChild(row);
+    });
+    sec.appendChild(hit);
+  }
   sec.appendChild(body);
   return sec;
 }
@@ -816,6 +951,8 @@ async function doSearch(q, recordOrOpts = true, fromSelectionArg = false) {
     if (isInlineSuggest()) collapseSuggestForResults();
   }
   $("#empty-state").classList.add("hidden");
+  clearContentIndexNote();
+  const contentMode = state.ui.matchMode === "content";
   const params = new URLSearchParams({ q });
   if (state.ui.selectedTags.length) {
     params.set("tags", state.ui.selectedTags.join(","));
@@ -823,13 +960,18 @@ async function doSearch(q, recordOrOpts = true, fromSelectionArg = false) {
     params.set("tag_mode", "any");
   }
   applyScopeQuery(params);
-  params.set("mode", state.ui.matchMode);
-  params.set("use_deinflect", state.ui.useDeinflect ? "true" : "false");
+  if (!contentMode) {
+    params.set("mode", state.ui.matchMode);
+    params.set("use_deinflect", state.ui.useDeinflect ? "true" : "false");
+  } else {
+    params.set("limit", "5");
+  }
   if (trim) params.set("trim", "true");
   $("#status").textContent = auto ? "自动查询中…" : "查询中…";
   let data;
   try {
-    const r = await fetch("/api/lookup?" + params, { signal: controller.signal });
+    const endpoint = contentMode ? "/api/search/content?" : "/api/lookup?";
+    const r = await fetch(endpoint + params, { signal: controller.signal });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     data = await r.json();
   } catch (e) {
@@ -841,14 +983,17 @@ async function doSearch(q, recordOrOpts = true, fromSelectionArg = false) {
   if (state.searchAbort === controller) state.searchAbort = null;
   const results = data.results || [];
   const used = data.used_query || q;
+  const missingIndex = data.missing_index || [];
   if (!results.length) {
     if (fromSelection) {
       toast(`未找到「${q}」`);
       $("#status").textContent = `未找到「${q}」`;
+      renderContentIndexNote(missingIndex);
       return;
     }
     if (auto) {
       $("#status").textContent = "无自动结果，继续输入或回车查看";
+      renderContentIndexNote(missingIndex);
       return;
     }
     renderResults({ query: q, results: [] });
@@ -856,9 +1001,12 @@ async function doSearch(q, recordOrOpts = true, fromSelectionArg = false) {
     setResultsMuted(false);
     if (isInlineSuggest()) collapseSuggestForResults();
     renderSideIndex();
+    renderContentIndexNote(missingIndex);
     const tried = data.tried && data.tried.length > 1
       ? `（尝试：${data.tried.join("、")}）` : "";
-    $("#status").textContent = `未找到「${q}」${tried}`;
+    $("#status").textContent = contentMode
+      ? `正文未找到「${q}」${missingIndex.length ? "；部分词典索引未建立" : ""}`
+      : `未找到「${q}」${tried}`;
     renderNoResult(q);
     return;
   }
@@ -875,21 +1023,29 @@ async function doSearch(q, recordOrOpts = true, fromSelectionArg = false) {
   state.results = results;
   state.lastQuery = used;
   renderSideIndex();
-  renderPitch(used, seq);
+  renderContentIndexNote(missingIndex);
+  if (!contentMode) renderPitch(used, seq);
   const currentQuery = $("#query").value.trim();
   const committed = currentQuery === used;
   if (isInlineSuggest() && committed) collapseSuggestForResults();
   if (auto && !isInlineSuggest()) hideSuggest();
   if (!isInlineSuggest() || committed) setResultsMuted(false);
   const dictCount = new Set(results.map((r) => r.dict_id)).size;
-  const tried = data.tried.length > 1 ? `（尝试：${data.tried.join("、")}）` : "";
+  const tried = data.tried && data.tried.length > 1 ? `（尝试：${data.tried.join("、")}）` : "";
   const errText = data.errors && data.errors.length
     ? `；${data.errors.length} 部词典读取失败` : "";
   const trimmed = data.trimmed_from && used !== q
     ? `已按 ${data.token_source === "fallback" ? "空白/字符" : "UniDic 短单位"}缩减为「${used}」；`
     : "";
-  $("#status").textContent =
-    `${trimmed}共 ${results.length} 条结果，来自 ${dictCount} 部词典 ${tried}${errText}`;
+  if (contentMode) {
+    const missingText = missingIndex.length ? `；${missingIndex.length} 部正文索引未建立` : "";
+    const shortText = data.short_query ? "（1–2 字使用较慢的回退扫描）" : "";
+    $("#status").textContent =
+      `正文命中 ${results.length} 条，来自 ${dictCount} 部词典${missingText}${shortText}${errText}`;
+  } else {
+    $("#status").textContent =
+      `${trimmed}共 ${results.length} 条结果，来自 ${dictCount} 部词典 ${tried}${errText}`;
+  }
   restoreScrollAfterRender(scrollY, seq);
 }
 
@@ -944,7 +1100,8 @@ function renderResults(data) {
       cl.items.forEach((r) =>
         body.appendChild(makeSection(
           r.dict_name, r.tags, r.matched_via,
-          [{ key: r.key, html: r.html }], dictById(r.dict_id)
+          [{ key: r.key, html: r.html, content_snippet: r.content_snippet }],
+          dictById(r.dict_id)
         ))
       );
       wrap.appendChild(body);
@@ -955,7 +1112,9 @@ function renderResults(data) {
     const byDict = new Map();
     data.results.forEach((r) => {
       if (!byDict.has(r.dict_id)) byDict.set(r.dict_id, { ...r, entries: [] });
-      byDict.get(r.dict_id).entries.push({ key: r.key, html: r.html });
+      byDict.get(r.dict_id).entries.push({
+        key: r.key, html: r.html, content_snippet: r.content_snippet,
+      });
     });
     let idx = 0;
     byDict.forEach((d) => {
@@ -2289,6 +2448,7 @@ function closeSettings() {
 async function refreshSetupStatus() {
   try { state.setupStatus = await (await fetch("/api/setup/status")).json(); } catch {}
   try { state.removedDicts = await (await fetch("/api/dictionaries/removed")).json(); } catch {}
+  try { state.contentStatus = await (await fetch("/api/content/status")).json(); } catch { state.contentStatus = []; }
 }
 function settingsSection(title, nodes) {
   const sec = document.createElement("section");
@@ -2471,7 +2631,7 @@ function renderSettings() {
 
   const searchNodes = [
     settingsLine("默认匹配模式", settingsSelect(
-      [["full", "智能"], ["prefix", "前方"], ["suffix", "后方"]],
+      [["full", "智能"], ["prefix", "前方"], ["suffix", "后方"], ["content", "正文（需建索引）"]],
       state.ui.matchMode,
       (v) => { state.ui.matchMode = v; saveUI(); renderMatchMode(); rerunIfQuery(); }
     )),
@@ -2518,6 +2678,14 @@ function renderSettings() {
     }
   }));
   body.appendChild(settingsSection("搜索", searchNodes));
+
+  body.appendChild(settingsSection("Anki 导出", [
+    settingsCheckbox(state.ui.ankiAudio, "导出时包含音频（生成 ZIP，含 media/ 文件夹）", (v) => {
+      state.ui.ankiAudio = v;
+      saveUI();
+    }),
+    settingHint("卡片按钮「Anki」导出当前卡片的词条；无音频时下载 CSV，有音频时下载 ZIP。"),
+  ]));
 
   const rootNodes = [];
   (cfg.source_roots || []).forEach((root) => {
@@ -2610,14 +2778,20 @@ function renderSettings() {
 
   const indexes = st.indexes || [];
   const reverseReady = indexes.filter((x) => x.reverse_ready).length;
+  const contentIndexes = state.contentStatus || [];
+  const contentReady = contentIndexes.filter((x) => x.current).length;
   const dataNodes = [
     settingHint(`词典 ${st.dictionaries ? st.dictionaries.total : 0} 部 · 已索引 ${st.dictionaries ? st.dictionaries.indexed : 0} · 读音 ${st.dictionaries ? st.dictionaries.readings : 0}`),
     settingHint(`后方查询索引：${reverseReady}/${indexes.length} 部已就绪；未就绪时自动回退并在后台升级。`),
+    settingHint(`正文索引：${contentReady}/${contentIndexes.length} 部就绪；正文搜索只读已建索引，不阻塞普通查词。`),
   ];
   const dataActions = document.createElement("div");
   dataActions.className = "detail-actions";
   dataActions.appendChild(settingsButton("建立全部索引", "link-btn", () => {
     runSettingsJob("/api/jobs/index", {}, "建立索引");
+  }));
+  dataActions.appendChild(settingsButton("建立正文索引", "link-btn", () => {
+    runSettingsJob("/api/jobs/content", {}, "建立正文索引");
   }));
   dataActions.appendChild(settingsButton("重建收录度索引", "link-btn", () => {
     runSettingsJob("/api/jobs/frequency", null, "重建收录度");

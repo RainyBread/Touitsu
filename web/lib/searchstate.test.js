@@ -13,6 +13,7 @@ test("defaults are sane and persistent features stay off", () => {
   assert.equal(d.advancedTouched, false);
   assert.equal(d.group, "");
   assert.equal(d.dictFilter, "");
+  assert.equal(d.ankiAudio, false);
 });
 
 test("normalizeState keeps explicit group and single-dictionary scope separate", () => {
@@ -23,6 +24,8 @@ test("normalizeState keeps explicit group and single-dictionary scope separate",
   assert.equal(d.group, "");
   assert.equal(d.dictFilter, "abc123");
   assert.equal(S.normalizeState({ dictFilter: 5 }).dictFilter, "");
+  assert.equal(S.normalizeState({ ankiAudio: true }).ankiAudio, true);
+  assert.equal(S.normalizeState({ ankiAudio: "yes" }).ankiAudio, false);
 });
 
 test("normalizeState migrates old tagMode to multi and keeps valid fields", () => {
@@ -40,6 +43,7 @@ test("normalizeState never treats v1 advancedOpen:false as an explicit choice", 
   const v2 = S.normalizeState({ uiVersion: 2, advancedOpen: false, advancedTouched: true });
   assert.equal(v2.advancedOpen, false);
   assert.equal(v2.advancedTouched, true);
+  assert.equal(S.normalizeState({ matchMode: "content" }).matchMode, "content");
 });
 
 test("normalizeState rejects bad enums and types", () => {
