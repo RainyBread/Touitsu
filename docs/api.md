@@ -72,3 +72,9 @@
 | `POST /api/frequency/build` | `POST /api/jobs/frequency` | 2027-01-31 |
 
 响应带 `Deprecation: true` 与 `Sunset: Sat, 31 Jan 2027 00:00:00 GMT`。
+
+## MDX 修复/兼容
+
+- 修复/诊断 API 的行为、失败边界与验证命令见 [mdx/repair-playbook.md](mdx/repair-playbook.md) 与 [mdx/verification.md](mdx/verification.md)。
+- `GET /api/compat/{id}` 只做抽样渲染风险统计，不保证全量；不能替代格式/编码/完整性诊断。
+- 资源缺失当前返回 404；占位/缺失清单属于 [cleaning-config-schema.md](mdx/cleaning-config-schema.md) 的目标契约。

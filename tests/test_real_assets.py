@@ -1,6 +1,6 @@
 """Opt-in real-MDX regression.
 
-Never runs by default: set TOUITSU_REAL_ASSETS=1 and TOUITSU_DATA_DIR to the
+Never runs by default: set MDX_REAL_ASSETS=1 (or TOUITSU_REAL_ASSETS=1) and TOUITSU_DATA_DIR to the
 app data directory (catalog.db + indexes). Reads only; writes nothing outside
 a temporary index directory.
 """
@@ -10,8 +10,9 @@ from pathlib import Path
 import pytest
 
 pytestmark = pytest.mark.skipif(
-    os.environ.get("TOUITSU_REAL_ASSETS") != "1",
-    reason="set TOUITSU_REAL_ASSETS=1 (and TOUITSU_DATA_DIR) for real MDX regression",
+    os.environ.get("MDX_REAL_ASSETS") != "1"
+    and os.environ.get("TOUITSU_REAL_ASSETS") != "1",
+    reason="set MDX_REAL_ASSETS=1 (and TOUITSU_DATA_DIR) for real MDX regression",
 )
 
 

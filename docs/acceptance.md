@@ -15,6 +15,9 @@
 | 安全 | 脚本不执行；父页无 `stripHtml`；资源不越界；scan 401；公网 bind 拒绝；配对退避 | `pytest` + 浏览器恶意样本 |
 | 冷启动 | 新 clone 双击 start.bat → 向导导入 → 查词 | 临时 data_dir 手工走查 |
 | 旧端点 | UI 无调用；Deprecation/Sunset 头存在 | `curl -i` + 代码搜索 |
+| MDX 修复手册 | `R-01…R-14` 每条有诊断/修复/验证命令 | [mdx/verification.md](mdx/verification.md) |
+| 清洗配置泛化 | 3 本特征不同的配置；第三本只改配置跑通 | 目标契约；`clean` runner 未实现前不得标通过 |
+| 真实资产 | 默认关闭；固定快照；不写正文/路径 | `MDX_REAL_ASSETS=1` + `tests/test_real_assets.py` |
 
 ## 基线记录
 
@@ -46,7 +49,7 @@ notes: UI smoke covered setup/settings/manage multi-select/dict detail/search su
 | 390px | `scrollWidth==clientWidth`；三 tab 可达；高级设置可完整展开 | CDP 390×844 |
 | 前缀/后缀 | 查询计划 `SEARCH` 非 `SCAN`；热 API 目标 <300ms | `tests/test_lookup_plans.py` + 31 部实测（prefix≈0.34s，suffix≈0.28s） |
 | 索引 v3 | reverse 列/索引存在；旧库迁移保留 readings | `tests/test_mdxio.py` |
-| 测试词 | 快照脱敏、分层；刷新脚本可重复；真资产需 env | `pytest tests/test_corpus.py`；`TOUITSU_REAL_ASSETS=1` |
+| 测试词 | 快照脱敏、分层；刷新脚本可重复；真资产需 env | `pytest tests/test_corpus.py`；`MDX_REAL_ASSETS=1`（兼容 `TOUITSU_REAL_ASSETS=1`） |
 
 ### 2026-11-27 补充基线
 
@@ -57,3 +60,10 @@ smart exact 猫: ~0.11s warm
 prefix/suffix index only (1.09M keys): 0.1–7ms after range/reverse index; plans verified SEARCH
 390×844: docW=clientW=390; tabs visible; advanced display:none by default
 ```
+
+## MDX 修复/清洗验收
+
+- 修复手册与命令：[mdx/repair-playbook.md](mdx/repair-playbook.md)；验证命令：[mdx/verification.md](mdx/verification.md)。
+- `R-01…R-14` 每类至少一条可复制命令；版本/加密/LZO/链环/截断必须失败或 unsupported，不能写成自动修复。
+- 配置驱动泛化：`cleaning-config-schema.md` 目标契约 + 第三本只改配置的验收清单；`clean` runner 未实现前记录为“未验收”。
+- 真实资产回归：`MDX_REAL_ASSETS=1`（兼容 `TOUITSU_REAL_ASSETS=1`）+ `TOUITSU_DATA_DIR=data`；快照刷新用 `scripts/refresh_test_words.py`，默认不扫描本机 MDX。

@@ -251,6 +251,9 @@ def repair_dictionary(
         cancel=cancel,
     )
     before = diagnose_entries(entries)
+    # load_entries() keeps the first record for a duplicate key; preserve the
+    # pre-dedupe count so the repack warning is truthful.
+    before["duplicate_keys"] = max(0, total - len(entries))
     report("修复前诊断", total, total, 40.0)
     stats = {}
     for idx, op in enumerate(ops):

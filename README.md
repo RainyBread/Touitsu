@@ -118,7 +118,7 @@ python scripts/refresh_test_words.py --check tests/data/test_words.json
 真实 MDX 资产回归默认跳过；需要时：
 
 ```bash
-TOUITSU_REAL_ASSETS=1 TOUITSU_DATA_DIR=data python -m pytest tests/test_real_assets.py
+MDX_REAL_ASSETS=1 TOUITSU_DATA_DIR=data python -m pytest tests/test_real_assets.py
 ```
 
 ## 故障排查

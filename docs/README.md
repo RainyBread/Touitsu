@@ -16,6 +16,13 @@
 | [open-questions.md](open-questions.md) | 仍需产品确认的决策项 | 待确认 |
 | [setup.md](setup.md) | 图形化冷启动、导入/索引/查词原子步骤与验收 | 已落地（2026-11-27） |
 | [mdx-support.md](mdx-support.md) | MDX/MDD/CSS 支持矩阵、资源与脚本边界、不承诺 100% | 已落地（2026-11-27） |
+| [mdx/README.md](mdx/README.md) | MDX 修复/画像/清洗知识库索引与阅读顺序；对应 v2 第 6 节 | 已落地（2026-11-28） |
+| [mdx/format-notes.md](mdx/format-notes.md) | header/key block/record block/压缩/加密/链接/重复 key 的格式要点与当前边界 | 已落地（2026-11-28） |
+| [mdx/dictionary-profiles.md](mdx/dictionary-profiles.md) | 词典许可证/来源/格式/key/内容特征画像（脱敏，无正文/路径） | 已落地（2026-11-28） |
+| [mdx/repair-playbook.md](mdx/repair-playbook.md) | R-01…R-14：症状→诊断→修复→验证 | 已落地（2026-11-28） |
+| [mdx/cleaning-pipeline.md](mdx/cleaning-pipeline.md) | 固定 10 阶段清洗管线、当前可执行子集与目标差距 | 已落地（2026-11-28） |
+| [mdx/cleaning-config-schema.md](mdx/cleaning-config-schema.md) | 每本词典的配置项/默认值/三份完整样例 | 目标契约（runner 未实现） |
+| [mdx/verification.md](mdx/verification.md) | 索引计划/P95/链接/去重/资源/真实资产回归 | 已落地（2026-11-28） |
 | [maintenance-principles.md](maintenance-principles.md) | 维护原则与落地检查 | 已落地（2026-11-27） |
 | [ui-audit.md](ui-audit.md) | 控件→行为→状态审计基线 | 已落地（2026-11-27） |
 | [op-matrix.md](op-matrix.md) | 操作→原子 op→API→测试 | 已落地（2026-11-27） |
@@ -39,6 +46,7 @@
 - **内容**：类感知活用还原；候选精确/读音/活用/前方；收录度（覆盖度代理）固定尺度异步条。
 - **交互**：多选模式/词典详情/自定义标签/分组文案/目录浏览器；行优先 masonry + 同 key 引导 + 折叠；主题太阳/月亮；设置抽屉/UniDic 引导/首次向导/start.bat。
 - **2026-11-27 搜索体验补充**：标签单选/多选并集；无结果不记历史；UniDic 短单位选区回退；底部左右历史键；sticky 搜索控制台 + 紧凑态；行内候选/自动查询（默认关）；单词级侧边索引；前方/后方索引区间查询 + schema v3 反向键；脱敏测试词快照。详见 [ux-review-2026-11-27.md](ux-review-2026-11-27.md)。
+- **2026-11-28 MDX 知识库**：新增 [mdx/](mdx/README.md)，把格式/词典画像/修复手册/清洗配置/验证固化；明确“可执行子集”与“目标契约”的边界。
 
 ## 历史快照（2026-11-26）
 

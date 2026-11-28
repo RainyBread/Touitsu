@@ -53,3 +53,8 @@
 - 旧 v2/legacy 索引仍可用于精确/前方查询；后方查询先回退 LIKE，并在后台单工作者队列中复制/升级。
 - `GET /api/index/status` 暴露 `schema_version`、`reverse_ready`、`legacy`；设置 → 数据维护可手动重建全部索引。
 - 升级失败保留旧索引；成功通过临时库 + `os.replace` 原子替换，readings 行保留。
+
+## 修复/清洗知识库
+
+- 格式细节、词典画像、R-01…R-14 手册、清洗配置与验证命令见 [mdx/README.md](mdx/README.md)。
+- 支持矩阵仍是“能力边界”；具体修复的失败/降级行为以 [mdx/repair-playbook.md](mdx/repair-playbook.md) 为准。
