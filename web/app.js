@@ -565,7 +565,7 @@ async function loadDicts() {
   // Drop a stale group/dictionary selection instead of silently querying an
   // empty scope.
   if (state.ui.group && !groups.includes(state.ui.group)) state.ui.group = "";
-  if (state.ui.dictFilter && !state.dicts.some((d) => d.id === state.ui.dictFilter)) {
+  if (state.ui.dictFilter && !searchable.some((d) => d.id === state.ui.dictFilter)) {
     state.ui.dictFilter = "";
   }
   sel.value = scopeValue();
