@@ -52,6 +52,8 @@ def clean_word(word: str) -> str | None:
         return None
     if _WHITESPACE.search(w) or "\x00" in w:
         return None
+    if "/" in w or "\\" in w:
+        return None
     return w
 
 

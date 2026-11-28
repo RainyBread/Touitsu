@@ -153,6 +153,7 @@ function setSuggestExpanded(open, opts = {}) {
   $("#suggest-panel").classList.toggle("collapsed", !open);
   $("#suggest-toggle").textContent = open ? "收起" : "展开";
   $("#suggest-toggle").setAttribute("aria-expanded", open ? "true" : "false");
+  $("#query").setAttribute("aria-expanded", open && state.suggestItems.length ? "true" : "false");
   if (!open) {
     $("#suggest").classList.add("hidden");
   } else if (state.suggestItems.length) {
@@ -693,11 +694,11 @@ function makeSection(dictName, tags, via, entries, dict) {
   iframe.setAttribute("referrerpolicy", "no-referrer");
   iframe.setAttribute("title", dictName + " 释义");
   const wrapped = items.map((e) => {
-    const id = "entry-" + (++entrySeq);
+    const id = "touitsu-anchor-" + (++entrySeq);
     e._id = id;
-    return `<div class="entry-anchor" id="${id}"` +
+    return `<span class="entry-anchor" id="${id}"` +
       (e.key ? ` data-key="${escapeHtmlAttr(e.key)}"` : "") +
-      `>${e.html}</div>`;
+      `></span>${e.html}`;
   }).join("<hr>");
   iframe.srcdoc = buildFrameHtml(wrapped, dict);
   sec._entries = items;
@@ -746,6 +747,7 @@ async function doSearch(q, recordOrOpts = true, fromSelectionArg = false) {
   state.searchAbort = controller;
   const seq = ++searchSeq;
   if (!auto) {
+    cancelAutoSearch();
     hideSuggest();
     setResultsMuted(false);
     if (isInlineSuggest()) collapseSuggestForResults();
@@ -2395,6 +2397,7 @@ function renderSettings() {
     }),
     settingsCheckbox(state.ui.inlineSuggest, "行内候选面板（替代浮层）", (v) => {
       state.ui.inlineSuggest = v;
+      state.suggestPaused = false;
       saveUI();
       applySuggestMode();
       updateSuggestInputState();
@@ -2933,9 +2936,12 @@ function startRepairJob(kind, id, body, label) {
         toast("诊断完成");
       } else {
         const changed = repairHasChanges(job.result);
+        const unresolved = repairUnresolved(job.result);
         renderRepairResult(job.result);
         toast(changed
-          ? "修复完成，已生成新 mdx"
+          ? (unresolved
+            ? `修复完成，已生成新 mdx；${unresolved} 条链接未修复`
+            : "修复完成，已生成新 mdx")
           : "修复未产生计数变化，请检查结果与未修复项");
       }
     }, (job) => {
@@ -2967,14 +2973,21 @@ function repairHasChanges(res) {
     return !b || b.count !== f.count;
   });
 }
+function repairUnresolved(res) {
+  return Object.values((res && res.stats) || {}).reduce(
+    (n, s) => n + (Number(s.unresolved) || 0), 0
+  );
+}
 function renderRepairResult(res) {
   const box = $("#repair-result");
   box.innerHTML = "";
   const changed = repairHasChanges(res);
+  const unresolved = repairUnresolved(res);
   const h = document.createElement("div");
   h.className = "empty-h";
-  h.textContent = (changed ? "修复完成：" : "未产生计数变化：")
-    + `词条 ${res.entries_before} → ${res.entries_after}`;
+  h.textContent = (changed ? "修复完成" : "未产生计数变化")
+    + (unresolved ? `（${unresolved} 条链接未修复）` : "")
+    + `：词条 ${res.entries_before} → ${res.entries_after}`;
   box.appendChild(h);
   const cmp = document.createElement("div");
   cmp.className = "repair-cmp";
@@ -3108,9 +3121,9 @@ document.addEventListener("keydown", (e) => {
     navForward();
   } else if (!inField && !e.ctrlKey && !e.metaKey && !e.altKey
       && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
-    const modalOpen = [...document.querySelectorAll(".modal")]
+    const overlayOpen = [...document.querySelectorAll(".modal, .entry-panel")]
       .some((m) => !m.classList.contains("hidden"));
-    if (!modalOpen && !$("#view-search").classList.contains("hidden")) {
+    if (!overlayOpen && !$("#view-search").classList.contains("hidden")) {
       e.preventDefault();
       if (e.key === "ArrowLeft") navBack(); else navForward();
     }
