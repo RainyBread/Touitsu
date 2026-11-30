@@ -703,10 +703,46 @@ function makeSelSegment(seg) {
   return b;
 }
 
+const SEL_READING_HINT =
+  "音调核：0=平板，1=頭高，n=中高/尾高；红色假名＝音调核（多个音调取第一个）；点击展开分词";
+
+/* The capsule label stays a single text line, but the mora carrying the
+ * accent is a red span (0 = heiban = nothing red). Rich label parts come
+ * from lib/pitch.js; if a stale copy of that lib is served, fall back to
+ * the plain label so selection reading never disappears. */
+function fillSelLabelText(txt, parts, fallback) {
+  const rich = Array.isArray(parts) && parts.length &&
+    parts.every((p) => p && Array.isArray(p.segments) && p.segments.length);
+  if (!rich) {
+    txt.textContent = fallback;
+    return;
+  }
+  parts.forEach((part, idx) => {
+    if (idx) txt.appendChild(document.createTextNode("　"));
+    part.segments.forEach((seg) => {
+      if (!seg.hit) {
+        txt.appendChild(document.createTextNode(seg.text));
+        return;
+      }
+      const mark = document.createElement("span");
+      mark.className = "pitch-hit";
+      mark.textContent = seg.text;
+      txt.appendChild(mark);
+    });
+    if (part.accent != null) {
+      txt.appendChild(document.createTextNode("[" + part.accent + "]"));
+    }
+  });
+}
+
 function buildSelReading(morphemes) {
   const el = selReadingEl();
   if (!el) return false;
-  const label = TouitsuPitch.lemmaLabel(morphemes);
+  const parts = typeof TouitsuPitch.labelParts === "function"
+    ? TouitsuPitch.labelParts(morphemes) : [];
+  const label = parts.length
+    ? TouitsuPitch.labelText(parts)
+    : TouitsuPitch.lemmaLabel(morphemes);
   const segs = TouitsuPitch.tokenSegments(morphemes);
   if (!label || !segs.length) return false;
   selLabel = label;
@@ -718,10 +754,10 @@ function buildSelReading(morphemes) {
   btn.id = "sel-reading-label";
   btn.setAttribute("aria-expanded", "false");
   btn.setAttribute("aria-controls", "sel-ribbon");
-  btn.title = label + " ｜ 音调核：0=平板，1=頭高，n=中高/尾高；点击展开分词";
+  btn.title = label + " ｜ " + SEL_READING_HINT;
   const txt = document.createElement("span");
   txt.className = "sel-label-text";
-  txt.textContent = label;
+  fillSelLabelText(txt, parts, label);
   const caret = document.createElement("span");
   caret.className = "sel-label-caret";
   caret.setAttribute("aria-hidden", "true");
@@ -752,7 +788,7 @@ function toggleSelRibbon(force) {
     btn.setAttribute("aria-expanded", expanded ? "true" : "false");
     btn.title = expanded
       ? "收起分词"
-      : selLabel + " ｜ 音调核：0=平板，1=頭高，n=中高/尾高；点击展开分词";
+      : selLabel + " ｜ " + SEL_READING_HINT;
   }
   if (!expanded) clearSelPeek();
   positionSelPop();

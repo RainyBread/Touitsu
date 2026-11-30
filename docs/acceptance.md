@@ -66,7 +66,7 @@ notes: UI smoke covered setup/settings/manage multi-select/dict detail/search su
 | 候选滚动/点击 | hover 不滚动候选；只调列表 `scrollTop`；mousedown 保留输入焦点后点击可查询 | CDP 真实鼠标事件 |
 | Wikitionary 样式 | 完整 `<style>` 保留，未闭合 style 尾部才丢弃 | `frame.test.js` + srcdoc 检查 |
 | 音调丢失 | 显式选择但缺失的 MeCab 后端回退 fugashi；pitch 卡片恢复 | `test_readings.py` fallback + `/api/pitch` 200 |
-| 选中读音胶囊 | 设置默认关；开启后白底黑字位于「查」上方；显示 UniDic 原形假名+音调（`たべる[2]`、`そうちょう[0]`）；覆盖全部内容词（`人を感動させる所がある` → `ひと[0]　かんどう[0]　する[0]　ところ[3,0]　ある[1]`），空格分隔；长内容换行不省略；无内容词/无 UniDic 隐藏；点击胶囊不清选区 | `pitch.test.js`/`searchstate.test.js` + `test_pitch.py`；CDP 父页与 iframe 真实划词、390px 长标签换行 |
+| 选中读音胶囊 | 设置默认关；开启后白底黑字位于「查」上方；显示 UniDic 原形假名+音调（`たべる[2]`、`そうちょう[0]`）；音调核假名标红（`うわぐすり[3]`→うわ**ぐ**すり；0 不标；`3,0` 取 3；小假名同拍）；覆盖全部内容词（`人を感動させる所がある` → `ひと[0]　かんどう[0]　する[0]　ところ[3,0]　ある[1]`），空格分隔；长内容换行不省略；无内容词/无 UniDic 隐藏；点击胶囊不清选区 | `pitch.test.js`（accentSegments/labelParts）/`searchstate.test.js` + `test_pitch.py`；CDP 标签文本、`.pitch-hit` 文本与 computed color（红=rgb(198,40,40)，0 不产生） |
 | 词带与 Peek | 点胶囊（含边缘留白）展开；内容词 chip、助词弱化、活用“活”标记；单击内容词原地 Peek，Peek 不写历史；打开完整词条才记录；卡内下拉切换词典即时换义；Peek 内滚动不关闭气泡；未找到→直接查询；Esc 顺序关 Peek→词带→气泡；390px 不溢出 | `pitch.test.js` + CDP 真实点击/滚动（父页） |
 | Peek API | 返回 `results[]` + `default_dict_id`；默认优先 ja_zh/dual→ja_ja→…→pitch；纯文本 `snippet`；未找到 `results=[]` | `test_api.py::test_peek_*`、`test_peek_rank_*` |
 | 候选新鲜度 | 输入变化后旧候选标 stale；Enter/↑↓/点击不使用旧项；Enter 搜索当前文本；提交后 pending suggest 不再弹回 | CDP 输入「猫」→改「犬」→立即 Enter；候选返回后 Enter 仍选首候选 |

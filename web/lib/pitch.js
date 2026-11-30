@@ -6,7 +6,9 @@
   else root.TouitsuPitch = factory();
 })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
-  var SMALL = "ァィゥェォャュョヮ";
+  /* Kana that never start a mora on their own: きゃ/きょ, ヴァ etc. Both
+   * scripts because the displayed reading has been converted to hiragana. */
+  var SMALL = "ァィゥェォャュョヮぁぃぅぇぉゃゅょゎ";
 
   function splitMorae(pron) {
     var morae = [];
@@ -58,6 +60,29 @@
         ? String.fromCharCode(code - 0x60)
         : ch;
     }).join("");
+  }
+
+  /* UniDic aType may be a comma-separated list ("3,0"); the first value is
+   * the accepted accent for display. 0 = heiban, so there is no accented
+   * mora to mark. */
+  function accentNucleus(accent) {
+    if (accent == null) return null;
+    var first = String(accent).split(/[,\s]+/)[0];
+    if (!/^\d+$/.test(first)) return null;
+    var n = parseInt(first, 10);
+    return n > 0 ? n : null;
+  }
+
+  /* Split a displayed reading into morae and flag the mora the accent falls
+   * on (1-based nucleus): うわぐすり[3] -> う わ [ぐ] す り. Out-of-range
+   * nuclei are left unmarked rather than guessed. */
+  function accentSegments(reading, accent) {
+    var morae = splitMorae(reading);
+    var n = accentNucleus(accent);
+    var hit = n != null && n <= morae.length ? n - 1 : -1;
+    return morae.map(function (mora, i) {
+      return { text: mora, hit: i === hit };
+    });
   }
 
   var CONTENT_POS = ["名詞", "動詞", "形容詞", "形状詞", "副詞", "連体詞",
@@ -118,12 +143,26 @@
    * phrases such as 人を感動させる所がある expose all five readings;
    * particles and auxiliaries are still dropped. Words are separated by a
    * full-width space so long phrases can wrap in the capsule. */
-  function lemmaLabel(morphemes) {
+  function labelParts(morphemes) {
     return tokenSegments(morphemes).filter(function (s) {
       return s.content && s.reading;
     }).map(function (s) {
-      return s.accent == null ? s.reading : s.reading + "[" + s.accent + "]";
+      return {
+        reading: s.reading,
+        accent: s.accent,
+        segments: accentSegments(s.reading, s.accent),
+      };
+    });
+  }
+
+  function labelText(parts) {
+    return parts.map(function (p) {
+      return p.accent == null ? p.reading : p.reading + "[" + p.accent + "]";
     }).join("　");
+  }
+
+  function lemmaLabel(morphemes) {
+    return labelText(labelParts(morphemes));
   }
 
   return {
@@ -131,7 +170,11 @@
     pitchPattern: pitchPattern,
     typeLabel: typeLabel,
     toHiragana: toHiragana,
+    accentNucleus: accentNucleus,
+    accentSegments: accentSegments,
     tokenSegments: tokenSegments,
+    labelParts: labelParts,
+    labelText: labelText,
     lemmaLabel: lemmaLabel,
   };
 });

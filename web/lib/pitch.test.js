@@ -37,6 +37,55 @@ test("toHiragana converts katakana readings and keeps long vowels", () => {
   assert.equal(P.toHiragana(""), "");
 });
 
+test("splitMorae groups hiragana small kana but keeps っ/ー as morae", () => {
+  assert.deepEqual(P.splitMorae("うわぐすり"), ["う", "わ", "ぐ", "す", "り"]);
+  assert.deepEqual(P.splitMorae("きょう"), ["きょ", "う"]);
+  assert.deepEqual(P.splitMorae("がっこう"), ["が", "っ", "こ", "う"]);
+  assert.deepEqual(P.splitMorae("コーヒー"), ["コ", "ー", "ヒ", "ー"]);
+});
+
+test("accentSegments marks the mora carrying the accent", () => {
+  const uwag = P.accentSegments("うわぐすり", "3");
+  assert.deepEqual(uwag.map((s) => s.text), ["う", "わ", "ぐ", "す", "り"]);
+  assert.deepEqual(uwag.map((s) => s.hit), [false, false, true, false, false]);
+  assert.equal(uwag.map((s) => s.text).join(""), "うわぐすり");
+});
+
+test("accentSegments leaves heiban / unknown / out-of-range unmarked", () => {
+  assert.deepEqual(P.accentSegments("そうちょう", "0").filter((s) => s.hit), []);
+  assert.deepEqual(P.accentSegments("そうちょう", null).filter((s) => s.hit), []);
+  assert.deepEqual(P.accentSegments("たべる", "").filter((s) => s.hit), []);
+  assert.deepEqual(P.accentSegments("たべる", "*").filter((s) => s.hit), []);
+  assert.deepEqual(P.accentSegments("たべる", "9").filter((s) => s.hit), []);
+  assert.deepEqual(P.accentSegments("", "1"), []);
+});
+
+test("accentSegments uses the first of multiple accent values", () => {
+  assert.deepEqual(P.accentSegments("ところ", "3,0").map((s) => s.hit),
+    [false, false, true]);
+  assert.deepEqual(P.accentSegments("ところ", "0,3").filter((s) => s.hit), []);
+  assert.deepEqual(P.accentSegments("とりあつかう", "0,5").filter((s) => s.hit), []);
+});
+
+test("accentSegments marks first mora for atamadaka and last for odaka", () => {
+  assert.deepEqual(P.accentSegments("ねこ", "1").map((s) => s.hit), [true, false]);
+  assert.deepEqual(P.accentSegments("はし", "2").map((s) => s.hit), [false, true]);
+  assert.deepEqual(P.accentSegments("きょう", "1").map((s) => s.hit), [true, false]);
+});
+
+test("labelParts carries per-word accent segments for the capsule", () => {
+  const parts = P.labelParts([
+    { surface: "上薬", pos1: "名詞", kana_base: "ウワグスリ", accent: "3" },
+    { surface: "を", pos1: "助詞", kana_base: "ヲ" },
+    { surface: "猫", pos1: "名詞", kana_base: "ネコ", accent: "1" },
+  ]);
+  assert.equal(P.labelText(parts), "うわぐすり[3]　ねこ[1]");
+  assert.deepEqual(parts[0].segments.map((s) => s.hit),
+    [false, false, true, false, false]);
+  assert.equal(parts[0].segments[2].text, "ぐ");
+  assert.deepEqual(parts[1].segments.map((s) => s.hit), [true, false]);
+});
+
 test("lemmaLabel uses the restored form's kanaBase and accent", () => {
   assert.equal(P.lemmaLabel([
     { surface: "食べ", lemma: "食べる", pos1: "動詞", pos2: "一般",
