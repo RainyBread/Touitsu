@@ -86,3 +86,35 @@ test("lemmaLabel covers every content word in a phrase", () => {
     { surface: "ある", pos1: "動詞", pos2: "非自立可能", kana_base: "アル", accent: "1" },
   ]), "ひと[0]　かんどう[0]　する[0]　ところ[3,0]　ある[1]");
 });
+
+test("tokenSegments keeps sentence order and marks content words", () => {
+  const segs = P.tokenSegments([
+    { surface: "人", lemma: "人", pos1: "名詞", pos2: "普通名詞", c_form: "*", kana_base: "ヒト", accent: "0" },
+    { surface: "を", lemma: "を", pos1: "助詞", pos2: "格助詞", kana_base: "ヲ", accent: null },
+    { surface: "さ", lemma: "為る", pos1: "動詞", pos2: "非自立可能", c_form: "未然形-一般", kana_base: "スル", accent: "0" },
+    { surface: "せる", lemma: "せる", pos1: "助動詞", pos2: "*", kana_base: "セル", accent: null },
+  ]);
+  assert.equal(segs.length, 4);
+  assert.equal(segs[0].content, true);
+  assert.equal(segs[0].reading, "ひと");
+  assert.equal(segs[1].content, false);
+  assert.equal(segs[2].inflected, true);
+  assert.equal(segs[2].word, "する");
+  assert.equal(segs[3].content, false);
+});
+
+test("tokenSegments chooses a lookup word that matches what is shown", () => {
+  const segs = P.tokenSegments([
+    { surface: "人", lemma: "人", pos1: "名詞", kana_base: "ヒト", accent: "0" },
+    { surface: "さ", lemma: "為る", pos1: "動詞", c_form: "未然形-一般", kana_base: "スル", accent: "0" },
+    { surface: "ある", lemma: "有る", pos1: "動詞", kana_base: "アル", accent: "1" },
+    { surface: "アメリカ", lemma: "アメリカ", pos1: "名詞", kana_base: "アメリカ", accent: null },
+    { surface: "食べ", lemma: "食べる", pos1: "動詞", c_form: "未然形-一般", kana_base: "タベル", accent: "2" },
+  ]);
+  assert.deepEqual(segs.map((s) => s.word), ["人", "する", "ある", "アメリカ", "食べる"]);
+});
+
+test("tokenSegments drops entries with neither surface nor reading", () => {
+  assert.deepEqual(P.tokenSegments([{ surface: "", pron: "*" }]), []);
+  assert.deepEqual(P.tokenSegments(null), []);
+});

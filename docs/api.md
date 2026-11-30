@@ -38,9 +38,13 @@
 - `GET /api/suggest?q=&limit=&tags=&tag_mode=&groups=&dicts=`
   - 返回 `items[{key,kind:exact|reading|deinflect|prefix,dict_count,dict_name,trace}]`、`total_enabled`、`errors`。
   - deinflect 候选一次性批量解析（不再截断前 5 个）；长使役受身可命中词典形。
+- `GET /api/peek?q=&tags=&groups=&dicts=&limit=`
+  - 轻量单条预览：按优先级遍历启用词典，**优先非 pitch 词典**（读音/音调已由 `/api/pitch` 提供），返回 `found/key/dict_id/dict_name/tags/snippet`。
+  - `snippet` 为去脚本/样式的纯文本（默认 220 字，`limit` 限制 80–400）；不返回 HTML，父页面用 `textContent` 渲染。
+  - 未命中或全部词典不可用：`found=false`、`snippet=""`；单部词典异常不影响其它词典。
 - `GET /api/pitch?q=`
   - UniDic 读音/音调提取；返回 `available`、`word`、`morphemes[{surface,lemma,pos1,pos2,pron,kana,pron_base,kana_base,nucleus,accent}]`。
-  - `kana_base`/`pron_base` 为原形假名/发音；`accent` 保留 `0,5` 这类 UniDic 多值，`nucleus` 仅在可解析为纯整数时有值（供音调曲线使用）。
+  - `kana_base`/`pron_base` 为原形假名/发音；`accent` 保留 `0,5` 这类 UniDic 多值，`nucleus` 仅在可解析为纯整数时有值（供音调曲线使用）；`c_type`/`c_form` 供词带判断活用形（非终止形显示“活”）。
   - 缺 fugashi/UniDic 时 `available=false`、`morphemes=[]`；不影响基础查词。
 - `GET /api/ranking/frequency?words=<newline>&q=&limit=`
   - `enabled/built/items[{headword,count,corpus_count,corpus_rank,corpus_source}]/total_enabled/corpus`；`corpus_sort` 指示是否启用语料排序。

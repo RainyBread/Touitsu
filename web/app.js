@@ -9,6 +9,7 @@ const state = {
   addPreview: null,
   addFolder: "",
   history: TouitsuHistory.empty(),
+  trail: TouitsuTrail.empty(),
   results: [],
   lastQuery: "",
   searchAbort: null,
@@ -594,9 +595,18 @@ document.addEventListener("mousemove", (e) => { lastMouse = { x: e.clientX, y: e
 let selRect = null;
 let selReadSeq = 0;
 let selReadAbort = null;
+let selLabel = "";
+let selPeekSeq = 0;
+let selPeekAbort = null;
+let selPeekWord = "";
+let selPeekFullWord = "";
+let selPeekReading = "";
+let selPeekAccent = null;
+let selPeekReturn = null;
 
 function selPopRoot() { return $("#sel-pop") || $("#sel-bubble"); }
 function selReadingEl() { return $("#sel-reading"); }
+function selPeekEl() { return $("#sel-peek"); }
 
 function positionSelPop() {
   const pop = selPopRoot();
@@ -613,11 +623,258 @@ function positionSelPop() {
   pop.style.top = top + "px";
 }
 
+function clearSelPeek() {
+  selPeekSeq += 1;
+  if (selPeekAbort) { selPeekAbort.abort(); selPeekAbort = null; }
+  const el = selPeekEl();
+  if (el) { el.classList.add("hidden"); el.textContent = ""; }
+  selPeekWord = "";
+  selPeekFullWord = "";
+  selPeekReading = "";
+  selPeekAccent = null;
+  selPeekReturn = null;
+}
+
+function hideSelPeek() {
+  const back = selPeekReturn;
+  clearSelPeek();
+  if (back && document.contains(back)) {
+    try { back.focus({ preventScroll: true }); } catch {}
+  }
+  positionSelPop();
+}
+
 function clearSelReading() {
   selReadSeq += 1;
   if (selReadAbort) { selReadAbort.abort(); selReadAbort = null; }
+  clearSelPeek();
+  selLabel = "";
   const el = selReadingEl();
-  if (el) { el.textContent = ""; el.title = ""; el.classList.add("hidden"); }
+  if (el) {
+    el.textContent = "";
+    el.classList.remove("expanded");
+    el.classList.add("hidden");
+  }
+}
+
+function makeSelSegment(seg) {
+  if (!seg.content) {
+    const c = document.createElement("span");
+    c.className = "sel-connector";
+    c.textContent = seg.surface || seg.reading;
+    const pos = [seg.pos1, seg.pos2 && seg.pos2 !== "*" ? seg.pos2 : ""].filter(Boolean).join("・");
+    c.title = [seg.surface || seg.reading, pos].filter(Boolean).join("（") + (pos ? "）" : "");
+    return c;
+  }
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "sel-token" + (seg.inflected ? " inflected" : "");
+  b.dataset.word = seg.word;
+  const reading = (seg.reading || seg.surface) +
+    (seg.accent != null ? "[" + seg.accent + "]" : "");
+  const showSurface = !!seg.surface && seg.surface !== seg.reading;
+  if (showSurface) {
+    const s = document.createElement("span");
+    s.className = "tok-surface";
+    s.textContent = seg.surface;
+    b.appendChild(s);
+  }
+  const r = document.createElement("span");
+  r.className = "tok-reading";
+  r.textContent = reading;
+  b.appendChild(r);
+  if (seg.inflected) {
+    const badge = document.createElement("span");
+    badge.className = "tok-badge";
+    badge.textContent = "活";
+    b.appendChild(badge);
+  }
+  const pos = [seg.pos1, seg.pos2 && seg.pos2 !== "*" ? seg.pos2 : ""].filter(Boolean).join("・");
+  const lemmaNote = seg.lemma && seg.lemma !== seg.surface ? " → " + seg.lemma : "";
+  const ariaText = showSurface
+    ? (seg.surface + "・" + reading) : reading;
+  b.setAttribute("aria-label", ariaText + (pos ? "（" + pos + "）" : "") + "；点击预览");
+  b.title = (seg.surface || seg.reading) + lemmaNote +
+    (pos ? "（" + pos + "）" : "") +
+    (seg.accent != null ? "・音调 " + seg.accent : "") + "；点击预览";
+  b.onclick = (e) => { e.stopPropagation(); openSelPeek(seg, b); };
+  return b;
+}
+
+function buildSelReading(morphemes) {
+  const el = selReadingEl();
+  if (!el) return false;
+  const label = TouitsuPitch.lemmaLabel(morphemes);
+  const segs = TouitsuPitch.tokenSegments(morphemes);
+  if (!label || !segs.length) return false;
+  selLabel = label;
+  el.textContent = "";
+  el.classList.remove("expanded");
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "sel-reading-label";
+  btn.id = "sel-reading-label";
+  btn.setAttribute("aria-expanded", "false");
+  btn.setAttribute("aria-controls", "sel-ribbon");
+  btn.title = label + " ｜ 音调核：0=平板，1=頭高，n=中高/尾高；点击展开分词";
+  const txt = document.createElement("span");
+  txt.className = "sel-label-text";
+  txt.textContent = label;
+  const caret = document.createElement("span");
+  caret.className = "sel-label-caret";
+  caret.setAttribute("aria-hidden", "true");
+  caret.textContent = "⌄";
+  btn.append(txt, caret);
+  btn.onclick = (e) => { e.stopPropagation(); toggleSelRibbon(); };
+  const ribbon = document.createElement("div");
+  ribbon.id = "sel-ribbon";
+  ribbon.className = "sel-ribbon hidden";
+  ribbon.setAttribute("role", "toolbar");
+  ribbon.setAttribute("aria-label", "句子的分词与读音");
+  segs.forEach((s) => ribbon.appendChild(makeSelSegment(s)));
+  el.append(btn, ribbon);
+  el.classList.remove("hidden");
+  return true;
+}
+
+function toggleSelRibbon(force) {
+  const el = selReadingEl();
+  const ribbon = $("#sel-ribbon");
+  if (!el || !ribbon) return;
+  const expanded = typeof force === "boolean"
+    ? force : !el.classList.contains("expanded");
+  el.classList.toggle("expanded", expanded);
+  ribbon.classList.toggle("hidden", !expanded);
+  const btn = $("#sel-reading-label");
+  if (btn) {
+    btn.setAttribute("aria-expanded", expanded ? "true" : "false");
+    btn.title = expanded
+      ? "收起分词"
+      : selLabel + " ｜ 音调核：0=平板，1=頭高，n=中高/尾高；点击展开分词";
+  }
+  if (!expanded) clearSelPeek();
+  positionSelPop();
+}
+
+function renderSelPeek(view) {
+  const el = selPeekEl();
+  if (!el) return;
+  el.tabIndex = -1;
+  el.textContent = "";
+  const head = document.createElement("div");
+  head.className = "sel-peek-head";
+  const word = document.createElement("span");
+  word.className = "sel-peek-word";
+  word.textContent = (view.data && view.data.found && view.data.key) || view.word;
+  const close = document.createElement("button");
+  close.type = "button";
+  close.className = "sel-peek-close";
+  close.textContent = "×";
+  close.title = "关闭预览";
+  close.setAttribute("aria-label", "关闭预览");
+  close.onclick = (e) => { e.stopPropagation(); hideSelPeek(); };
+  head.append(word, close);
+  el.appendChild(head);
+  if (view.reading) {
+    const reading = document.createElement("div");
+    reading.className = "sel-peek-reading";
+    reading.textContent = view.reading +
+      (view.accent != null ? "[" + view.accent + "]" : "");
+    el.appendChild(reading);
+  }
+  if (view.loading) {
+    const loading = document.createElement("div");
+    loading.className = "sel-peek-text";
+    loading.textContent = "载入预览…";
+    el.appendChild(loading);
+    el.classList.remove("hidden");
+    return;
+  }
+  const data = view.data;
+  if (!data || !data.found) {
+    const miss = document.createElement("div");
+    miss.className = "sel-peek-text";
+    miss.textContent = `未在已启用词典中找到「${view.word}」。`;
+    el.appendChild(miss);
+  } else {
+    selPeekFullWord = data.key || view.word;
+    const text = document.createElement("div");
+    text.className = "sel-peek-text";
+    text.textContent = data.snippet || "（无预览文本）";
+    el.appendChild(text);
+    const meta = document.createElement("div");
+    meta.className = "sel-peek-meta";
+    meta.textContent = (data.dict_name || "").trim();
+    el.appendChild(meta);
+  }
+  const actions = document.createElement("div");
+  actions.className = "sel-peek-actions";
+  const open = document.createElement("button");
+  open.type = "button";
+  open.className = "primary-btn";
+  open.textContent = data && data.found ? "打开完整词条" : "直接查询";
+  open.onclick = (e) => { e.stopPropagation(); openSelPeekFull(); };
+  actions.appendChild(open);
+  if (view.reading) {
+    const copy = document.createElement("button");
+    copy.type = "button";
+    copy.className = "link-btn";
+    copy.textContent = "复制读音";
+    copy.onclick = (e) => {
+      e.stopPropagation();
+      writeClipboard(view.reading +
+        (view.accent != null ? "[" + view.accent + "]" : ""), "已复制读音");
+    };
+    actions.appendChild(copy);
+  }
+  el.appendChild(actions);
+  el.classList.remove("hidden");
+}
+
+async function openSelPeek(seg, chip) {
+  const el = selPeekEl();
+  if (!el || !seg || !seg.word) return;
+  const back = chip || null;
+  clearSelPeek(); // also bumps selPeekSeq
+  const seq = selPeekSeq;
+  selPeekWord = seg.word;
+  selPeekFullWord = seg.word;
+  selPeekReading = seg.reading;
+  selPeekAccent = seg.accent;
+  selPeekReturn = back;
+  renderSelPeek({
+    loading: true, word: seg.word, reading: seg.reading, accent: seg.accent,
+  });
+  positionSelPop();
+  el.focus({ preventScroll: true });
+  const params = new URLSearchParams({ q: seg.word });
+  if (state.ui.selectedTags.length) {
+    params.set("tags", state.ui.selectedTags.join(","));
+    params.set("tag_mode", "any");
+  }
+  applyScopeQuery(params);
+  const ac = new AbortController();
+  selPeekAbort = ac;
+  let data = null;
+  try {
+    const r = await fetch("/api/peek?" + params, { signal: ac.signal });
+    if (r.ok) data = await r.json();
+  } catch {}
+  if (seq !== selPeekSeq) return;
+  selPeekAbort = null;
+  renderSelPeek({
+    loading: false, word: seg.word, reading: seg.reading, accent: seg.accent, data,
+  });
+  positionSelPop();
+}
+
+function openSelPeekFull() {
+  const w = selPeekFullWord || selPeekWord;
+  if (!w) return;
+  hideSelBubble();
+  $("#query").value = w;
+  switchTab("search");
+  doSearch(w, { record: true, keepScroll: true, trailSource: "预览" });
 }
 
 async function loadSelReading(text) {
@@ -641,11 +898,7 @@ async function loadSelReading(text) {
   if (seq !== selReadSeq) return;
   const pop = selPopRoot(), el = selReadingEl();
   if (!pop || !el || pop.classList.contains("hidden")) return;
-  const label = TouitsuPitch.lemmaLabel(data && data.morphemes);
-  if (!label) return;
-  el.textContent = label;
-  el.title = label;
-  el.classList.remove("hidden");
+  if (!buildSelReading(data && data.morphemes)) return;
   positionSelPop();
 }
 
@@ -695,6 +948,27 @@ $("#sel-bubble").onclick = () => {
 if (selReadingEl()) {
   selReadingEl().addEventListener("mousedown", (e) => e.preventDefault());
 }
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  const trailPop = $("#trail-pop");
+  if (trailPop && !trailPop.classList.contains("hidden")) {
+    hideTrailPop();
+    return;
+  }
+  const pop = selPopRoot();
+  if (!pop || pop.classList.contains("hidden")) return;
+  const peek = selPeekEl();
+  if (peek && !peek.classList.contains("hidden")) {
+    hideSelPeek();
+    return;
+  }
+  const reading = selReadingEl();
+  if (reading && reading.classList.contains("expanded")) {
+    toggleSelRibbon(false);
+    return;
+  }
+  hideSelBubble();
+});
 document.addEventListener("mouseup", (e) => {
   if (e.target.closest && e.target.closest("#sel-pop, #sel-bubble")) return;
   setTimeout(() => {
@@ -1106,6 +1380,7 @@ async function doSearch(q, recordOrOpts = true, fromSelectionArg = false) {
     renderEmptyState();
     return;
   }
+  hideTrailPop();
   if (state.searchAbort) state.searchAbort.abort();
   const controller = new AbortController();
   state.searchAbort = controller;
@@ -1180,9 +1455,17 @@ async function doSearch(q, recordOrOpts = true, fromSelectionArg = false) {
   if (record) {
     state.ui.recents = TouitsuState.pushRecent(state.ui.recents, used);
     state.history = TouitsuHistory.push(state.history, used);
+    state.trail = TouitsuTrail.push(state.trail, {
+      word: used,
+      source: opts.trailSource || (fromSelection && q !== used ? q : ""),
+      kind: fromSelection ? "selection" : "lookup",
+    });
     saveUI();
     renderRecents();
     renderBreadcrumb();
+  } else if (!auto && !opts.trailJump) {
+    state.trail = TouitsuTrail.focus(state.trail, used);
+    renderTrailPopIfOpen();
   }
   if (used !== q) $("#query").value = used;
   renderResults(data);
@@ -1725,20 +2008,38 @@ function renderNoResult(q) {
   $("#results").appendChild(box);
 }
 
+let trailReturnFocus = null;
+
 function renderBreadcrumb() {
   const trail = $("#breadcrumb");
   if (!trail) return;
   trail.innerHTML = "";
   state.history.stack.forEach((w, i) => {
+    const current = i === state.history.index;
     const b = document.createElement("button");
-    b.className = "crumb" + (i === state.history.index ? " current" : "");
-    b.textContent = w;
-    b.onclick = () => {
-      state.history = { stack: state.history.stack, index: i };
-      $("#query").value = w;
-      renderBreadcrumb();
-      doSearch(w, { record: false, keepScroll: true });
-    };
+    b.className = "crumb" + (current ? " current" : "");
+    b.title = current ? "查看本次查词轨迹" : "回到：" + w;
+    const word = document.createElement("span");
+    word.className = "crumb-word";
+    word.textContent = w;
+    b.appendChild(word);
+    if (current) {
+      const caret = document.createElement("span");
+      caret.className = "crumb-caret";
+      caret.setAttribute("aria-hidden", "true");
+      caret.textContent = "▾";
+      b.appendChild(caret);
+      b.onclick = (e) => { e.stopPropagation(); toggleTrailPop(); };
+    } else {
+      b.onclick = () => {
+        hideTrailPop(false);
+        state.history = { stack: state.history.stack, index: i };
+        state.trail = TouitsuTrail.focus(state.trail, w);
+        $("#query").value = w;
+        renderBreadcrumb();
+        doSearch(w, { record: false, keepScroll: true, trailJump: true });
+      };
+    }
     trail.appendChild(b);
     if (i < state.history.stack.length - 1) {
       const sep = document.createElement("span");
@@ -1748,7 +2049,111 @@ function renderBreadcrumb() {
     }
   });
   updateFloatNav();
+  renderTrailPopIfOpen();
 }
+
+function positionTrailPop() {
+  const el = $("#trail-pop");
+  const crumb = document.querySelector("#breadcrumb .crumb.current");
+  if (!el || !crumb) return;
+  const r = crumb.getBoundingClientRect();
+  const w = el.offsetWidth, h = el.offsetHeight;
+  el.style.left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8)) + "px";
+  el.style.top = Math.max(8, Math.min(r.bottom + 6, window.innerHeight - h - 8)) + "px";
+}
+
+function renderTrailPop() {
+  const list = $("#trail-list");
+  if (!list) return;
+  list.textContent = "";
+  const rows = TouitsuTrail.ordered(state.trail);
+  if (!rows.length) {
+    const empty = document.createElement("div");
+    empty.className = "trail-empty";
+    empty.textContent = "本次会话还没有查词记录。";
+    list.appendChild(empty);
+    return;
+  }
+  rows.forEach((n) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "trail-node" + (n.id === state.trail.currentId ? " on" : "");
+    b.style.paddingLeft = (8 + n.depth * 14) + "px";
+    b.textContent = (n.depth ? "↳ " : "") + n.word;
+    if (n.source && n.source !== n.word) {
+      const s = document.createElement("span");
+      s.className = "trail-source";
+      s.textContent = "来自 " + n.source;
+      b.appendChild(s);
+    }
+    b.title = n.source ? "来自 " + n.source : "本次查询";
+    b.onclick = () => jumpTrailNode(n);
+    list.appendChild(b);
+  });
+}
+
+function renderTrailPopIfOpen() {
+  const el = $("#trail-pop");
+  if (!el || el.classList.contains("hidden")) return;
+  renderTrailPop();
+  positionTrailPop();
+}
+
+function toggleTrailPop(force) {
+  const el = $("#trail-pop");
+  if (!el) return;
+  const open = typeof force === "boolean"
+    ? force : el.classList.contains("hidden");
+  if (!open) { hideTrailPop(); return; }
+  trailReturnFocus = document.querySelector("#breadcrumb .crumb.current")
+    || document.activeElement;
+  renderTrailPop();
+  el.classList.remove("hidden");
+  positionTrailPop();
+  requestAnimationFrame(() => {
+    const on = $("#trail-list .trail-node.on") || $("#trail-list .trail-node");
+    if (on) on.focus({ preventScroll: true });
+  });
+}
+
+function hideTrailPop(restoreFocus = true) {
+  const el = $("#trail-pop");
+  if (!el || el.classList.contains("hidden")) return;
+  const wasInside = el.contains(document.activeElement);
+  el.classList.add("hidden");
+  const target = trailReturnFocus
+    || document.querySelector("#breadcrumb .crumb.current");
+  if ((restoreFocus || wasInside) && target && document.contains(target)) {
+    try { target.focus({ preventScroll: true }); } catch {}
+  }
+  trailReturnFocus = null;
+}
+
+function jumpTrailNode(node) {
+  hideTrailPop(false);
+  state.trail = TouitsuTrail.focusId(state.trail, node.id);
+  let idx = -1;
+  for (let i = state.history.stack.length - 1; i >= 0; i--) {
+    if (state.history.stack[i] === node.word) { idx = i; break; }
+  }
+  if (idx >= 0) {
+    state.history = { stack: state.history.stack.slice(0, idx + 1), index: idx };
+  } else {
+    state.history = TouitsuHistory.push(state.history, node.word);
+  }
+  $("#query").value = node.word;
+  renderBreadcrumb();
+  doSearch(node.word, { record: false, keepScroll: true, trailJump: true });
+}
+
+$("#trail-close").onclick = () => hideTrailPop();
+document.addEventListener("mousedown", (e) => {
+  const el = $("#trail-pop");
+  if (!el || el.classList.contains("hidden")) return;
+  if (e.target.closest && e.target.closest("#trail-pop, #breadcrumb .crumb.current")) return;
+  hideTrailPop(false);
+});
+window.addEventListener("scroll", () => hideTrailPop(false), { passive: true });
 function navTarget(delta) {
   if (delta < 0) return TouitsuHistory.canBack(state.history)
     ? state.history.stack[state.history.index - 1] : "";
@@ -2945,7 +3350,7 @@ function renderSettings() {
         dropSelReading();
       }
     }),
-    settingHint("开启后，划词气泡上方显示 UniDic 还原形的假名读音与音调（如 そうちょう[0]）；选中查词本身始终可用，缺少 UniDic/fugashi 时只隐藏读音胶囊。"),
+    settingHint("开启后，划词气泡上方显示 UniDic 还原形的假名读音与音调（如 そうちょう[0]）；点击胶囊可展开分词、单击内容词就地预览。选中查词本身始终可用，缺少 UniDic/fugashi 时只隐藏读音胶囊。"),
     settingsCheckbox(!!(search.unidic_lemma), "UniDic 词形还原（可选 reranker）", async (v) => {
       if (await postSetting("search.unidic_lemma", v)) toast(v ? "已启用 UniDic 词形还原" : "已关闭");
     }),
@@ -3399,6 +3804,7 @@ $("#tab-search").onclick = () => switchTab("search");
 $("#tab-manage").onclick = () => switchTab("manage");
 $("#tab-repair").onclick = () => switchTab("repair");
 function switchTab(name) {
+  hideTrailPop(false);
   ["search", "manage", "repair"].forEach((t) => {
     $("#tab-" + t).classList.toggle("active", name === t);
     $("#view-" + t).classList.toggle("hidden", name !== t);

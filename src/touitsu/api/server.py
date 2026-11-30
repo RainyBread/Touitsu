@@ -1234,6 +1234,62 @@ def create_app(
             "errors": errors,
         }
 
+    @app.get("/api/peek")
+    def api_peek(
+        q: str = Query(min_length=1),
+        tags: str = "",
+        tag_mode: str = "any",
+        groups: str = "",
+        dicts: str = "",
+        limit: int = 220,
+    ):
+        """One-lightweight-result preview for the selection token ribbon.
+
+        Returns plain text only (never dictionary HTML) so the parent page can
+        render a single Peek card without a sandboxed frame. It respects the
+        same scope filters as /api/lookup and picks the first enabled
+        dictionary in priority order.
+        """
+        tag_filter = _csv_list(tags)
+        group_filter = set(_csv_list(groups))
+        id_filter = set(_csv_list(dicts))
+        limit = max(80, min(int(limit), 400))
+        fallback = None
+        for d in get_dicts():
+            if not (
+                d["enabled"]
+                and d.get("available", True)
+                and (not id_filter or d["id"] in id_filter)
+                and catalog.tags_match(d["tags"], tag_filter, tag_mode)
+                and (not group_filter or group_filter & set(d["groups"]))
+            ):
+                continue
+            try:
+                hits = lookup.lookup_exact(d["mdx_path"], q, str(index_dir))
+            except Exception:
+                continue
+            if not hits:
+                continue
+            h = hits[0]
+            result = {
+                "query": q,
+                "found": True,
+                "key": h["key"],
+                "dict_id": d["id"],
+                "dict_name": d["name"],
+                "tags": d["tags"],
+                "snippet": html_to_snippet(h["html"], limit=limit),
+            }
+            # Prefer a definition dictionary over a pitch/audio-only entry;
+            # the reading and accent are already shown from UniDic above.
+            if "pitch" not in d["tags"]:
+                return result
+            if fallback is None:
+                fallback = result
+        if fallback is not None:
+            return fallback
+        return {"query": q, "found": False, "snippet": ""}
+
     @app.get("/api/suggest")
     def api_suggest(
         q: str = Query(min_length=1),

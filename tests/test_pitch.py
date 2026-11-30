@@ -27,8 +27,11 @@ def test_accent_data_restores_base_form_reading_and_pitch():
     assert m["lemma"] == "食べる"
     assert m["kana_base"] == "タベル"
     assert m["accent"] == "2"
+    assert m["c_form"] == "未然形-一般"
     assert accent_data("走った")["morphemes"][0]["kana_base"] == "ハシル"
     assert accent_data("美しかった")["morphemes"][0]["kana_base"] == "ウツクシイ"
+    # A dictionary-form kana surface with a kanji lemma is not "inflected".
+    assert accent_data("ある")["morphemes"][0]["c_form"].startswith("終止形")
 
 
 def test_accent_data_keeps_multi_value_accent():

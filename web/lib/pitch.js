@@ -63,6 +63,55 @@
   var CONTENT_POS = ["名詞", "動詞", "形容詞", "形状詞", "副詞", "連体詞",
     "接続詞", "感動詞", "接頭辞", "接尾辞"];
 
+  /* Normalized selection tokens for the ribbon. Content words keep their
+   * restored reading/accent and a lookup word (lemma when available);
+   * particles/auxiliaries stay as dimmed connectors in sentence order. */
+  function tokenSegments(morphemes) {
+    function clean(value) {
+      return value == null || value === "*" ? "" : String(value);
+    }
+    return (morphemes || []).map(function (m) {
+      if (!m) return null;
+      var surface = clean(m.surface);
+      var lemma = clean(m.lemma);
+      var reading = toHiragana(
+        clean(m.kana_base) || clean(m.kana) || clean(m.pron_base) || clean(m.pron)
+      );
+      var accent = m.accent;
+      if (accent == null && m.nucleus != null) accent = String(m.nucleus);
+      if (accent === "" || accent === "*") accent = null;
+      var content = CONTENT_POS.indexOf(m.pos1) >= 0;
+      var cForm = clean(m.c_form);
+      // Inflected = conjugated form, not merely an orthographic lemma variant
+      // (ある/有る and する/為る are dictionary forms and must not get 活).
+      var inflected = content && !!cForm && cForm !== "*" &&
+        cForm.indexOf("終止形") !== 0;
+      // What to look up when a ribbon chip is clicked:
+      // - kanji surface: the lemma (人/食べる/取り扱う);
+      // - katakana surface: the surface (アメリカ is not あめりか);
+      // - other kana: the base reading (さ→する, よかっ→よい, ある→ある),
+      //   which avoids wrong orthographic lemmas such as 為る→なる.
+      var hasKanji = /[㐀-鿿]/.test(surface);
+      var isKatakana = /^[゠-ヿ]+$/.test(surface);
+      var word;
+      if (hasKanji) word = lemma || surface || reading;
+      else if (isKatakana) word = surface || reading;
+      else word = reading || surface || lemma;
+      return {
+        surface: surface,
+        lemma: lemma,
+        word: word,
+        reading: reading,
+        accent: accent,
+        pos1: m.pos1 || "",
+        pos2: m.pos2 || "",
+        cForm: cForm,
+        content: content,
+        inflected: inflected,
+      };
+    }).filter(function (s) { return s && (s.surface || s.reading); });
+  }
+
   /* Restored (lemma) reading + pitch for a selection, e.g. たべる[2].
    * Uses UniDic kanaBase/accent rather than the inflected surface. Keep
    * every content word, including dependent verbs (する/いる/ある), so
@@ -70,17 +119,11 @@
    * particles and auxiliaries are still dropped. Words are separated by a
    * full-width space so long phrases can wrap in the capsule. */
   function lemmaLabel(morphemes) {
-    var parts = [];
-    (morphemes || []).forEach(function (m) {
-      if (!m || CONTENT_POS.indexOf(m.pos1) < 0) return;
-      var kana = toHiragana(m.kana_base || m.kana || m.pron_base || m.pron || "");
-      if (!kana) return;
-      var accent = m.accent;
-      if (accent == null && m.nucleus != null) accent = String(m.nucleus);
-      if (accent == null || accent === "" || accent === "*") parts.push(kana);
-      else parts.push(kana + "[" + accent + "]");
-    });
-    return parts.join("　");
+    return tokenSegments(morphemes).filter(function (s) {
+      return s.content && s.reading;
+    }).map(function (s) {
+      return s.accent == null ? s.reading : s.reading + "[" + s.accent + "]";
+    }).join("　");
   }
 
   return {
@@ -88,6 +131,7 @@
     pitchPattern: pitchPattern,
     typeLabel: typeLabel,
     toHiragana: toHiragana,
+    tokenSegments: tokenSegments,
     lemmaLabel: lemmaLabel,
   };
 });

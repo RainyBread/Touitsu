@@ -57,6 +57,18 @@ def test_lookup_entry_rewrite(client):
     assert "entry://" not in html
 
 
+def test_peek_returns_plain_first_hit(client):
+    r = client.get("/api/peek", params={"q": "猫"}).json()
+    assert r["found"] is True
+    assert r["key"] == "猫"
+    assert r["dict_name"] == "テスト辞典"
+    assert "cat" in r["snippet"]
+    assert "<" not in r["snippet"]
+    missing = client.get("/api/peek", params={"q": "存在しない"}).json()
+    assert missing["found"] is False
+    assert missing["snippet"] == ""
+
+
 def test_resource_mdd(client):
     did = client.get("/api/dictionaries").json()[0]["id"]
     r = client.get(f"/api/resource/{did}", params={"name": "audio/neko.mp3"})

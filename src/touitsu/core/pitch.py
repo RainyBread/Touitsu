@@ -70,6 +70,8 @@ def accent_data(
             "lemma": getattr(f, "lemma", None),
             "pos1": getattr(f, "pos1", None),
             "pos2": getattr(f, "pos2", None),
+            "c_type": getattr(f, "cType", None),
+            "c_form": getattr(f, "cForm", None),
             "pron": pron,
             "kana": kana,
             "pron_base": pron_base,
