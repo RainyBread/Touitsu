@@ -51,18 +51,18 @@ test("lemmaLabel keeps each independent content word's accent", () => {
     { surface: "猫", pos1: "名詞", pos2: "普通名詞", kana_base: "ネコ", accent: "1", nucleus: 1 },
     { surface: "が", pos1: "助詞", pos2: "格助詞", kana_base: "ガ", accent: null },
     { surface: "好き", pos1: "形状詞", pos2: "一般", kana_base: "スキ", accent: "2", nucleus: 2 },
-  ]), "ねこ[1]・すき[2]");
+  ]), "ねこ[1]　すき[2]");
 });
 
-test("lemmaLabel drops dependent verbs when a head remains", () => {
+test("lemmaLabel keeps dependent verbs for wider coverage", () => {
   assert.equal(P.lemmaLabel([
     { surface: "取り扱っ", pos1: "動詞", pos2: "一般", kana_base: "トリアツカウ", accent: "0,5" },
     { surface: "て", pos1: "助詞", pos2: "接続助詞", kana_base: "テ", accent: null },
     { surface: "いる", pos1: "動詞", pos2: "非自立可能", kana_base: "イル", accent: "0" },
-  ]), "とりあつかう[0,5]");
+  ]), "とりあつかう[0,5]　いる[0]");
 });
 
-test("lemmaLabel falls back to a lone dependent word and hides non-content text", () => {
+test("lemmaLabel handles a lone dependent word and hides non-content text", () => {
   assert.equal(P.lemmaLabel([
     { surface: "来", pos1: "動詞", pos2: "非自立可能", kana_base: "クル", accent: "1" },
     { surface: "た", pos1: "助動詞", pos2: "*", kana_base: "タ", accent: null },
@@ -72,4 +72,17 @@ test("lemmaLabel falls back to a lone dependent word and hides non-content text"
     { surface: "か", pos1: "助詞", pos2: "終助詞", kana_base: "カ", accent: null },
   ]), "");
   assert.equal(P.lemmaLabel([]), "");
+});
+
+test("lemmaLabel covers every content word in a phrase", () => {
+  assert.equal(P.lemmaLabel([
+    { surface: "人", pos1: "名詞", pos2: "普通名詞", kana_base: "ヒト", accent: "0" },
+    { surface: "を", pos1: "助詞", pos2: "格助詞", kana_base: "ヲ", accent: null },
+    { surface: "感動", pos1: "名詞", pos2: "普通名詞", kana_base: "カンドウ", accent: "0" },
+    { surface: "さ", pos1: "動詞", pos2: "非自立可能", kana_base: "スル", accent: "0" },
+    { surface: "せる", pos1: "助動詞", pos2: "*", kana_base: "セル", accent: null },
+    { surface: "所", pos1: "名詞", pos2: "普通名詞", kana_base: "トコロ", accent: "3,0" },
+    { surface: "が", pos1: "助詞", pos2: "格助詞", kana_base: "ガ", accent: null },
+    { surface: "ある", pos1: "動詞", pos2: "非自立可能", kana_base: "アル", accent: "1" },
+  ]), "ひと[0]　かんどう[0]　する[0]　ところ[3,0]　ある[1]");
 });

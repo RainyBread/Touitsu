@@ -64,18 +64,15 @@
     "接続詞", "感動詞", "接頭辞", "接尾辞"];
 
   /* Restored (lemma) reading + pitch for a selection, e.g. たべる[2].
-   * Uses UniDic kanaBase/accent rather than the inflected surface. A
-   * dependent verb (いる/ある/する) only shows when nothing else remains;
-   * particles and auxiliaries never do. Multiple content words are joined
-   * with ・ so each keeps its own accent number. */
+   * Uses UniDic kanaBase/accent rather than the inflected surface. Keep
+   * every content word, including dependent verbs (する/いる/ある), so
+   * phrases such as 人を感動させる所がある expose all five readings;
+   * particles and auxiliaries are still dropped. Words are separated by a
+   * full-width space so long phrases can wrap in the capsule. */
   function lemmaLabel(morphemes) {
-    var content = (morphemes || []).filter(function (m) {
-      return m && CONTENT_POS.indexOf(m.pos1) >= 0;
-    });
-    var heads = content.filter(function (m) { return m.pos2 !== "非自立可能"; });
-    var use = heads.length ? heads : content;
     var parts = [];
-    use.forEach(function (m) {
+    (morphemes || []).forEach(function (m) {
+      if (!m || CONTENT_POS.indexOf(m.pos1) < 0) return;
       var kana = toHiragana(m.kana_base || m.kana || m.pron_base || m.pron || "");
       if (!kana) return;
       var accent = m.accent;
@@ -83,7 +80,7 @@
       if (accent == null || accent === "" || accent === "*") parts.push(kana);
       else parts.push(kana + "[" + accent + "]");
     });
-    return parts.join("・");
+    return parts.join("　");
   }
 
   return {

@@ -66,7 +66,7 @@ notes: UI smoke covered setup/settings/manage multi-select/dict detail/search su
 | 候选滚动/点击 | hover 不滚动候选；只调列表 `scrollTop`；mousedown 保留输入焦点后点击可查询 | CDP 真实鼠标事件 |
 | Wikitionary 样式 | 完整 `<style>` 保留，未闭合 style 尾部才丢弃 | `frame.test.js` + srcdoc 检查 |
 | 音调丢失 | 显式选择但缺失的 MeCab 后端回退 fugashi；pitch 卡片恢复 | `test_readings.py` fallback + `/api/pitch` 200 |
-| 选中读音胶囊 | 设置默认关；开启后白底黑字位于「查」上方；显示 UniDic 原形假名+音调（`たべる[2]`、`そうちょう[0]`）；多内容词 `・` 分隔；无内容词/无 UniDic 隐藏；点击胶囊不清选区 | `pitch.test.js`/`searchstate.test.js` + `test_pitch.py`；CDP 父页与 iframe 真实划词 |
+| 选中读音胶囊 | 设置默认关；开启后白底黑字位于「查」上方；显示 UniDic 原形假名+音调（`たべる[2]`、`そうちょう[0]`）；覆盖全部内容词（`人を感動させる所がある` → `ひと[0]　かんどう[0]　する[0]　ところ[3,0]　ある[1]`），空格分隔；长内容换行不省略；无内容词/无 UniDic 隐藏；点击胶囊不清选区 | `pitch.test.js`/`searchstate.test.js` + `test_pitch.py`；CDP 父页与 iframe 真实划词、390px 长标签换行 |
 
 ### 2026-11-27 补充基线
 
