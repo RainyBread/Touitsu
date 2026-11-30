@@ -595,8 +595,11 @@ let selRect = null;
 let selReadSeq = 0;
 let selReadAbort = null;
 
+function selPopRoot() { return $("#sel-pop") || $("#sel-bubble"); }
+function selReadingEl() { return $("#sel-reading"); }
+
 function positionSelPop() {
-  const pop = $("#sel-pop");
+  const pop = selPopRoot();
   if (!pop || !selRect || pop.classList.contains("hidden")) return;
   const pw = pop.offsetWidth, ph = pop.offsetHeight, margin = 8;
   const rect = selRect;
@@ -613,11 +616,15 @@ function positionSelPop() {
 function clearSelReading() {
   selReadSeq += 1;
   if (selReadAbort) { selReadAbort.abort(); selReadAbort = null; }
-  const el = $("#sel-reading");
+  const el = selReadingEl();
   if (el) { el.textContent = ""; el.title = ""; el.classList.add("hidden"); }
 }
 
 async function loadSelReading(text) {
+  if (!selReadingEl()) return; // older HTML: keep select-to-lookup working
+  if (typeof TouitsuPitch === "undefined" || typeof TouitsuPitch.lemmaLabel !== "function") {
+    return; // stale lib/pitch.js: leave the lookup bubble alone
+  }
   const seq = selReadSeq;
   const ac = new AbortController();
   selReadAbort = ac;
@@ -632,7 +639,7 @@ async function loadSelReading(text) {
     if (selReadAbort === ac) selReadAbort = null;
   }
   if (seq !== selReadSeq) return;
-  const pop = $("#sel-pop"), el = $("#sel-reading");
+  const pop = selPopRoot(), el = selReadingEl();
   if (!pop || !el || pop.classList.contains("hidden")) return;
   const label = TouitsuPitch.lemmaLabel(data && data.morphemes);
   if (!label) return;
@@ -653,7 +660,9 @@ function showSelBubble(text, rect) {
   b.textContent = "查 「" + text.slice(0, 12) + "」";
   b.dataset.word = text;
   clearSelReading();
-  $("#sel-pop").classList.remove("hidden");
+  b.classList.remove("hidden");
+  const pop = $("#sel-pop");
+  if (pop) pop.classList.remove("hidden");
   positionSelPop();
   if (state.ui.selectionReading) loadSelReading(text);
 }
@@ -666,9 +675,11 @@ function selectionRect() {
   return { left: lastMouse.x, top: lastMouse.y, right: lastMouse.x, bottom: lastMouse.y, width: 0, height: 0 };
 }
 function hideSelBubble() {
-  const pop = $("#sel-pop");
+  const pop = selPopRoot();
   if (!pop || pop.classList.contains("hidden")) return;
   pop.classList.add("hidden");
+  const b = $("#sel-bubble");
+  if (b) b.classList.add("hidden");
   selRect = null;
   clearSelReading();
 }
@@ -681,9 +692,11 @@ $("#sel-bubble").onclick = () => {
     record: true, fromSelection: true, trim: true, keepScroll: true,
   });
 };
-$("#sel-reading").addEventListener("mousedown", (e) => e.preventDefault());
+if (selReadingEl()) {
+  selReadingEl().addEventListener("mousedown", (e) => e.preventDefault());
+}
 document.addEventListener("mouseup", (e) => {
-  if (e.target.closest && e.target.closest("#sel-pop")) return;
+  if (e.target.closest && e.target.closest("#sel-pop, #sel-bubble")) return;
   setTimeout(() => {
     const sel = window.getSelection ? String(window.getSelection()) : "";
     const t = TouitsuState.cleanSelection(sel);
@@ -2897,8 +2910,6 @@ function renderSettings() {
   // Select values are strings; normalize the boolean options.
   [...scriptSel.options].forEach((o) => { o.value = o.textContent.startsWith("兼容") ? "true" : "false"; });
   netNodes.push(settingsLine("词典脚本", scriptSel));
-  body.appendChild(settingsSection("网络与连接", netNodes));
-
   const searchNodes = [
     settingsLine("默认匹配模式", settingsSelect(
       [["full", "智能"], ["prefix", "前方"], ["suffix", "后方"], ["content", "正文（需建索引）"]],
@@ -2929,11 +2940,12 @@ function renderSettings() {
       saveUI();
       if (v) {
         const w = $("#sel-bubble").dataset.word;
-        if (w && !$("#sel-pop").classList.contains("hidden")) loadSelReading(w);
+        if (w && !selPopRoot().classList.contains("hidden")) loadSelReading(w);
       } else {
         dropSelReading();
       }
     }),
+    settingHint("开启后，划词气泡上方显示 UniDic 还原形的假名读音与音调（如 そうちょう[0]）；选中查词本身始终可用，缺少 UniDic/fugashi 时只隐藏读音胶囊。"),
     settingsCheckbox(!!(search.unidic_lemma), "UniDic 词形还原（可选 reranker）", async (v) => {
       if (await postSetting("search.unidic_lemma", v)) toast(v ? "已启用 UniDic 词形还原" : "已关闭");
     }),
@@ -2969,6 +2981,7 @@ function renderSettings() {
     }
   ));
   body.appendChild(settingsSection("搜索", searchNodes));
+  body.appendChild(settingsSection("网络与连接", netNodes));
 
   body.appendChild(settingsSection("Anki 导出", [
     settingsCheckbox(state.ui.ankiAudio, "导出时包含音频（生成 ZIP，含 media/ 文件夹）", (v) => {

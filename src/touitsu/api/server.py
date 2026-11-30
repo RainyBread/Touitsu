@@ -366,6 +366,18 @@ def create_app(
     app.state.index_dir = str(index_dir)
     app.state.source_dirs = source_dirs
 
+    @app.middleware("http")
+    async def revalidate_web_assets(request, call_next):
+        # The web UI is edited in place while the server keeps running. Without
+        # an explicit Cache-Control, browsers apply heuristic freshness and can
+        # keep an old app.js next to a new index.html (or vice versa), which
+        # leaves select-to-lookup and new settings silently missing. Make every
+        # non-API response revalidate via its ETag/Last-Modified.
+        response = await call_next(request)
+        if not request.url.path.startswith("/api/") and response.status_code < 400:
+            response.headers.setdefault("Cache-Control", "no-cache")
+        return response
+
     net_cfg = config.get_config(config_path)["network"]
     network_mode = net_cfg["mode"]
     app.state.network_mode = network_mode

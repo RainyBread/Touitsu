@@ -161,6 +161,8 @@ MDX_REAL_ASSETS=1 TOUITSU_DATA_DIR=data python -m pytest tests/test_real_assets.
 | 词典脚本不执行 | 这是默认严格模式；确认可信后在设置切兼容模式或单词典覆盖 |
 | 读音/音调不可用 | `pip install fugashi`，设置中选择 UniDic 文件夹（含 sys.dic/dicrc） |
 | 词典库移除后重启又出现 | 旧版本无 tombstone；升级后使用“已移除词典”恢复/允许重新发现，或检查 data 备份 |
+| 更新后设置项/按钮没出现，或划词气泡消失 | 浏览器缓存了旧的 app.js；`Ctrl+F5` 强制刷新一次。新版静态资源带 `?v=`，服务器对非 API 响应返回 `Cache-Control: no-cache`，之后正常刷新会重新校验 |
+| 选中读音胶囊不显示 | 设置 → 搜索开启“选中文字显示日语读音”；需要可用的 UniDic/fugashi；助词等无内容词不显示。选中查词本身仍可用 |
 | 局域网手机打不开 | 检查防火墙、IP、`network.mode=lan`；应用不广播 mDNS，`.local` 仅建议名 |
 
 ## 工程结构
