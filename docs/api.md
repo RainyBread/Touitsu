@@ -38,6 +38,10 @@
 - `GET /api/suggest?q=&limit=&tags=&tag_mode=&groups=&dicts=`
   - 返回 `items[{key,kind:exact|reading|deinflect|prefix,dict_count,dict_name,trace}]`、`total_enabled`、`errors`。
   - deinflect 候选一次性批量解析（不再截断前 5 个）；长使役受身可命中词典形。
+- `GET /api/pitch?q=`
+  - UniDic 读音/音调提取；返回 `available`、`word`、`morphemes[{surface,lemma,pos1,pos2,pron,kana,pron_base,kana_base,nucleus,accent}]`。
+  - `kana_base`/`pron_base` 为原形假名/发音；`accent` 保留 `0,5` 这类 UniDic 多值，`nucleus` 仅在可解析为纯整数时有值（供音调曲线使用）。
+  - 缺 fugashi/UniDic 时 `available=false`、`morphemes=[]`；不影响基础查词。
 - `GET /api/ranking/frequency?words=<newline>&q=&limit=`
   - `enabled/built/items[{headword,count,corpus_count,corpus_rank,corpus_source}]/total_enabled/corpus`；`corpus_sort` 指示是否启用语料排序。
 - `GET /api/corpus/status`：语料词频 `built/words/source/updated_at`。

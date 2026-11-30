@@ -591,19 +591,71 @@ function toast(msg) {
 
 let lastMouse = { x: 0, y: 0 };
 document.addEventListener("mousemove", (e) => { lastMouse = { x: e.clientX, y: e.clientY }; });
+let selRect = null;
+let selReadSeq = 0;
+let selReadAbort = null;
+
+function positionSelPop() {
+  const pop = $("#sel-pop");
+  if (!pop || !selRect || pop.classList.contains("hidden")) return;
+  const pw = pop.offsetWidth, ph = pop.offsetHeight, margin = 8;
+  const rect = selRect;
+  let left = rect.left + rect.width / 2 - pw / 2;
+  left = Math.max(margin, Math.min(left, window.innerWidth - pw - margin));
+  const bottom = rect.bottom != null ? rect.bottom : rect.top + (rect.height || 0);
+  let top = rect.top - ph - margin; // prefer above the selection
+  if (top < margin) top = bottom + margin; // flip below on collision
+  top = Math.max(margin, Math.min(top, window.innerHeight - ph - margin));
+  pop.style.left = left + "px";
+  pop.style.top = top + "px";
+}
+
+function clearSelReading() {
+  selReadSeq += 1;
+  if (selReadAbort) { selReadAbort.abort(); selReadAbort = null; }
+  const el = $("#sel-reading");
+  if (el) { el.textContent = ""; el.title = ""; el.classList.add("hidden"); }
+}
+
+async function loadSelReading(text) {
+  const seq = selReadSeq;
+  const ac = new AbortController();
+  selReadAbort = ac;
+  let data;
+  try {
+    const r = await fetch("/api/pitch?q=" + encodeURIComponent(text), { signal: ac.signal });
+    if (!r.ok) return;
+    data = await r.json();
+  } catch {
+    return;
+  } finally {
+    if (selReadAbort === ac) selReadAbort = null;
+  }
+  if (seq !== selReadSeq) return;
+  const pop = $("#sel-pop"), el = $("#sel-reading");
+  if (!pop || !el || pop.classList.contains("hidden")) return;
+  const label = TouitsuPitch.lemmaLabel(data && data.morphemes);
+  if (!label) return;
+  el.textContent = label;
+  el.title = label;
+  el.classList.remove("hidden");
+  positionSelPop();
+}
+
+function dropSelReading() {
+  clearSelReading();
+  positionSelPop();
+}
+
 function showSelBubble(text, rect) {
+  selRect = rect || selectionRect();
   const b = $("#sel-bubble");
   b.textContent = "查 「" + text.slice(0, 12) + "」";
   b.dataset.word = text;
-  b.classList.remove("hidden");
-  const bw = b.offsetWidth, bh = b.offsetHeight, margin = 8;
-  let left = rect.left + rect.width / 2 - bw / 2;
-  left = Math.max(margin, Math.min(left, window.innerWidth - bw - margin));
-  let top = rect.top - bh - margin; // prefer above the selection
-  if (top < margin) top = rect.bottom + margin; // flip below on collision
-  top = Math.max(margin, Math.min(top, window.innerHeight - bh - margin));
-  b.style.left = left + "px";
-  b.style.top = top + "px";
+  clearSelReading();
+  $("#sel-pop").classList.remove("hidden");
+  positionSelPop();
+  if (state.ui.selectionReading) loadSelReading(text);
 }
 function selectionRect() {
   const sel = window.getSelection ? window.getSelection() : null;
@@ -613,7 +665,13 @@ function selectionRect() {
   }
   return { left: lastMouse.x, top: lastMouse.y, right: lastMouse.x, bottom: lastMouse.y, width: 0, height: 0 };
 }
-function hideSelBubble() { $("#sel-bubble").classList.add("hidden"); }
+function hideSelBubble() {
+  const pop = $("#sel-pop");
+  if (!pop || pop.classList.contains("hidden")) return;
+  pop.classList.add("hidden");
+  selRect = null;
+  clearSelReading();
+}
 $("#sel-bubble").onclick = () => {
   const w = $("#sel-bubble").dataset.word;
   hideSelBubble();
@@ -623,8 +681,9 @@ $("#sel-bubble").onclick = () => {
     record: true, fromSelection: true, trim: true, keepScroll: true,
   });
 };
+$("#sel-reading").addEventListener("mousedown", (e) => e.preventDefault());
 document.addEventListener("mouseup", (e) => {
-  if (e.target.closest && e.target.closest("#sel-bubble")) return;
+  if (e.target.closest && e.target.closest("#sel-pop")) return;
   setTimeout(() => {
     const sel = window.getSelection ? String(window.getSelection()) : "";
     const t = TouitsuState.cleanSelection(sel);
@@ -2864,6 +2923,16 @@ function renderSettings() {
       saveUI();
       applySuggestMode();
       updateSuggestInputState();
+    }),
+    settingsCheckbox(state.ui.selectionReading, "选中文字显示日语读音（UniDic 原形假名 + 音调）", (v) => {
+      state.ui.selectionReading = v;
+      saveUI();
+      if (v) {
+        const w = $("#sel-bubble").dataset.word;
+        if (w && !$("#sel-pop").classList.contains("hidden")) loadSelReading(w);
+      } else {
+        dropSelReading();
+      }
     }),
     settingsCheckbox(!!(search.unidic_lemma), "UniDic 词形还原（可选 reranker）", async (v) => {
       if (await postSetting("search.unidic_lemma", v)) toast(v ? "已启用 UniDic 词形还原" : "已关闭");

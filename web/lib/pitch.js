@@ -50,5 +50,47 @@
     return "中高";
   }
 
-  return { splitMorae: splitMorae, pitchPattern: pitchPattern, typeLabel: typeLabel };
+  /* Katakana reading (UniDic kana/kanaBase) -> hiragana for display. */
+  function toHiragana(text) {
+    return Array.from(text || "").map(function (ch) {
+      var code = ch.charCodeAt(0);
+      return code >= 0x30a1 && code <= 0x30f6
+        ? String.fromCharCode(code - 0x60)
+        : ch;
+    }).join("");
+  }
+
+  var CONTENT_POS = ["名詞", "動詞", "形容詞", "形状詞", "副詞", "連体詞",
+    "接続詞", "感動詞", "接頭辞", "接尾辞"];
+
+  /* Restored (lemma) reading + pitch for a selection, e.g. たべる[2].
+   * Uses UniDic kanaBase/accent rather than the inflected surface. A
+   * dependent verb (いる/ある/する) only shows when nothing else remains;
+   * particles and auxiliaries never do. Multiple content words are joined
+   * with ・ so each keeps its own accent number. */
+  function lemmaLabel(morphemes) {
+    var content = (morphemes || []).filter(function (m) {
+      return m && CONTENT_POS.indexOf(m.pos1) >= 0;
+    });
+    var heads = content.filter(function (m) { return m.pos2 !== "非自立可能"; });
+    var use = heads.length ? heads : content;
+    var parts = [];
+    use.forEach(function (m) {
+      var kana = toHiragana(m.kana_base || m.kana || m.pron_base || m.pron || "");
+      if (!kana) return;
+      var accent = m.accent;
+      if (accent == null && m.nucleus != null) accent = String(m.nucleus);
+      if (accent == null || accent === "" || accent === "*") parts.push(kana);
+      else parts.push(kana + "[" + accent + "]");
+    });
+    return parts.join("・");
+  }
+
+  return {
+    splitMorae: splitMorae,
+    pitchPattern: pitchPattern,
+    typeLabel: typeLabel,
+    toHiragana: toHiragana,
+    lemmaLabel: lemmaLabel,
+  };
 });

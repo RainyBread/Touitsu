@@ -1,6 +1,6 @@
 # 可测验收指标
 
-> 更新：2026-11-27 ｜ 替代“文档已交付”的口径；每次发布按此表记录结果。
+> 更新：2026-11-30 ｜ 替代“文档已交付”的口径；每次发布按此表记录结果。
 
 | 指标 | 目标 | 验证 |
 |---|---|---|
@@ -66,6 +66,7 @@ notes: UI smoke covered setup/settings/manage multi-select/dict detail/search su
 | 候选滚动/点击 | hover 不滚动候选；只调列表 `scrollTop`；mousedown 保留输入焦点后点击可查询 | CDP 真实鼠标事件 |
 | Wikitionary 样式 | 完整 `<style>` 保留，未闭合 style 尾部才丢弃 | `frame.test.js` + srcdoc 检查 |
 | 音调丢失 | 显式选择但缺失的 MeCab 后端回退 fugashi；pitch 卡片恢复 | `test_readings.py` fallback + `/api/pitch` 200 |
+| 选中读音胶囊 | 设置默认关；开启后白底黑字位于「查」上方；显示 UniDic 原形假名+音调（`たべる[2]`、`そうちょう[0]`）；多内容词 `・` 分隔；无内容词/无 UniDic 隐藏；点击胶囊不清选区 | `pitch.test.js`/`searchstate.test.js` + `test_pitch.py`；CDP 父页与 iframe 真实划词 |
 
 ### 2026-11-27 补充基线
 

@@ -9,6 +9,7 @@ test("defaults are sane and persistent features stay off", () => {
   assert.equal(d.matchMode, "full");
   assert.equal(d.autoSearch, false);
   assert.equal(d.inlineSuggest, false);
+  assert.equal(d.selectionReading, false);
   assert.equal(d.advancedOpen, null);
   assert.equal(d.advancedTouched, false);
   assert.equal(d.group, "");
@@ -27,6 +28,8 @@ test("normalizeState keeps explicit group and single-dictionary scope separate",
   assert.equal(S.normalizeState({ dictFilter: 5 }).dictFilter, "");
   assert.equal(S.normalizeState({ ankiAudio: true }).ankiAudio, true);
   assert.equal(S.normalizeState({ ankiAudio: "yes" }).ankiAudio, false);
+  assert.equal(S.normalizeState({ selectionReading: true }).selectionReading, true);
+  assert.equal(S.normalizeState({ selectionReading: "yes" }).selectionReading, false);
 });
 
 test("normalizeState migrates old tagMode to multi and keeps valid fields", () => {

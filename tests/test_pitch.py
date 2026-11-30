@@ -15,6 +15,27 @@ def test_accent_data_cat():
     m = data["morphemes"][0]
     assert m["pron"] == "ネコ"
     assert m["nucleus"] == 1  # 頭高
+    assert m["kana_base"] == "ネコ"
+    assert m["lemma"] == "猫"
+    assert m["pos1"] == "名詞"
+    assert m["accent"] == "1"
+
+
+def test_accent_data_restores_base_form_reading_and_pitch():
+    # The UI shows the dictionary form, not the inflected surface.
+    m = accent_data("食べさせられた")["morphemes"][0]
+    assert m["lemma"] == "食べる"
+    assert m["kana_base"] == "タベル"
+    assert m["accent"] == "2"
+    assert accent_data("走った")["morphemes"][0]["kana_base"] == "ハシル"
+    assert accent_data("美しかった")["morphemes"][0]["kana_base"] == "ウツクシイ"
+
+
+def test_accent_data_keeps_multi_value_accent():
+    # UniDic represents some words with more than one accepted accent.
+    m = accent_data("取り扱う")["morphemes"][0]
+    assert m["accent"] == "0,5"
+    assert m["nucleus"] is None
 
 
 def test_accent_data_hashi():

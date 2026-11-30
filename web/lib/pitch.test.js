@@ -29,3 +29,47 @@ test("typeLabel", () => {
 test("unknown nucleus yields empty pattern", () => {
   assert.deepEqual(P.pitchPattern(2, null), []);
 });
+
+test("toHiragana converts katakana readings and keeps long vowels", () => {
+  assert.equal(P.toHiragana("ソウチョウ"), "そうちょう");
+  assert.equal(P.toHiragana("トーキョー"), "とーきょー");
+  assert.equal(P.toHiragana("ヴァイオリン"), "ゔぁいおりん");
+  assert.equal(P.toHiragana(""), "");
+});
+
+test("lemmaLabel uses the restored form's kanaBase and accent", () => {
+  assert.equal(P.lemmaLabel([
+    { surface: "食べ", lemma: "食べる", pos1: "動詞", pos2: "一般",
+      kana_base: "タベル", accent: "2", nucleus: 2 },
+    { surface: "させ", pos1: "助動詞", pos2: "*", kana_base: "サセル", accent: null },
+    { surface: "た", pos1: "助動詞", pos2: "*", kana_base: "タ", accent: null },
+  ]), "たべる[2]");
+});
+
+test("lemmaLabel keeps each independent content word's accent", () => {
+  assert.equal(P.lemmaLabel([
+    { surface: "猫", pos1: "名詞", pos2: "普通名詞", kana_base: "ネコ", accent: "1", nucleus: 1 },
+    { surface: "が", pos1: "助詞", pos2: "格助詞", kana_base: "ガ", accent: null },
+    { surface: "好き", pos1: "形状詞", pos2: "一般", kana_base: "スキ", accent: "2", nucleus: 2 },
+  ]), "ねこ[1]・すき[2]");
+});
+
+test("lemmaLabel drops dependent verbs when a head remains", () => {
+  assert.equal(P.lemmaLabel([
+    { surface: "取り扱っ", pos1: "動詞", pos2: "一般", kana_base: "トリアツカウ", accent: "0,5" },
+    { surface: "て", pos1: "助詞", pos2: "接続助詞", kana_base: "テ", accent: null },
+    { surface: "いる", pos1: "動詞", pos2: "非自立可能", kana_base: "イル", accent: "0" },
+  ]), "とりあつかう[0,5]");
+});
+
+test("lemmaLabel falls back to a lone dependent word and hides non-content text", () => {
+  assert.equal(P.lemmaLabel([
+    { surface: "来", pos1: "動詞", pos2: "非自立可能", kana_base: "クル", accent: "1" },
+    { surface: "た", pos1: "助動詞", pos2: "*", kana_base: "タ", accent: null },
+  ]), "くる[1]");
+  assert.equal(P.lemmaLabel([
+    { surface: "です", pos1: "助動詞", pos2: "*", kana_base: "デス", accent: null },
+    { surface: "か", pos1: "助詞", pos2: "終助詞", kana_base: "カ", accent: null },
+  ]), "");
+  assert.equal(P.lemmaLabel([]), "");
+});
