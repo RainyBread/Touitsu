@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 from mdict_utils.base.writemdict import MDictWriter
 
-from touitsu.api.server import create_app, html_to_snippet, rewrite_html, rewrite_css_urls
+from touitsu.api.server import create_app, html_to_snippet, peek_rank, rewrite_html, rewrite_css_urls
 
 
 @pytest.fixture()
@@ -64,9 +64,24 @@ def test_peek_returns_plain_first_hit(client):
     assert r["dict_name"] == "テスト辞典"
     assert "cat" in r["snippet"]
     assert "<" not in r["snippet"]
+    assert r["default_dict_id"] == r["dict_id"]
+    assert len(r["results"]) == 1
+    assert r["results"][0]["dict_name"] == "テスト辞典"
     missing = client.get("/api/peek", params={"q": "存在しない"}).json()
     assert missing["found"] is False
     assert missing["snippet"] == ""
+    assert missing["results"] == []
+
+
+def test_peek_rank_prefers_learner_dictionaries():
+    assert peek_rank(["ja_zh", "dual"]) < peek_rank(["ja_ja"])
+    assert peek_rank(["ja_ja"]) < peek_rank(["kanji"])
+    assert peek_rank(["kanji"]) < peek_rank(["grammar"])
+    assert peek_rank(["grammar"]) < peek_rank(["thesaurus"])
+    assert peek_rank(["thesaurus"]) < peek_rank(["pitch"])
+    # An accent dictionary is still a pitch source even when tagged ja_ja.
+    assert peek_rank(["pitch", "ja_ja"]) == peek_rank(["pitch"])
+    assert peek_rank([]) > peek_rank(["pitch"])
 
 
 def test_resource_mdd(client):

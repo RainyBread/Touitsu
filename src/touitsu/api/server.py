@@ -96,6 +96,30 @@ def html_to_snippet(html: str, limit: int = 160) -> str:
     return re.sub(r"\s+", " ", text).strip()[:limit]
 
 
+def peek_rank(tags) -> int:
+    """Default dictionary preference for the selection Peek card.
+
+    Chinese-Japanese / dual-language dictionaries first, then Japanese
+    definitions, then character/etymology/other, then grammar/thesaurus;
+    accent-only dictionaries last. Reading and pitch already come from
+    UniDic, so a pitch entry is the least useful first preview.
+    """
+    t = set(tags or [])
+    if t & {"ja_zh", "dual"}:
+        return 0
+    if "ja_ja" in t and "pitch" not in t:
+        return 1
+    if t & {"zh_ja", "kanji", "etymology", "other"}:
+        return 2
+    if "grammar" in t:
+        return 3
+    if "thesaurus" in t:
+        return 4
+    if "pitch" in t:
+        return 5
+    return 6
+
+
 def rewrite_css_urls(css: str, dict_id: str) -> str:
     """Rewrite relative url() refs in dictionary CSS to the resource endpoint.
 
@@ -1254,7 +1278,7 @@ def create_app(
         group_filter = set(_csv_list(groups))
         id_filter = set(_csv_list(dicts))
         limit = max(80, min(int(limit), 400))
-        fallback = None
+        results = []
         for d in get_dicts():
             if not (
                 d["enabled"]
@@ -1271,24 +1295,29 @@ def create_app(
             if not hits:
                 continue
             h = hits[0]
-            result = {
-                "query": q,
-                "found": True,
+            results.append({
                 "key": h["key"],
                 "dict_id": d["id"],
                 "dict_name": d["name"],
                 "tags": d["tags"],
                 "snippet": html_to_snippet(h["html"], limit=limit),
-            }
-            # Prefer a definition dictionary over a pitch/audio-only entry;
-            # the reading and accent are already shown from UniDic above.
-            if "pitch" not in d["tags"]:
-                return result
-            if fallback is None:
-                fallback = result
-        if fallback is not None:
-            return fallback
-        return {"query": q, "found": False, "snippet": ""}
+            })
+            if len(results) >= 30:
+                break
+        if not results:
+            return {"query": q, "found": False, "snippet": "", "results": []}
+        default = min(results, key=lambda r: peek_rank(r["tags"]))
+        return {
+            "query": q,
+            "found": True,
+            "key": default["key"],
+            "dict_id": default["dict_id"],
+            "dict_name": default["dict_name"],
+            "tags": default["tags"],
+            "snippet": default["snippet"],
+            "default_dict_id": default["dict_id"],
+            "results": results,
+        }
 
     @app.get("/api/suggest")
     def api_suggest(

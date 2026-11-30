@@ -603,6 +603,7 @@ let selPeekFullWord = "";
 let selPeekReading = "";
 let selPeekAccent = null;
 let selPeekReturn = null;
+let selPeekView = null;
 
 function selPopRoot() { return $("#sel-pop") || $("#sel-bubble"); }
 function selReadingEl() { return $("#sel-reading"); }
@@ -633,6 +634,7 @@ function clearSelPeek() {
   selPeekReading = "";
   selPeekAccent = null;
   selPeekReturn = null;
+  selPeekView = null;
 }
 
 function hideSelPeek() {
@@ -759,13 +761,20 @@ function toggleSelRibbon(force) {
 function renderSelPeek(view) {
   const el = selPeekEl();
   if (!el) return;
+  selPeekView = view;
   el.tabIndex = -1;
   el.textContent = "";
+  const results = view.results || [];
+  const selected = results.find((r) => r.dict_id === view.selectedId)
+    || results[0] || null;
+  const data = view.data;
+  const found = !!(selected || (data && data.found));
+  const wordText = (selected && selected.key) || (data && data.key) || view.word;
   const head = document.createElement("div");
   head.className = "sel-peek-head";
   const word = document.createElement("span");
   word.className = "sel-peek-word";
-  word.textContent = (view.data && view.data.found && view.data.key) || view.word;
+  word.textContent = wordText;
   const close = document.createElement("button");
   close.type = "button";
   close.className = "sel-peek-close";
@@ -790,21 +799,46 @@ function renderSelPeek(view) {
     el.classList.remove("hidden");
     return;
   }
-  const data = view.data;
-  if (!data || !data.found) {
+  if (!found) {
+    selPeekFullWord = view.word;
     const miss = document.createElement("div");
     miss.className = "sel-peek-text";
     miss.textContent = `未在已启用词典中找到「${view.word}」。`;
     el.appendChild(miss);
   } else {
-    selPeekFullWord = data.key || view.word;
+    selPeekFullWord = (selected && selected.key) || view.word;
     const text = document.createElement("div");
     text.className = "sel-peek-text";
-    text.textContent = data.snippet || "（无预览文本）";
+    text.textContent = (selected && selected.snippet)
+      || (data && data.snippet) || "（无预览文本）";
     el.appendChild(text);
     const meta = document.createElement("div");
     meta.className = "sel-peek-meta";
-    meta.textContent = (data.dict_name || "").trim();
+    if (results.length > 1) {
+      const pick = document.createElement("select");
+      pick.className = "sel-peek-dict";
+      pick.setAttribute("aria-label", "选择预览词典");
+      results.forEach((r) => {
+        pick.appendChild(new Option((r.dict_name || "").trim(), r.dict_id));
+      });
+      if (selected) pick.value = selected.dict_id;
+      pick.onchange = () => {
+        const chosen = results.find((r) => r.dict_id === pick.value);
+        if (!chosen) return;
+        view.selectedId = chosen.dict_id;
+        selPeekFullWord = chosen.key || view.word;
+        const wordEl = el.querySelector(".sel-peek-word");
+        if (wordEl) wordEl.textContent = chosen.key || view.word;
+        const textEl = el.querySelector(".sel-peek-text");
+        if (textEl) textEl.textContent = chosen.snippet || "（无预览文本）";
+        positionSelPop();
+      };
+      meta.appendChild(pick);
+    } else if (selected) {
+      meta.textContent = (selected.dict_name || "").trim();
+    } else if (data) {
+      meta.textContent = (data.dict_name || "").trim();
+    }
     el.appendChild(meta);
   }
   const actions = document.createElement("div");
@@ -812,7 +846,7 @@ function renderSelPeek(view) {
   const open = document.createElement("button");
   open.type = "button";
   open.className = "primary-btn";
-  open.textContent = data && data.found ? "打开完整词条" : "直接查询";
+  open.textContent = found ? "打开完整词条" : "直接查询";
   open.onclick = (e) => { e.stopPropagation(); openSelPeekFull(); };
   actions.appendChild(open);
   if (view.reading) {
@@ -844,6 +878,7 @@ async function openSelPeek(seg, chip) {
   selPeekReturn = back;
   renderSelPeek({
     loading: true, word: seg.word, reading: seg.reading, accent: seg.accent,
+    data: null, results: [], selectedId: null,
   });
   positionSelPop();
   el.focus({ preventScroll: true });
@@ -862,8 +897,14 @@ async function openSelPeek(seg, chip) {
   } catch {}
   if (seq !== selPeekSeq) return;
   selPeekAbort = null;
+  const results = data && data.found
+    ? (Array.isArray(data.results) && data.results.length ? data.results : [data])
+    : [];
+  const selectedId = (data && data.default_dict_id)
+    || (results[0] && results[0].dict_id) || null;
   renderSelPeek({
-    loading: false, word: seg.word, reading: seg.reading, accent: seg.accent, data,
+    loading: false, word: seg.word, reading: seg.reading, accent: seg.accent,
+    data, results, selectedId,
   });
   positionSelPop();
 }
@@ -947,6 +988,14 @@ $("#sel-bubble").onclick = () => {
 };
 if (selReadingEl()) {
   selReadingEl().addEventListener("mousedown", (e) => e.preventDefault());
+  // The label button handles itself; this covers the pill's padding so an
+  // edge click still expands instead of silently doing nothing.
+  selReadingEl().addEventListener("click", (e) => {
+    if (e.target.closest && e.target.closest(
+      ".sel-reading-label, .sel-ribbon, .sel-token, .sel-connector"
+    )) return;
+    toggleSelRibbon();
+  });
 }
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
@@ -978,7 +1027,13 @@ document.addEventListener("mouseup", (e) => {
     else hideSelBubble();
   }, 0);
 });
-document.addEventListener("scroll", hideSelBubble, true);
+document.addEventListener("scroll", (e) => {
+  // Scrolling inside the Peek card must not dismiss the whole selection
+  // stack; only page/iframe scrolling does.
+  const t = e.target;
+  if (t && t.closest && t.closest("#sel-pop")) return;
+  hideSelBubble();
+}, true);
 async function clipboardLookup() {
   if (!window.isSecureContext) {
     toast("剪贴板读取需要 localhost 或 HTTPS；局域网 HTTP 下不可用");
@@ -1387,6 +1442,9 @@ async function doSearch(q, recordOrOpts = true, fromSelectionArg = false) {
   const seq = ++searchSeq;
   if (!auto) {
     cancelAutoSearch();
+    clearTimeout(suggestTimer);
+    suggestTimer = null;
+    if (state.suggestAbort) { state.suggestAbort.abort(); state.suggestAbort = null; }
     hideSuggest();
     setResultsMuted(false);
     if (isInlineSuggest()) collapseSuggestForResults();
@@ -2203,6 +2261,7 @@ let suggestSeq = 0;
 state.suggestItems = [];
 state.suggestActive = -1;
 state.suggestQuery = "";
+state.suggestItemsQuery = "";
 state.suggestTotal = 0;
 
 function suggestParams(q) {
@@ -2235,6 +2294,8 @@ function showSuggest() {
 }
 function selectSuggest(item) {
   if (!item) return;
+  // A visible row may belong to a previous query while the debounce runs.
+  if (state.suggestItemsQuery !== $("#query").value.trim()) return;
   state.suggestPaused = false;
   $("#query").value = item.key;
   hideSuggest();
@@ -2276,6 +2337,8 @@ async function fetchSuggest(q) {
   const box = $("#suggest");
   box.innerHTML = "";
   state.suggestItems = data.items || [];
+  state.suggestItemsQuery = q;
+  box.classList.remove("stale");
   state.suggestTotal = data.total_enabled || 0;
   state.suggestActive = -1;
   if (!state.suggestItems.length) {
@@ -2386,10 +2449,19 @@ function updateSuggestInputState() {
   const q = $("#query").value.trim();
   clearTimeout(suggestTimer);
   if (state.suggestAbort) state.suggestAbort.abort();
+  const suggestBox = $("#suggest");
+  if (suggestBox) {
+    // Old candidates may remain visible until the debounce returns; never
+    // let a click or Enter act on items from a different query.
+    suggestBox.classList.toggle("stale",
+      !!state.suggestItems.length && state.suggestItemsQuery !== q);
+  }
   if (!q) {
     cancelAutoSearch();
     state.suggestItems = [];
     state.suggestQuery = "";
+    state.suggestItemsQuery = "";
+    if (suggestBox) suggestBox.classList.remove("stale");
     hideSuggest();
     showSuggestPanel(false);
     setResultsMuted(false);
@@ -2431,14 +2503,16 @@ $("#query").addEventListener("blur", () => {
 });
 $("#query").addEventListener("keydown", (e) => {
   if (e.isComposing || state.isComposing) return;
+  const q = $("#query").value.trim();
+  const fresh = !!q && state.suggestItemsQuery === q;
   const open = suggestVisible();
   if (e.key === "ArrowDown") {
-    if (!state.suggestItems.length) return;
+    if (!fresh || !state.suggestItems.length) return;
     e.preventDefault();
     setSuggestActive(state.suggestActive + 1);
     return;
   }
-  if (e.key === "ArrowUp" && state.suggestItems.length) {
+  if (e.key === "ArrowUp" && fresh && state.suggestItems.length) {
     e.preventDefault();
     setSuggestActive(state.suggestActive - 1);
     return;
@@ -2450,11 +2524,13 @@ $("#query").addEventListener("keydown", (e) => {
     return;
   }
   if (e.key === "Enter") {
-    if (open) {
+    // If the list is stale (new text, debounce pending), Enter must search
+    // what the user typed — not the previous query's first candidate.
+    if (open && fresh) {
       e.preventDefault();
       selectSuggest(state.suggestItems[state.suggestActive >= 0 ? state.suggestActive : 0]);
     } else {
-      doSearch($("#query").value.trim(), { record: true });
+      doSearch(q, { record: true });
     }
   }
 });

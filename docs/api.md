@@ -39,9 +39,10 @@
   - 返回 `items[{key,kind:exact|reading|deinflect|prefix,dict_count,dict_name,trace}]`、`total_enabled`、`errors`。
   - deinflect 候选一次性批量解析（不再截断前 5 个）；长使役受身可命中词典形。
 - `GET /api/peek?q=&tags=&groups=&dicts=&limit=`
-  - 轻量单条预览：按优先级遍历启用词典，**优先非 pitch 词典**（读音/音调已由 `/api/pitch` 提供），返回 `found/key/dict_id/dict_name/tags/snippet`。
+  - 轻量预览：按优先级遍历启用词典，返回最多 30 个命中 `results[{key,dict_id,dict_name,tags,snippet}]` 以及 `default_dict_id`。
+  - 默认词典偏好：`ja_zh/dual`（日中/双解）→ `ja_ja`（国语）→ `zh_ja/汉字/语源/其他` → `grammar` → `thesaurus` → `pitch`；同层按词典 priority。读音/音调已由 `/api/pitch` 提供，所以音调词典排在最后。顶层 `key/dict_id/dict_name/tags/snippet` 仍返回默认项，兼容旧客户端。
   - `snippet` 为去脚本/样式的纯文本（默认 220 字，`limit` 限制 80–400）；不返回 HTML，父页面用 `textContent` 渲染。
-  - 未命中或全部词典不可用：`found=false`、`snippet=""`；单部词典异常不影响其它词典。
+  - 未命中或全部词典不可用：`found=false`、`snippet=""`、`results=[]`；单部词典异常不影响其它词典。
 - `GET /api/pitch?q=`
   - UniDic 读音/音调提取；返回 `available`、`word`、`morphemes[{surface,lemma,pos1,pos2,pron,kana,pron_base,kana_base,nucleus,accent}]`。
   - `kana_base`/`pron_base` 为原形假名/发音；`accent` 保留 `0,5` 这类 UniDic 多值，`nucleus` 仅在可解析为纯整数时有值（供音调曲线使用）；`c_type`/`c_form` 供词带判断活用形（非终止形显示“活”）。
