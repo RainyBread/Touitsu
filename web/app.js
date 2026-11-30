@@ -683,7 +683,8 @@ function makeSelSegment(seg) {
   }
   const r = document.createElement("span");
   r.className = "tok-reading";
-  r.textContent = reading;
+  if (seg.reading) fillPitchReading(r, seg.reading, seg.accent);
+  else r.textContent = reading;
   b.appendChild(r);
   if (seg.inflected) {
     const badge = document.createElement("span");
@@ -706,32 +707,42 @@ function makeSelSegment(seg) {
 const SEL_READING_HINT =
   "音调核：0=平板，1=頭高，n=中高/尾高；红色假名＝音调核（多个音调取第一个）；点击展开分词";
 
-/* The capsule label stays a single text line, but the mora carrying the
- * accent is a red span (0 = heiban = nothing red). Rich label parts come
- * from lib/pitch.js; if a stale copy of that lib is served, fall back to
- * the plain label so selection reading never disappears. */
+/* Render "reading[accent]" with the accented mora as a red span
+ * (0 = heiban = nothing red). Used by the collapsed capsule label and by
+ * each expanded ribbon chip, so both views mark the same mora. */
+function fillPitchReading(el, reading, accent) {
+  const segments = typeof TouitsuPitch.accentSegments === "function"
+    ? TouitsuPitch.accentSegments(reading, accent) : [];
+  if (!segments.length) {
+    el.textContent = reading + (accent != null ? "[" + accent + "]" : "");
+    return;
+  }
+  segments.forEach((seg) => {
+    if (!seg.hit) {
+      el.appendChild(document.createTextNode(seg.text));
+      return;
+    }
+    const mark = document.createElement("span");
+    mark.className = "pitch-hit";
+    mark.textContent = seg.text;
+    el.appendChild(mark);
+  });
+  if (accent != null) el.appendChild(document.createTextNode("[" + accent + "]"));
+}
+
+/* Rich label parts come from lib/pitch.js; if a stale copy of that lib is
+ * served, fall back to the plain label so selection reading never
+ * disappears. */
 function fillSelLabelText(txt, parts, fallback) {
   const rich = Array.isArray(parts) && parts.length &&
-    parts.every((p) => p && Array.isArray(p.segments) && p.segments.length);
-  if (!rich) {
+    parts.every((p) => p && typeof p.reading === "string");
+  if (!rich || typeof TouitsuPitch.accentSegments !== "function") {
     txt.textContent = fallback;
     return;
   }
   parts.forEach((part, idx) => {
     if (idx) txt.appendChild(document.createTextNode("　"));
-    part.segments.forEach((seg) => {
-      if (!seg.hit) {
-        txt.appendChild(document.createTextNode(seg.text));
-        return;
-      }
-      const mark = document.createElement("span");
-      mark.className = "pitch-hit";
-      mark.textContent = seg.text;
-      txt.appendChild(mark);
-    });
-    if (part.accent != null) {
-      txt.appendChild(document.createTextNode("[" + part.accent + "]"));
-    }
+    fillPitchReading(txt, part.reading, part.accent);
   });
 }
 
