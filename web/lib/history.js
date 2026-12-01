@@ -19,6 +19,26 @@
     if (stack.length > CAP) stack = stack.slice(stack.length - CAP);
     return { stack: stack, index: stack.length - 1 };
   }
+  /* Append a whole batch after the current entry and point the index at the
+   * first new word. The batch keeps its own order (consecutive duplicates
+   * are already removed by the batch parser), so history positions can be
+   * mapped back to trail node ids. Forward entries are truncated. */
+  function pushMany(h, words) {
+    var list = [];
+    (words || []).forEach(function (w) {
+      w = typeof w === "string" ? w.trim() : "";
+      if (w) list.push(w);
+    });
+    if (!list.length) return { hist: h, startIndex: -1 };
+    var stack = h.stack.slice(0, h.index + 1);
+    var first = stack.length;
+    stack = stack.concat(list);
+    var dropped = Math.max(0, stack.length - CAP);
+    if (dropped) stack = stack.slice(dropped);
+    var index = Math.max(0, first - dropped);
+    return { hist: { stack: stack, index: index }, startIndex: index };
+  }
+
   function back(h) {
     if (h.index <= 0) return { hist: h, word: null };
     var i = h.index - 1;
@@ -36,7 +56,8 @@
   function canForward(h) { return h.index < h.stack.length - 1; }
 
   return {
-    CAP: CAP, empty: empty, push: push, back: back, forward: forward,
+    CAP: CAP, empty: empty, push: push, pushMany: pushMany,
+    back: back, forward: forward,
     current: current, canBack: canBack, canForward: canForward,
   };
 });

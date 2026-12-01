@@ -72,3 +72,38 @@ test("focusId targets the exact node even with duplicate words", () => {
   t = T.focusId(t, first.id);
   assert.equal(T.current(t).id, first.id);
 });
+
+test("pushBatch adds parallel siblings and parks on the first word", () => {
+  let t = T.push(T.empty(), { word: "前" });
+  const before = T.current(t);
+  const r = T.pushBatch(t, {
+    words: ["猫", "犬", "鳥"], batchId: "b1", source: "连续查词",
+  });
+  t = r.trail;
+  assert.equal(r.ids.length, 3);
+  assert.equal(T.current(t).word, "猫");
+  assert.equal(T.current(t).id, r.ids[0]);
+  const added = t.nodes.slice(1);
+  assert.deepEqual(added.map((n) => n.parentId), [before.id, before.id, before.id]);
+  assert.deepEqual(added.map((n) => n.word), ["猫", "犬", "鳥"]);
+  assert.ok(added.every((n) => n.kind === "batch" && n.batchId === "b1"));
+  assert.equal(T.depth(t, added[0]), 1);
+  assert.equal(T.depth(t, added[2]), 1);
+  const rows = T.ordered(t);
+  assert.deepEqual(rows.map((n) => n.word), ["前", "猫", "犬", "鳥"]);
+  assert.equal(rows[1].batchId, "b1");
+});
+
+test("pushBatch from an empty trail creates roots without chaining", () => {
+  const r = T.pushBatch(T.empty(), { words: ["a", "b"], batchId: "b2" });
+  assert.deepEqual(r.trail.nodes.map((n) => n.parentId), [null, null]);
+  assert.deepEqual(r.ids, r.trail.nodes.map((n) => n.id));
+});
+
+test("pushBatch keeps repeated words as distinct nodes", () => {
+  const r = T.pushBatch(T.empty(), { words: ["猫", "犬", "猫"], batchId: "b3" });
+  assert.equal(r.trail.nodes.length, 3);
+  assert.equal(r.trail.nodes[2].word, "猫");
+  assert.notEqual(r.ids[0], r.ids[2]);
+  assert.equal(T.current(r.trail).id, r.ids[0]);
+});

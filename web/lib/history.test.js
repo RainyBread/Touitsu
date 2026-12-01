@@ -39,3 +39,47 @@ test("cap limits stack length", () => {
 test("empty push ignored", () => {
   assert.deepEqual(H.push(H.empty(), "  ").stack, []);
 });
+
+test("pushMany appends a batch and parks the index on its first word", () => {
+  const r = H.pushMany(H.empty(), ["猫", "犬", "鳥"]);
+  assert.deepEqual(r.hist.stack, ["猫", "犬", "鳥"]);
+  assert.equal(r.hist.index, 0);
+  assert.equal(r.startIndex, 0);
+  assert.equal(H.current(r.hist), "猫");
+  assert.equal(H.forward(r.hist).word, "犬");
+});
+
+test("pushMany truncates forward branch and starts at the first new word", () => {
+  let h = H.push(H.push(H.push(H.empty(), "a"), "b"), "c");
+  h = H.back(h).hist; // at b
+  const r = H.pushMany(h, ["d", "e"]);
+  assert.deepEqual(r.hist.stack, ["a", "b", "d", "e"]);
+  assert.equal(r.hist.index, 2);
+  assert.equal(H.current(r.hist), "d");
+  assert.equal(r.startIndex, 2);
+});
+
+test("pushMany keeps batch duplicates for exact position mapping", () => {
+  const r = H.pushMany(H.push(H.empty(), "猫"), ["猫", "犬"]);
+  assert.deepEqual(r.hist.stack, ["猫", "猫", "犬"]);
+  assert.equal(r.hist.index, 1);
+  assert.equal(r.startIndex, 1);
+});
+
+test("pushMany cap shifts the start index with the surviving words", () => {
+  let h = H.empty();
+  for (let i = 0; i < H.CAP; i++) h = H.push(h, "w" + i);
+  const r = H.pushMany(h, ["a", "b"]);
+  assert.equal(r.hist.stack.length, H.CAP);
+  assert.equal(r.hist.stack[H.CAP - 2], "a");
+  assert.equal(r.hist.stack[H.CAP - 1], "b");
+  assert.equal(r.hist.index, H.CAP - 2);
+  assert.equal(r.startIndex, H.CAP - 2);
+});
+
+test("pushMany with no words leaves history untouched", () => {
+  const h = H.push(H.empty(), "猫");
+  const r = H.pushMany(h, [" ", ""]);
+  assert.equal(r.hist, h);
+  assert.equal(r.startIndex, -1);
+});

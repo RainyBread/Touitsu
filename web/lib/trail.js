@@ -40,6 +40,45 @@
     return { nodes: nodes, currentId: node.id, seq: seq };
   }
 
+  /* Append a continuous-lookup batch as parallel children of parentId (the
+   * node that was current when the batch started). Unlike push(), the batch
+   * does not chain the words; the current pointer parks on the first word.
+   * Returns the new trail plus the node ids so the app can map history
+   * positions back to exact nodes even when words repeat. */
+  function pushBatch(t, opts) {
+    opts = opts || {};
+    var words = [];
+    (opts.words || []).forEach(function (w) {
+      w = typeof w === "string" ? w.trim() : "";
+      if (w) words.push(w);
+    });
+    if (!words.length) return { trail: t, ids: [] };
+    var parentId = opts.parentId === undefined ? t.currentId : opts.parentId;
+    var source = (opts.source || "").trim();
+    var batchId = opts.batchId || "";
+    var seq = t.seq || 0;
+    var nodes = t.nodes.slice();
+    var ids = [];
+    words.forEach(function (word) {
+      seq += 1;
+      var id = "t" + seq;
+      ids.push(id);
+      nodes.push({
+        id: id,
+        word: word,
+        parentId: parentId || null,
+        source: source,
+        kind: "batch",
+        batchId: batchId,
+      });
+    });
+    if (nodes.length > CAP) nodes = nodes.slice(nodes.length - CAP);
+    return {
+      trail: { nodes: nodes, currentId: ids[0], seq: seq },
+      ids: ids,
+    };
+  }
+
   /* Moves the current pointer without recording a new lookup (back/forward,
    * breadcrumb or a trail jump). Picks the latest node for that word. */
   function focus(t, word) {
@@ -95,7 +134,8 @@
         seen[node.id] = true;
         out.push({
           id: node.id, word: node.word, parentId: node.parentId,
-          source: node.source, kind: node.kind, depth: d,
+          source: node.source, kind: node.kind, batchId: node.batchId,
+          depth: d,
         });
         walk(node.id, d + 1);
       });
@@ -107,7 +147,8 @@
       seen[node.id] = true;
       out.push({
         id: node.id, word: node.word, parentId: node.parentId,
-        source: node.source, kind: node.kind, depth: 0,
+        source: node.source, kind: node.kind, batchId: node.batchId,
+        depth: 0,
       });
       walk(node.id, 1);
     });
@@ -119,6 +160,7 @@
     empty: empty,
     current: current,
     push: push,
+    pushBatch: pushBatch,
     focus: focus,
     focusId: focusId,
     depth: depth,
