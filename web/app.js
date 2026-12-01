@@ -10,6 +10,8 @@ const state = {
   addFolder: "",
   history: TouitsuHistory.empty(),
   trail: TouitsuTrail.empty(),
+  batches: [],
+  batchMisses: new Set(),
   results: [],
   lastQuery: "",
   searchAbort: null,
@@ -1449,15 +1451,19 @@ function makeSection(dictName, tags, via, entries, dict) {
 }
 
 let searchSeq = 0;
-function showSearchError(q, message) {
+function showSearchError(q, message, retryOpts) {
   const st = $("#status");
   st.textContent = "";
+  const batch = retryOpts && retryOpts.batch;
+  const prefix = batch
+    ? `连续查词 ${batch.index + 1}/${batch.words.length}「${q}」` : "";
   const span = document.createElement("span");
-  span.textContent = `查询失败：${message}`;
+  span.textContent = prefix
+    ? `${prefix}查询失败：${message}` : `查询失败：${message}`;
   const retry = document.createElement("button");
   retry.className = "link-btn";
   retry.textContent = "重试";
-  retry.onclick = () => doSearch(q, { record: true });
+  retry.onclick = () => doSearch(q, retryOpts || { record: true });
   st.append(span, retry);
 }
 function restoreScrollAfterRender(y, seq) {
@@ -1469,6 +1475,152 @@ function restoreScrollAfterRender(y, seq) {
   requestAnimationFrame(() => requestAnimationFrame(restore));
   setTimeout(restore, 90);
 }
+/* ---- 连续查词（batch） ----
+ * A batch is a block of history entries plus parallel trail siblings. Only
+ * the currently shown word is queried; the rest are opened through the
+ * history arrows or the trail group. contexts keep history positions mapped
+ * to exact trail node ids so repeated words do not focus the wrong node. */
+let batchSeq = 0;
+
+function historySegmentMatches(start, words) {
+  const stack = state.history.stack;
+  if (!words || !words.length || start < 0) return false;
+  if (start + words.length > stack.length) return false;
+  for (let i = 0; i < words.length; i++) {
+    if (stack[start + i] !== words[i]) return false;
+  }
+  return true;
+}
+
+function findBatchSequenceStart(batch) {
+  const len = batch.words.length;
+  for (let start = 0; start + len <= state.history.stack.length; start++) {
+    if (historySegmentMatches(start, batch.words)) return start;
+  }
+  return -1;
+}
+
+function batchStartContaining(batch, index) {
+  const len = batch.words.length;
+  for (let start = 0; start + len <= state.history.stack.length; start++) {
+    if (index < start || index >= start + len) continue;
+    if (historySegmentMatches(start, batch.words)) return start;
+  }
+  return -1;
+}
+
+function batchNavAt(index) {
+  if (index < 0) return null;
+  for (let k = state.batches.length - 1; k >= 0; k--) {
+    const b = state.batches[k];
+    let start = -1;
+    if (index >= b.startIndex && index < b.startIndex + b.words.length &&
+        historySegmentMatches(b.startIndex, b.words)) {
+      start = b.startIndex;
+    } else {
+      start = batchStartContaining(b, index);
+    }
+    if (start < 0) {
+      // History cap/truncation may have removed the whole block. Trailing
+      // contexts whose sequence no longer exists are dropped.
+      if (findBatchSequenceStart(b) < 0) state.batches.splice(k, 1);
+      continue;
+    }
+    if (!b.ids[index - start]) continue;
+    b.startIndex = start;
+    return { batch: b, startIndex: start, offset: index - start };
+  }
+  return null;
+}
+
+function batchOptions(hit) {
+  if (!hit) return null;
+  const b = hit.batch;
+  return {
+    id: b.id,
+    words: b.words,
+    ids: b.ids,
+    startIndex: hit.startIndex,
+    index: hit.offset,
+    nodeId: b.ids[hit.offset],
+    word: b.words[hit.offset],
+  };
+}
+
+function batchContextForNode(nodeId) {
+  for (let k = state.batches.length - 1; k >= 0; k--) {
+    const b = state.batches[k];
+    const offset = b.ids.indexOf(nodeId);
+    if (offset < 0) continue;
+    let start = b.startIndex;
+    if (!historySegmentMatches(start, b.words)) start = findBatchSequenceStart(b);
+    if (start < 0) return null;
+    b.startIndex = start;
+    return { batch: b, startIndex: start, offset: offset };
+  }
+  return null;
+}
+
+function markBatchMiss(nodeId) {
+  if (!nodeId) return;
+  state.batchMisses.add(nodeId);
+  renderTrailPopIfOpen();
+}
+function clearBatchMiss(nodeId) {
+  if (!nodeId || !state.batchMisses.has(nodeId)) return;
+  state.batchMisses.delete(nodeId);
+  renderTrailPopIfOpen();
+}
+
+function batchPrefixText(batch, typed, used) {
+  if (!batch) return "";
+  const word = typed || batch.words[batch.index] || "";
+  const matched = used && used !== word ? ` →「${used}」` : "";
+  return `连续查词 ${batch.index + 1}/${batch.words.length}「${word}」${matched} · `;
+}
+
+function batchMissText(batch, typed) {
+  const word = typed || batch.words[batch.index] || "";
+  const head = `连续查词 ${batch.index + 1}/${batch.words.length}「${word}」未找到`;
+  const next = batch.words[batch.index + 1];
+  return next
+    ? `${head}；按 → 查看「${next}」`
+    : `${head}；本批结束，按 ← 回看`;
+}
+
+function startBatch(words) {
+  if (typeof TouitsuTrail.pushBatch !== "function" ||
+      typeof TouitsuHistory.pushMany !== "function") return false;
+  const clean = (words || []).map((w) => String(w).trim()).filter(Boolean);
+  if (clean.length < 2) return false;
+  const parentId = state.trail.currentId;
+  const batchId = "b" + (++batchSeq);
+  const pushed = TouitsuTrail.pushBatch(state.trail, {
+    parentId: parentId,
+    words: clean,
+    batchId: batchId,
+    source: "连续查词",
+  });
+  if (pushed.ids.length !== clean.length) return false;
+  state.trail = pushed.trail;
+  const hm = TouitsuHistory.pushMany(state.history, clean);
+  if (hm.startIndex < 0) return false;
+  state.history = hm.hist;
+  const ctx = {
+    id: batchId,
+    words: clean.slice(),
+    startIndex: hm.startIndex,
+    ids: pushed.ids.slice(),
+  };
+  state.batches.push(ctx);
+  if (state.batches.length > 20) state.batches.shift();
+  $("#query").value = clean[0];
+  renderBreadcrumb();
+  const batch = batchOptions({ batch: ctx, startIndex: hm.startIndex, offset: 0 });
+  doSearch(clean[0], { record: false, keepScroll: true, batch: batch });
+  return true;
+}
+
 async function doSearch(q, recordOrOpts = true, fromSelectionArg = false) {
   const opts = (recordOrOpts && typeof recordOrOpts === "object")
     ? { ...recordOrOpts }
@@ -1478,6 +1630,7 @@ async function doSearch(q, recordOrOpts = true, fromSelectionArg = false) {
   const auto = !!opts.auto;
   const trim = !!opts.trim;
   const keepScroll = !!opts.keepScroll;
+  const batch = opts.batch || null;
   if (!q) {
     renderEmptyState();
     return;
@@ -1522,7 +1675,9 @@ async function doSearch(q, recordOrOpts = true, fromSelectionArg = false) {
     data = await r.json();
   } catch (e) {
     if (e.name === "AbortError" || seq !== searchSeq) return;
-    showSearchError(q, e.message || "服务未响应");
+    showSearchError(q, e.message || "服务未响应", batch
+      ? { record: false, batch: batch, keepScroll: keepScroll, trailJump: true }
+      : { record: true, batchFallback: !!opts.batchFallback, keepScroll: keepScroll });
     return;
   }
   if (seq !== searchSeq) return; // a newer search superseded this one
@@ -1530,6 +1685,7 @@ async function doSearch(q, recordOrOpts = true, fromSelectionArg = false) {
   const results = data.results || [];
   const used = data.used_query || q;
   const missingIndex = data.missing_index || [];
+  let batchHint = "";
   if (!results.length) {
     if (fromSelection) {
       toast(`未找到「${q}」`);
@@ -1542,6 +1698,39 @@ async function doSearch(q, recordOrOpts = true, fromSelectionArg = false) {
       renderContentIndexNote(missingIndex);
       return;
     }
+    if (!batch && record && !trim && !contentMode && opts.batchFallback &&
+        $("#query").value.trim() === q && typeof TouitsuBatch !== "undefined") {
+      const parsed = TouitsuBatch.parse(q);
+      if (parsed.singleQuoted && parsed.words.length === 1) {
+        // A lone quoted phrase: treat the quotes as batch syntax, not part
+        // of the headword.
+        $("#query").value = parsed.words[0];
+        doSearch(parsed.words[0], {
+          record: true, keepScroll: keepScroll,
+          trailSource: opts.trailSource,
+        });
+        return;
+      }
+      if (parsed.words.length >= 2 && !parsed.overLimit) {
+        if (startBatch(parsed.words)) return;
+      } else if (parsed.overLimit) {
+        batchHint = `检测到 ${parsed.words.length} 个词，超过 ${TouitsuBatch.MAX_WORDS} 个上限，请分批`;
+      }
+    }
+    // A batch word with no hit stays in history/trail: the user can move on
+    // with the forward arrow instead of losing the rest of the batch.
+    if (batch) {
+      renderResults({ query: q, results: [] });
+      state.results = [];
+      setResultsMuted(false);
+      if (isInlineSuggest()) collapseSuggestForResults();
+      renderSideIndex();
+      renderContentIndexNote(missingIndex);
+      $("#status").textContent = batchMissText(batch, q);
+      markBatchMiss(batch.nodeId);
+      renderNoResult(q);
+      return;
+    }
     renderResults({ query: q, results: [] });
     state.results = [];
     setResultsMuted(false);
@@ -1550,14 +1739,15 @@ async function doSearch(q, recordOrOpts = true, fromSelectionArg = false) {
     renderContentIndexNote(missingIndex);
     const tried = data.tried && data.tried.length > 1
       ? `（尝试：${data.tried.join("、")}）` : "";
+    const hint = batchHint ? `；${batchHint}` : "";
     $("#status").textContent = contentMode
       ? `正文未找到「${q}」${missingIndex.length ? "；部分词典索引未建立" : ""}`
-      : `未找到「${q}」${tried}`;
+      : `未找到「${q}」${tried}${hint}`;
     renderNoResult(q);
     return;
   }
   const scrollY = keepScroll ? window.scrollY : null;
-  if (record) {
+  if (record && !batch) {
     state.ui.recents = TouitsuState.pushRecent(state.ui.recents, used);
     state.history = TouitsuHistory.push(state.history, used);
     state.trail = TouitsuTrail.push(state.trail, {
@@ -1568,11 +1758,18 @@ async function doSearch(q, recordOrOpts = true, fromSelectionArg = false) {
     saveUI();
     renderRecents();
     renderBreadcrumb();
+  } else if (batch) {
+    // The batch block/history/trail were written before the first request;
+    // only recents follow what was actually displayed.
+    if (batch.nodeId) clearBatchMiss(batch.nodeId);
+    state.ui.recents = TouitsuState.pushRecent(state.ui.recents, q);
+    saveUI();
+    renderRecents();
   } else if (!auto && !opts.trailJump) {
     state.trail = TouitsuTrail.focus(state.trail, used);
     renderTrailPopIfOpen();
   }
-  if (used !== q) $("#query").value = used;
+  if (!batch && used !== q) $("#query").value = used;
   renderResults(data);
   state.results = results;
   state.lastQuery = used;
@@ -1580,7 +1777,7 @@ async function doSearch(q, recordOrOpts = true, fromSelectionArg = false) {
   renderContentIndexNote(missingIndex);
   renderPitch(used, seq);
   const currentQuery = $("#query").value.trim();
-  const committed = currentQuery === used;
+  const committed = batch ? currentQuery === q : currentQuery === used;
   if (isInlineSuggest() && committed) collapseSuggestForResults();
   if (auto && !isInlineSuggest()) hideSuggest();
   if (!isInlineSuggest() || committed) setResultsMuted(false);
@@ -1591,6 +1788,7 @@ async function doSearch(q, recordOrOpts = true, fromSelectionArg = false) {
   const trimmed = data.trimmed_from && used !== q
     ? `已按 ${data.token_source === "fallback" ? "空白/字符" : "UniDic 短单位"}缩减为「${used}」；`
     : "";
+  const batchText = batchPrefixText(batch, q, used);
   if (contentMode) {
     const missingText = missingIndex.length ? `；${missingIndex.length} 部正文索引未建立` : "";
     const shortText = data.short_query ? "（1–2 字使用较慢的回退扫描）" : "";
@@ -1598,7 +1796,7 @@ async function doSearch(q, recordOrOpts = true, fromSelectionArg = false) {
       `正文命中 ${results.length} 条，来自 ${dictCount} 部词典${missingText}${shortText}${errText}`;
   } else {
     $("#status").textContent =
-      `${trimmed}共 ${results.length} 条结果，来自 ${dictCount} 部词典 ${tried}${errText}`;
+      `${batchText}${trimmed}共 ${results.length} 条结果，来自 ${dictCount} 部词典 ${tried}${errText}`;
   }
   restoreScrollAfterRender(scrollY, seq);
 }
@@ -2139,10 +2337,16 @@ function renderBreadcrumb() {
       b.onclick = () => {
         hideTrailPop(false);
         state.history = { stack: state.history.stack, index: i };
-        state.trail = TouitsuTrail.focus(state.trail, w);
+        const hit = batchNavAt(i);
+        const batch = batchOptions(hit);
+        if (hit) state.trail = TouitsuTrail.focusId(state.trail, hit.batch.ids[hit.offset]);
+        else state.trail = TouitsuTrail.focus(state.trail, w);
         $("#query").value = w;
         renderBreadcrumb();
-        doSearch(w, { record: false, keepScroll: true, trailJump: true });
+        doSearch(w, {
+          record: false, keepScroll: true, trailJump: true,
+          batch: batch || undefined,
+        });
       };
     }
     trail.appendChild(b);
@@ -2152,6 +2356,16 @@ function renderBreadcrumb() {
       sep.textContent = "›";
       trail.appendChild(sep);
     }
+  });
+  // Mobile keeps the breadcrumb on one scrollable line; make sure the
+  // current word (and its trail caret) is visible after a batch jump.
+  requestAnimationFrame(() => {
+    if (trail.scrollWidth <= trail.clientWidth) return;
+    const current = trail.querySelector(".crumb.current");
+    if (!current) return;
+    const cr = current.getBoundingClientRect();
+    const tr = trail.getBoundingClientRect();
+    trail.scrollLeft += (cr.left + cr.width / 2) - (tr.left + tr.width / 2);
   });
   updateFloatNav();
   renderTrailPopIfOpen();
@@ -2179,17 +2393,38 @@ function renderTrailPop() {
     list.appendChild(empty);
     return;
   }
+  const batchCounts = {};
   rows.forEach((n) => {
+    if (n.batchId) batchCounts[n.batchId] = (batchCounts[n.batchId] || 0) + 1;
+  });
+  const batchHeads = {};
+  rows.forEach((n) => {
+    if (n.batchId && !batchHeads[n.batchId]) {
+      batchHeads[n.batchId] = true;
+      const head = document.createElement("div");
+      head.className = "trail-batch-head";
+      head.style.paddingLeft = (8 + n.depth * 14) + "px";
+      head.textContent = `连续查词 · ${batchCounts[n.batchId]} 个`;
+      list.appendChild(head);
+    }
+    const miss = state.batchMisses.has(n.id);
     const b = document.createElement("button");
     b.type = "button";
-    b.className = "trail-node" + (n.id === state.trail.currentId ? " on" : "");
+    b.className = "trail-node" + (n.id === state.trail.currentId ? " on" : "") +
+      (miss ? " trail-miss" : "");
     b.style.paddingLeft = (8 + n.depth * 14) + "px";
     b.textContent = (n.depth ? "↳ " : "") + n.word;
-    if (n.source && n.source !== n.word) {
+    if (n.source && n.source !== n.word && !n.batchId) {
       const s = document.createElement("span");
       s.className = "trail-source";
       s.textContent = "来自 " + n.source;
       b.appendChild(s);
+    }
+    if (miss) {
+      const m = document.createElement("span");
+      m.className = "trail-miss-tag";
+      m.textContent = "未找到";
+      b.appendChild(m);
     }
     b.title = n.source ? "来自 " + n.source : "本次查询";
     b.onclick = () => jumpTrailNode(n);
@@ -2238,17 +2473,33 @@ function jumpTrailNode(node) {
   hideTrailPop(false);
   state.trail = TouitsuTrail.focusId(state.trail, node.id);
   let idx = -1;
-  for (let i = state.history.stack.length - 1; i >= 0; i--) {
-    if (state.history.stack[i] === node.word) { idx = i; break; }
+  let batch = null;
+  if (node.batchId) {
+    const hit = batchContextForNode(node.id);
+    if (hit) {
+      idx = hit.startIndex + hit.offset;
+      batch = batchOptions(hit);
+    }
   }
-  if (idx >= 0) {
-    state.history = { stack: state.history.stack.slice(0, idx + 1), index: idx };
+  if (idx >= 0 && batch) {
+    // Moving inside a batch is not a new branch: keep the forward words.
+    state.history = { stack: state.history.stack, index: idx };
   } else {
-    state.history = TouitsuHistory.push(state.history, node.word);
+    for (let i = state.history.stack.length - 1; i >= 0; i--) {
+      if (state.history.stack[i] === node.word) { idx = i; break; }
+    }
+    if (idx >= 0) {
+      state.history = { stack: state.history.stack.slice(0, idx + 1), index: idx };
+    } else {
+      state.history = TouitsuHistory.push(state.history, node.word);
+    }
   }
   $("#query").value = node.word;
   renderBreadcrumb();
-  doSearch(node.word, { record: false, keepScroll: true, trailJump: true });
+  doSearch(node.word, {
+    record: false, keepScroll: true, trailJump: true,
+    batch: batch || undefined,
+  });
 }
 
 $("#trail-close").onclick = () => hideTrailPop();
@@ -2282,21 +2533,28 @@ function updateFloatNav() {
   back.setAttribute("aria-label", back.title);
   fwd.setAttribute("aria-label", fwd.title);
 }
+function navHistoryTo(hist, word) {
+  state.history = hist;
+  $("#query").value = word;
+  const hit = batchNavAt(state.history.index);
+  const batch = batchOptions(hit);
+  if (hit) state.trail = TouitsuTrail.focusId(state.trail, hit.batch.ids[hit.offset]);
+  renderBreadcrumb();
+  doSearch(word, {
+    record: false, keepScroll: true,
+    batch: batch || undefined,
+    trailJump: !!batch,
+  });
+}
 function navBack() {
   const r = TouitsuHistory.back(state.history);
   if (!r.word) return;
-  state.history = r.hist;
-  $("#query").value = r.word;
-  renderBreadcrumb();
-  doSearch(r.word, { record: false, keepScroll: true });
+  navHistoryTo(r.hist, r.word);
 }
 function navForward() {
   const r = TouitsuHistory.forward(state.history);
   if (!r.word) return;
-  state.history = r.hist;
-  $("#query").value = r.word;
-  renderBreadcrumb();
-  doSearch(r.word, { record: false, keepScroll: true });
+  navHistoryTo(r.hist, r.word);
 }
 $("#nav-float-back").onclick = navBack;
 $("#nav-float-forward").onclick = navForward;
@@ -2571,13 +2829,45 @@ $("#query").addEventListener("keydown", (e) => {
     return;
   }
   if (e.key === "Enter") {
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      if (state.ui.matchMode === "content") {
+        toast("正文模式不支持连续查词");
+        return;
+      }
+      if (typeof TouitsuBatch === "undefined") {
+        doSearch(q, { record: true, batchFallback: true });
+        return;
+      }
+      const parsed = TouitsuBatch.parse(q);
+      if (parsed.overLimit) {
+        toast(`连续查词最多 ${TouitsuBatch.MAX_WORDS} 个词，请分批`);
+        return;
+      }
+      if (parsed.words.length >= 2) {
+        hideSuggest();
+        setResultsMuted(false);
+        cancelAutoSearch();
+        if (!startBatch(parsed.words)) {
+          doSearch(q, { record: true, batchFallback: false });
+        }
+        return;
+      }
+      if (parsed.singleQuoted && parsed.words.length === 1) {
+        $("#query").value = parsed.words[0];
+        doSearch(parsed.words[0], { record: true });
+        return;
+      }
+      doSearch(q, { record: true, batchFallback: true });
+      return;
+    }
     // If the list is stale (new text, debounce pending), Enter must search
     // what the user typed — not the previous query's first candidate.
     if (open && fresh) {
       e.preventDefault();
       selectSuggest(state.suggestItems[state.suggestActive >= 0 ? state.suggestActive : 0]);
     } else {
-      doSearch(q, { record: true });
+      doSearch(q, { record: true, batchFallback: true });
     }
   }
 });
@@ -2600,7 +2890,9 @@ $("#suggest-toggle").onclick = () => {
     scheduleAutoSearch($("#query").value.trim());
   }
 };
-$("#btn-search").onclick = () => doSearch($("#query").value.trim(), { record: true });
+$("#btn-search").onclick = () => doSearch($("#query").value.trim(), {
+  record: true, batchFallback: true,
+});
 $("#btn-advanced").onclick = () => {
   document.body.classList.remove("console-compact");
   setAdvanced(!advancedEffectiveOpen());

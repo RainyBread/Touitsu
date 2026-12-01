@@ -242,6 +242,18 @@ body.readonly #dict-panel .detail-actions { display: none !important; }
 .trail-node:hover, .trail-node:focus-visible { background: var(--bg-surface-hover); outline: none; }
 .trail-node.on { color: var(--border-focus); font-weight: var(--font-weight-semibold); }
 .trail-source { color: var(--text-secondary); font-size: var(--font-size-xs); margin-left: var(--space-2); font-weight: var(--font-weight-regular); }
+.trail-batch-head {
+  color: var(--text-secondary); font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  padding: var(--space-2) var(--space-2) 2px;
+  letter-spacing: .02em;
+}
+.trail-miss-tag {
+  color: var(--text-secondary); font-size: var(--font-size-xs);
+  margin-left: var(--space-2); font-weight: var(--font-weight-regular);
+}
+.trail-node.trail-miss { color: var(--text-secondary); }
+.trail-node.trail-miss.on { color: var(--border-focus); }
 .trail-empty { color: var(--text-secondary); font-size: var(--font-size-sm); padding: var(--space-2); }
 .no-result { background: var(--bg-surface); border: 1px solid var(--border-default); border-radius: var(--card-radius); padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); }
 #result-view { margin-left: auto; }
