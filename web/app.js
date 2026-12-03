@@ -1387,15 +1387,6 @@ function recommendCards() {
   return recommendClusters().flatMap((c) => c.words || []);
 }
 
-function recommendKindLabel(kind) {
-  return kind === "compound" ? "词族" : kind === "thesaurus" ? "类语" : "补充";
-}
-
-function recommendCardSub(w) {
-  const kind = recommendKindLabel(w.kind);
-  return w.coverage == null ? kind : `${kind} · ${w.coverage} 部收录`;
-}
-
 function recommendWritingParts(card) {
   return typeof TouitsuPitch.writingParts === "function"
     ? TouitsuPitch.writingParts(card && card.morphemes) : [];
@@ -1457,7 +1448,14 @@ function hideRecommendPeek() {
   p.anchor = null;
 }
 
-function scheduleRecommendPeek(card, delay = 160) {
+const RECOMMEND_PEEK_HOVER_DELAY = 420;
+
+function recommendPeekHoverEnabled() {
+  return !window.matchMedia
+    || window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+}
+
+function scheduleRecommendPeek(card, delay = RECOMMEND_PEEK_HOVER_DELAY) {
   const p = state.recommendPeek;
   clearTimeout(p.showTimer);
   clearTimeout(p.hideTimer);
@@ -1644,12 +1642,22 @@ function makeRecommendCard(w) {
     fillRecommendReading(reading, w);
     card.appendChild(reading);
   }
-  const sub = document.createElement("span");
-  sub.className = "recommend-card-sub";
-  sub.textContent = recommendCardSub(w);
-  card.appendChild(sub);
   card.dataset.word = w.word;
   card.onclick = () => openRecommendWord(w.word);
+  // Deliberate delay: a passing cursor should not pop a preview over the
+  // cards. Hover stays off on touch/coarse pointers; clicking always works.
+  card.addEventListener("mouseenter", () => {
+    if (!recommendPeekHoverEnabled()) return;
+    if (state.recommendPeek.word
+        && state.recommendPeek.word !== card.dataset.word) {
+      hideRecommendPeek();
+    }
+    scheduleRecommendPeek(card);
+  });
+  card.addEventListener("mouseleave", () => {
+    if (!recommendPeekHoverEnabled()) return;
+    scheduleHideRecommendPeek();
+  });
   return card;
 }
 
@@ -1663,19 +1671,6 @@ function renderRecommendRow(cluster, body) {
   label.textContent = (cluster.kind === "familiar" ? "熟悉词群" : "新词群")
     + (cluster.seed && cluster.seed.word ? " · " + cluster.seed.word : "");
   head.appendChild(label);
-  if (cluster.seed && cluster.seed.tag) {
-    const tag = document.createElement("span");
-    tag.className = "recommend-row-tag";
-    const d = TouitsuTags.displayTag(cluster.seed.tag, state.tagRegistry);
-    tag.textContent = d.label;
-    head.appendChild(tag);
-  }
-  if (cluster.seed && cluster.seed.coverage != null) {
-    const cov = document.createElement("span");
-    cov.className = "recommend-row-meta";
-    cov.textContent = `${cluster.seed.coverage} 部收录`;
-    head.appendChild(cov);
-  }
   row.appendChild(head);
 
   const grid = document.createElement("div");
@@ -2153,18 +2148,6 @@ function renderExplore() {
       title.className = "explore-row-title";
       title.textContent = seed.word || "";
       head.appendChild(title);
-      if (seed.tag) {
-        const tag = document.createElement("span");
-        tag.className = "recommend-row-tag";
-        tag.textContent = exploreTypeLabel(seed.tag);
-        head.appendChild(tag);
-      }
-      if (seed.coverage != null) {
-        const cov = document.createElement("span");
-        cov.className = "recommend-row-meta";
-        cov.textContent = `${seed.coverage} 部收录`;
-        head.appendChild(cov);
-      }
       const n = document.createElement("span");
       n.className = "recommend-row-meta";
       n.textContent = `${(row.words || []).length} 个相关词`;
@@ -2273,7 +2256,10 @@ document.addEventListener("scroll", (e) => {
   const t = e.target;
   if (t && t.closest && t.closest("#recommend-peek")) return;
   const el = recommendPeekEl();
-  if (el && !el.classList.contains("hidden")) hideRecommendPeek();
+  if (state.recommendPeek.showTimer
+      || (el && !el.classList.contains("hidden"))) {
+    hideRecommendPeek();
+  }
 }, true);
 document.addEventListener("click", (e) => {
   const el = recommendPeekEl();

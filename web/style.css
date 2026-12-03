@@ -191,11 +191,6 @@ body.readonly #dict-panel .detail-actions { display: none !important; }
 .recommend-body { margin-top: var(--space-2); display: flex; flex-direction: column; gap: var(--space-3); }
 .recommend-row-head { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; margin-bottom: var(--space-1); }
 .recommend-row-title { font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); }
-.recommend-row-tag {
-  font-size: var(--font-size-xs); color: var(--text-secondary);
-  background: var(--bg-surface-hover); border-radius: var(--radius-full);
-  padding: 0 var(--space-2);
-}
 .recommend-row-meta { font-size: var(--font-size-xs); color: var(--text-secondary); }
 .recommend-cards { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--space-2); }
 .recommend-card {
@@ -216,7 +211,6 @@ body.readonly #dict-panel .detail-actions { display: none !important; }
   font-size: var(--font-size-xs); color: var(--text-primary);
   line-height: 1.4; overflow-wrap: anywhere;
 }
-.recommend-card-sub { font-size: var(--font-size-xs); color: var(--text-secondary); }
 .recommend-note { font-size: var(--font-size-sm); color: var(--text-secondary); }
 .recommend-progress {
   height: 4px; background: var(--bg-surface-hover);

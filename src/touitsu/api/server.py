@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import html as html_mod
 import importlib.util
 import mimetypes
@@ -1012,6 +1013,22 @@ def create_app(
             return active
         return None
 
+    @lru_cache(maxsize=64)
+    def recommend_live(
+        q: str, _signature: str, unidic_dir: str | None, backend: str
+    ) -> dict:
+        # ``_signature`` participates in the cache key so a dictionary/index
+        # change does not serve a stale live row. The value itself is unused.
+        return recommend.live_explore(
+            data_dir,
+            index_dir,
+            catalog_db,
+            q,
+            unidic_dir=unidic_dir,
+            mecabrc_dir=str(data_dir),
+            backend=backend,
+        )
+
     @app.get("/api/recommend/status")
     def api_recommend_status():
         sig = recommend.dict_signature(catalog_db, index_dir, data_dir)
@@ -1115,7 +1132,7 @@ def create_app(
         type: str = "",
         q: str = "",
         offset: int = 0,
-        limit: int = 6,
+        limit: int = 12,
     ):
         database = recommend.db_path(data_dir)
         sig = recommend.dict_signature(catalog_db, index_dir, data_dir)
@@ -1125,6 +1142,8 @@ def create_app(
         st["job"] = job
         if not st.get("ready"):
             return st
+        offset = max(0, offset)
+        limit = max(1, min(12, limit))
         try:
             data = recommend.explore(
                 database, source_type=type, query=q, offset=offset, limit=limit
@@ -1133,6 +1152,31 @@ def create_app(
             raise HTTPException(404, "词群池尚未准备") from exc
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
+        # The daily pool is a sample. When a word/reading is not in it, ask
+        # the enabled thesaurus dictionaries directly so kana queries
+        # (e.g. せつない → 切ない) still get a real word group.
+        if (q.strip() and len(q.strip()) >= 2
+                and data.get("total", 0) == 0
+                and (not type or type == "thesaurus")):
+            try:
+                live = recommend_live(
+                    q,
+                    sig,
+                    config.resolve_unidic_path(config_path),
+                    config.resolve_unidic_backend(config_path),
+                )
+            except Exception:
+                live = {"rows": []}
+            live_rows = copy.deepcopy(live.get("rows") or [])
+            if live_rows:
+                data["total"] = len(live_rows)
+                data["rows"] = live_rows[offset:offset + limit]
+                types = dict(data.get("types") or {})
+                types["thesaurus"] = max(
+                    types.get("thesaurus", 0), len(live_rows)
+                )
+                data["types"] = types
+                data["live"] = True
         for row in data.get("rows") or []:
             enrich_recommend_words(row.get("words") or [])
         data.update({

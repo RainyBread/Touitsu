@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sqlite3
 import time
 
 from fastapi.testclient import TestClient
@@ -7,12 +8,14 @@ from mdict_utils.base.writemdict import MDictWriter
 
 from touitsu.api.server import create_app
 from touitsu.core import recommend
+from touitsu.core.mdxio import ensure_key_index
 
 
 def _write_thesaurus(path):
     path.mkdir(parents=True, exist_ok=True)
     animal_targets = ["生物", "鉱物", "食物", "動物園", "風物", "森林"]
     plant_targets = ["樹木", "花びら", "草花", "枝葉", "葉っぱ", "山林"]
+    feeling_targets = ["物悲しい", "心苦しい", "哀しい", "やるせない", "悲しい", "切なげ"]
     entries = {
         "動物": " / ".join(
             f'<a href="entry://{t}">{t}</a>' for t in animal_targets
@@ -20,11 +23,33 @@ def _write_thesaurus(path):
         "植物": " / ".join(
             f'<a href="entry://{t}">{t}</a>' for t in plant_targets
         ),
+        "切ない": " / ".join(
+            f'<a href="entry://{t}">{t}</a>' for t in feeling_targets
+        ),
     }
-    for word in animal_targets + plant_targets:
+    for word in animal_targets + plant_targets + feeling_targets:
         entries.setdefault(word, word + " の説明")
     with open(path / "類語辞典.mdx", "wb") as f:
         MDictWriter(entries, title="類語辞典", description="").write(f)
+
+
+def _add_reading(data_dir, word, reading):
+    dicts = recommend._enabled_dicts(data_dir / "catalog.db")
+    th = next(d for d in dicts if "thesaurus" in (d.get("tags") or []))
+    db = ensure_key_index(th["mdx_path"], str(data_dir / "index"))
+    con = sqlite3.connect(db)
+    try:
+        con.execute(
+            "CREATE TABLE IF NOT EXISTS readings("
+            "key TEXT PRIMARY KEY, reading_norm TEXT)"
+        )
+        con.execute(
+            "INSERT OR REPLACE INTO readings(key, reading_norm) VALUES(?, ?)",
+            (word, reading),
+        )
+        con.commit()
+    finally:
+        con.close()
 
 
 def _make_app(tmp_path):
@@ -132,6 +157,65 @@ def test_recommend_api_status_today_and_job(tmp_path):
     assert related["total"] == 1
     assert related["rows"][0]["seed"]["word"] == "植物"
     assert [w["word"] for w in related["rows"][0]["words"]] == ["樹木"]
+
+
+def test_explore_kana_query_rejects_arbitrary_reading_substrings(tmp_path):
+    app, client, data_dir = _make_app(tmp_path)
+    recommend.build_pool(
+        data_dir, data_dir / "index", data_dir / "catalog.db"
+    )
+    con = sqlite3.connect(recommend.db_path(data_dir))
+    try:
+        con.execute(
+            "UPDATE relations SET reading = ? WHERE word_norm = ?",
+            ("おんなるい", "樹木"),
+        )
+        con.commit()
+    finally:
+        con.close()
+    result = recommend.explore(
+        recommend.db_path(data_dir), query="なる", limit=12
+    )
+    assert result["total"] == 0
+
+
+def test_live_explore_resolves_kana_and_inflection(tmp_path):
+    app, client, data_dir = _make_app(tmp_path)
+    recommend.build_pool(
+        data_dir, data_dir / "index", data_dir / "catalog.db"
+    )
+    _add_reading(data_dir, "切ない", "せつない")
+
+    kana = recommend.live_explore(
+        data_dir, data_dir / "index", data_dir / "catalog.db", "せつない"
+    )
+    assert kana["live"] is True
+    assert kana["rows"][0]["seed"]["word"] == "切ない"
+    assert kana["rows"][0]["seed"]["reading"] == "せつない"
+    assert {"物悲しい", "心苦しい", "やるせない"} <= {
+        w["word"] for w in kana["rows"][0]["words"]
+    }
+
+    inflected = recommend.live_explore(
+        data_dir, data_dir / "index", data_dir / "catalog.db", "切なく"
+    )
+    assert inflected["rows"][0]["seed"]["word"] == "切ない"
+
+
+def test_recommend_explore_falls_back_to_live_thesaurus(tmp_path):
+    app, client, data_dir = _make_app(tmp_path)
+    recommend.build_pool(
+        data_dir, data_dir / "index", data_dir / "catalog.db"
+    )
+    _add_reading(data_dir, "切ない", "せつない")
+
+    live = client.get(
+        "/api/recommend/explore", params={"q": "せつない", "limit": 12}
+    ).json()
+    assert live["live"] is True
+    assert live["total"] == 1
+    assert live["rows"][0]["seed"]["word"] == "切ない"
+    assert all("morphemes" in w for w in live["rows"][0]["words"])
 
 
 class _FakeFeature:

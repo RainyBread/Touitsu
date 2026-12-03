@@ -25,7 +25,7 @@ from typing import Any, Callable, Iterable
 from urllib.parse import unquote
 
 from . import catalog, lookup, tokenizer
-from .japanese import norm_key
+from .japanese import deinflect, norm_key
 from .mdxio import ensure_key_index, index_path_for
 
 DB_NAME = "recommend.db"
@@ -979,7 +979,7 @@ def select_today(database: str | Path, day: str | None = None,
 
 
 def explore(database: str | Path, source_type: str = "", query: str = "",
-            offset: int = 0, limit: int = 6) -> dict:
+            offset: int = 0, limit: int = 12) -> dict:
     """Paginated seed rows for the thesaurus/word-cluster explorer.
 
     Unlike today(), the explorer is not capped at 10 cards: each row carries
@@ -997,7 +997,7 @@ def explore(database: str | Path, source_type: str = "", query: str = "",
     try:
         limit = max(1, min(12, int(limit)))
     except (TypeError, ValueError):
-        limit = 6
+        limit = 12
     source_type = (source_type or "").strip()
     qnorm = norm_key(query or "")
     con = _open_ro(database)
@@ -1014,14 +1014,57 @@ def explore(database: str | Path, source_type: str = "", query: str = "",
                 continue
             rels = _relation_rows(con, seed["word_norm"])
             if qnorm:
-                seed_hit = qnorm in seed["word_norm"]
-                matched = [r for r in rels if qnorm in r["word_norm"]]
+                # Kana-only queries are word/reading lookups, not arbitrary
+                # substring probes: なる should reach 成る/鳴る but not
+                # 金が唸る (かねがうなる) or 女類 (おんなるい). Kanji/mixed
+                # queries keep substring matching so 来る finds 大暑来る.
+                kana_only = not any("㐀" <= ch <= "鿿" for ch in qnorm)
+                kana_prefix = kana_only and len(qnorm) >= 3
+
+                def reading_match(reading: str | None, exact: bool = False) -> bool:
+                    reading = norm_key(reading or "")
+                    if not reading:
+                        return False
+                    if exact:
+                        return qnorm == reading
+                    return reading.startswith(qnorm) if kana_prefix else qnorm == reading
+
+                def word_match(word_norm: str, reading: str | None) -> bool:
+                    if not kana_only:
+                        return qnorm in word_norm
+                    if kana_prefix:
+                        return word_norm.startswith(qnorm) or reading_match(reading)
+                    return word_norm == qnorm or reading_match(reading)
+
+                seed_hit = word_match(seed["word_norm"], seed.get("reading"))
+                seed_exact = qnorm == seed["word_norm"] or (
+                    kana_only and reading_match(seed.get("reading"), exact=True)
+                )
+                rel_exact = [
+                    r for r in rels
+                    if qnorm == r["word_norm"] or (
+                        kana_only and reading_match(r.get("reading"), exact=True)
+                    )
+                ]
+                matched = [
+                    r for r in rels
+                    if word_match(r["word_norm"], r.get("reading"))
+                ]
                 if not seed_hit and not matched:
                     continue
                 # A seed match keeps the whole word group; looking up a
                 # related word shows only the matching cards, not unrelated
-                # neighbours from that group.
-                words = rels if seed_hit else matched
+                # neighbours from that group. Exact word/reading matches win
+                # over prefix matches, so a kana query behaves like a
+                # dictionary query instead of matching every longer word.
+                if seed_exact:
+                    words = rels
+                elif rel_exact:
+                    words = rel_exact
+                elif seed_hit:
+                    words = rels
+                else:
+                    words = matched
             else:
                 words = rels
             rows.append({"seed": seed, "words": words})
@@ -1071,3 +1114,295 @@ def explore(database: str | Path, source_type: str = "", query: str = "",
         }
     finally:
         con.close()
+
+
+def _live_candidates(
+    query: str,
+    thesauri: list[dict],
+    index_cons: dict[str, sqlite3.Connection | None],
+    cache_con: sqlite3.Connection | None,
+) -> list[tuple[int, str]]:
+    """Resolve a query to headword candidates by word, reading and inflection.
+
+    The pool stores written words, so a kana-only query such as せつない would
+    otherwise never reach 切ない. Candidate order is deliberate: exact query;
+    for kana queries the per-dictionary reading indexes, otherwise deinflected
+    forms; then the shared reading cache. Nothing here scans entry bodies.
+    """
+    q = (query or "").strip()
+    qnorm = norm_key(q)
+    if not qnorm:
+        return []
+    out: list[tuple[int, str]] = []
+    seen: set[str] = set()
+
+    def add(word: str | None, rank: int) -> None:
+        word = (word or "").strip()
+        norm = norm_key(word)
+        if not norm or norm in seen:
+            return
+        seen.add(norm)
+        out.append((rank, word))
+
+    add(q, 0)
+
+    def add_deinflections() -> None:
+        try:
+            forms = deinflect(q)
+        except Exception:
+            return
+        # Fewer rewrite steps are a better grammatical fit: 切なく should
+        # prefer 切ない (one step) over the suffix-engine's 切る (two steps).
+        forms = sorted(
+            forms,
+            key=lambda item: (len(item.get("trace") or []), item.get("word") or ""),
+        )
+        for item in forms:
+            add(item.get("word"), 1)
+
+    def add_readings() -> None:
+        for th in thesauri:
+            con = index_cons.get(th["id"])
+            if con is None:
+                continue
+            try:
+                rows = con.execute(
+                    "SELECT key FROM readings WHERE reading_norm = ? LIMIT 20",
+                    (qnorm,),
+                ).fetchall()
+            except sqlite3.DatabaseError:
+                rows = []
+            for (key,) in rows:
+                add(key, 2)
+
+    # For a kana-only query the reading index is the direct path
+    # (せつない → 切ない); deinflection would otherwise try せつる first.
+    if any("㐀" <= ch <= "鿿" for ch in q):
+        add_deinflections()
+        add_readings()
+    else:
+        add_readings()
+        add_deinflections()
+    if cache_con is not None:
+        try:
+            rows = cache_con.execute(
+                "SELECT word FROM readings_cache WHERE reading = ? LIMIT 20",
+                (qnorm,),
+            ).fetchall()
+        except sqlite3.DatabaseError:
+            rows = []
+        for (word,) in rows:
+            add(word, 3)
+    return out
+
+
+def live_explore(
+    data_dir: str | Path,
+    index_dir: str | Path,
+    catalog_db: str | Path,
+    query: str,
+    unidic_dir: str | None = None,
+    mecabrc_dir: str | None = None,
+    backend: str = "auto",
+    max_rows: int = 1,
+) -> dict:
+    """Search the enabled thesaurus dictionaries for a word on demand.
+
+    The daily pool samples only a few hundred seeds; a search for an arbitrary
+    word (or its kana reading) often falls outside it. This live path reuses
+    the same link extraction/overlap filtering as the pool build for just the
+    matching headword, without writing a new pool or scanning the dictionary.
+    """
+    q = (query or "").strip()
+    result = {"query": q, "rows": [], "live": False}
+    if not q:
+        return result
+    try:
+        max_rows = max(1, min(5, int(max_rows)))
+    except (TypeError, ValueError):
+        max_rows = 1
+
+    dicts = _enabled_dicts(catalog_db)
+    thesauri = [d for d in dicts if "thesaurus" in (d.get("tags") or [])]
+    if not thesauri:
+        return result
+
+    index_cons: dict[str, sqlite3.Connection | None] = {}
+    for th in thesauri:
+        try:
+            db = ensure_key_index(th["mdx_path"], str(index_dir))
+            index_cons[th["id"]] = _open_ro(db)
+        except Exception:
+            index_cons[th["id"]] = None
+    freq_con = _open_ro(Path(data_dir) / "frequency.db")
+    cache_con = _open_ro(Path(data_dir) / "readings_cache.db")
+    pos_filter = _PosFilter(unidic_dir, mecabrc_dir, backend)
+    link_cache: dict[tuple[str, str], set[str]] = {}
+
+    def raw_links(d: dict, word: str) -> set[str]:
+        key = (d["id"], norm_key(word))
+        if key in link_cache:
+            return link_cache[key]
+        try:
+            hits = lookup.lookup_exact(d["mdx_path"], word, str(index_dir))
+        except Exception:
+            hits = []
+        links = {
+            norm_key(t) for t in _targets_from_html(
+                "".join(h.get("html") or "" for h in hits), norm_key(word)
+            )
+        }
+        link_cache[key] = links
+        return links
+
+    def build_row(candidate: str) -> dict | None:
+        best: dict | None = None
+        best_quality = float("-inf")
+        valid = 0
+        for th in thesauri:
+            con = index_cons.get(th["id"])
+            if con is None:
+                continue
+            try:
+                hits = lookup.lookup_exact(
+                    th["mdx_path"], candidate, str(index_dir)
+                )
+            except Exception:
+                continue
+            html = "".join(h.get("html") or "" for h in hits)
+            if not html:
+                continue
+            seed_key = _resolve_key(con, candidate)
+            if not seed_key:
+                continue
+            seed_norm = norm_key(seed_key)
+            raw_targets = _targets_from_html(html, seed_norm)
+            if not (2 <= len(raw_targets) <= MAX_FANOUT):
+                continue
+            seed_links = {norm_key(t) for t in raw_targets}
+            relations: dict[str, dict] = {}
+            strong = 0
+            for target in raw_targets:
+                if not _usable_word(target):
+                    continue
+                display = _resolve_key(con, target)
+                if not display or not _usable_word(display):
+                    continue
+                # Numbered headings (e.g. "0_凡例") are navigation, not words.
+                if re.search(r"[0-9_]", display):
+                    continue
+                if not pos_filter.allowed(display):
+                    continue
+                tnorm = norm_key(display)
+                if not tnorm or tnorm == seed_norm or tnorm in relations:
+                    continue
+                target_links = raw_links(th, display)
+                overlap = len(seed_links & target_links)
+                reciprocal = seed_norm in target_links
+                if target_links and overlap < 2 and not reciprocal:
+                    continue
+                quality = 1.0
+                if target_links:
+                    quality += min(overlap, 20) / 10.0
+                    if reciprocal:
+                        quality += 0.5
+                cov = _coverage_for(freq_con, tnorm)
+                relations[tnorm] = {
+                    "word": display,
+                    "word_norm": tnorm,
+                    "kind": "thesaurus",
+                    "weight": round(
+                        _weight(len(raw_targets), cov, display) * quality, 6
+                    ),
+                    "coverage": cov,
+                    "reading": _reading_for(con, cache_con, display),
+                    "dict_id": th["id"],
+                    "key": display,
+                }
+                strong += 1
+                if strong >= MAX_RELATIONS:
+                    break
+            if len(relations) < MIN_RELATIONS:
+                continue
+            ordered = sorted(
+                relations.values(),
+                key=lambda r: (-r["weight"], len(r["word"]), r["word_norm"]),
+            )
+            row = {
+                "seed": {
+                    "word": seed_key,
+                    "word_norm": seed_norm,
+                    "tag": _dict_tag(th),
+                    "grp": _dict_group(th),
+                    "coverage": _coverage_for(freq_con, seed_norm),
+                    "reading": _reading_for(con, cache_con, seed_key),
+                },
+                "words": ordered,
+                "live": True,
+            }
+            # Prefer entries where most links survive the adjective/word
+            # filter (a focused group) over broad multi-sense entries full of
+            # category/navigation links.
+            quality = len(ordered) - len(raw_targets) * 0.25
+            if quality > best_quality:
+                best_quality = quality
+                best = row
+            valid += 1
+            if valid >= 2:
+                break
+        return best
+
+    try:
+        qnorm = norm_key(q)
+        candidates = _live_candidates(q, thesauri, index_cons, cache_con)
+        rows: list[dict] = []
+        seen: set[str] = set()
+        for _rank, candidate in candidates[:max(3, max_rows * 2)]:
+            row = build_row(candidate)
+            if not row:
+                continue
+            norm = row["seed"]["word_norm"]
+            if norm in seen:
+                continue
+            seen.add(norm)
+            rows.append(row)
+
+        def row_score(row: dict) -> float:
+            seed = row["seed"]
+            score = 0.0
+            if seed["word_norm"] == qnorm:
+                score += 4.0
+            reading = norm_key(seed.get("reading") or "")
+            if reading and reading == qnorm:
+                score += 3.0
+            if any("㐀" <= ch <= "鿿" for ch in seed["word"]):
+                score += 1.0
+            score += min(int(seed.get("coverage") or 0), 30) / 100.0
+            score += len(row["words"]) / 1000.0
+            return score
+
+        rows.sort(key=row_score, reverse=True)
+        deduped: list[dict] = []
+        for row in rows:
+            words = {w["word_norm"] for w in row["words"]}
+            if any(
+                len(words & {w["word_norm"] for w in other["words"]})
+                / max(1, len(words | {w["word_norm"] for w in other["words"]}))
+                >= 0.6
+                for other in deduped
+            ):
+                continue
+            deduped.append(row)
+            if len(deduped) >= max_rows:
+                break
+        result["rows"] = deduped
+        result["live"] = bool(deduped)
+        return result
+    finally:
+        if freq_con is not None:
+            freq_con.close()
+        if cache_con is not None:
+            cache_con.close()
+        for con in index_cons.values():
+            if con is not None:
+                con.close()

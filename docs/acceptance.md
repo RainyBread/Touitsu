@@ -105,14 +105,16 @@ notes: UI smoke covered setup/settings/manage multi-select/dict detail/search su
 | 启动 | 启动默认收起控制台但保留面包屑/视图行，词单首屏可见；不发起 `/api/lookup`；无池时自动后台构建并显示进度；不阻塞搜索 | CDP：`console-collapsed`、nav-bar display flex、crumb 可见；shelf visible、首屏 lookup=0；删除池后自动构建，进度→2 行×5 卡 |
 | 类语探索 | 「类语探索」/命令面板（Ctrl+K）打开；12 行/页、上一页/下一页替换内容，每行全部关系词，不受 10 词限制；类型/关键词筛选（种子命中整行，相关词命中仅匹配卡）；卡片点击；Esc/关闭 | CDP：第1/15页 12 行 314 卡，下一页 12 行，无加载更多；来る→1 行/仅大暑来る，なる→5 行无无关词 |
 | 类语探索历史 | 打开写入「类语探索」历史/轨迹；点卡查词后 ← 恢复覆盖层；收起后箭头或面包屑 ▾ 轨迹节点恢复；页码/筛选/滚动保留 | CDP：history [类语探索, 一致]；← 恢复 marker/page/rows；轨迹节点重开 |
-| UI | 空态书架 + 搜索行「今日词单」按钮（替代剪贴板）唯一可见入口；标题只「今日词单」；输入/查询收起；命令面板重开；2×5；卡片查词 | CDP：按钮开关、卡片点击、历史/结果、无 chip、无剪贴板按钮；标题文本 |
+| 类语搜索匹配 | 词形/读音/活用均可搜；精确词形/读音优先；纯假名不做任意子串（3 字以上前缀），汉字/混写保留子串；池内无结果时实时读取类语词典并标记 live | `test_recommend.py`：`q=せつない`→切ない、`q=切なく`→切ない、live API；本机 174 池外查询 せつない→切ない（28 词），なる→实时成る/鸣る类词群 |
+| 类语实时回退 | 只读类语索引/条目，复用出链交集/POS 过滤，最多 28 词；不重建池、不写源文件；非 thesaurus 类型不回退；首次查询可缓存 | `live_explore`/API 测试；本机 せつない 首次约 3.7s，重复命中 LRU |
+| UI | 空态书架 + 搜索行「今日词单」按钮（替代剪贴板）唯一可见入口；标题只「今日词单」；输入/查询收起；命令面板重开；2×5；卡片只显示词/书写读音，不显示来源类型/收录度；卡片查词 | CDP：按钮开关、卡片点击、历史/结果、无 chip、无剪贴板按钮；标题文本；卡片无来源/收录度元素 |
 | 卡片读音 | UniDic 书写假名（非 pron）：`急造の`→`きゅうぞう[0]の`、`後天性`→`こうてんせい`；音调数字+红核；0 不红；其余读音正常文字色不标蓝；无 UniDic 不显示读音 | `pitch.test.js::writingParts*`；CDP `.recommend-card-reading` 颜色 / `.pitch-hit` computed color |
-| 无悬停信息 | 词单/探索卡片无 `title`、无悬停 Peek/词典下拉；词带 chip/连接词无 title；直接点击查词/Peek | CDP：card.title=""，mouseenter 后 `#recommend-peek` 仍 hidden；`sel-token` title 为空 |
+| 悬停 Peek | 词单/探索卡片悬停停顿约 420ms 显示大意 Peek（纯文本、可切换词典/详细查询、不写历史），移开隐藏；触屏/粗指针不触发；无原生 `title`；直接点击仍查词。词带 chip/连接词保持无 title | CDP：card.title=""，悬停 420ms 后 `#recommend-peek` 可见，mouseleave 后隐藏；直接点击进入查询；`sel-token` title 为空 |
 | 换一批 / 重建 | rotation 持久化；stale 显示重建；不重建索引 | CDP：rotation 0→1 文案与词表变化；单测 stale 签名 |
 | Anki | 今日 10 词复用 `/api/export/anki`，每卡来源 dict/key（优先学习型词典） | 实测 10 notes、CSV 6488 bytes |
 | 390px | 文档无横向溢出；两列卡片；长读音换行；展开控制台/高级设置/类语探索也不溢出 | CDP 390×844：scrollWidth=clientWidth；grid 2 列；`#group-select` max-width；explore 两列 |
 | 边界 | 不扫正文/不建全量图/不联网/不做 SRS；源文件不动；派生数据只在 data/ | 代码检查 + 构建测试 |
-| 回归 | 今日词单不改变单查/连续查词/词带/Peek/轨迹 | Node 121 passed；Python 184 passed, 1 skipped |
+| 回归 | 今日词单不改变单查/连续查词/词带/Peek/轨迹 | Node 121 passed；Python 187 passed, 1 skipped |
 
 ### 2026-11-27 补充基线
 
