@@ -1,6 +1,14 @@
 # API 参考（本地优先）
 
-> 更新：2026-11-28 ｜ 除 `/api/pair` 外，非 GET `/api` 写请求在局域网远端需要配对会话；本机写免配对。旧同步端点标记 Deprecation，2027-01-31 删除。
+> 更新：2026-12-03 ｜ 除 `/api/pair` 外，非 GET `/api` 写请求在局域网远端需要配对会话；本机写免配对。旧同步端点标记 Deprecation，2027-01-31 删除。
+
+## 扩展请求与 fetch metadata（Edge）
+
+- 服务端没有 JSON API 的 CORS 中间件；扩展的所有 API 请求必须由**后台 Service Worker** 发出（`host_permissions` 覆盖 localhost），请求携带 `Sec-Fetch-Site: none`，可读取响应。
+- **内容脚本直接 fetch** 会以页面源发出、携带 `Sec-Fetch-Site: cross-site`；`/api/lookup`、`/api/pitch` 属于重 GET，会返回 403。插件不得从内容脚本直连 API。
+- `/api/peek` 不属于重 GET；`tests/test_api.py::test_peek_is_not_heavy_guarded` 锁定其可跨站读取，防止未来误加守卫导致扩展失效。
+- 查词页可由扩展用 `/?q=词&trim=1` 深链打开；`web/app.js` 在 `loadDicts()` 后调用 `doSearch(word, {record:true, fromSelection:true, trim, keepScroll:true})`。`trim` 缺省时按精确查询打开（Peek 的「打开完整词条」）。
+- 契约测试：`test_pitch_guard_blocks_cross_site`、`test_pitch_guard_allows_extension_service_worker`、`test_pitch_guard_ignores_forged_client_header`、`test_lookup_guard_blocks_cross_site`、`test_peek_is_not_heavy_guarded`。
 
 ## 认证 / 网络
 
