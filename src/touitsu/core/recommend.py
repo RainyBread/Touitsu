@@ -338,6 +338,15 @@ def build_pool(
     freq_con = _open_ro(data_dir / "frequency.db")
     cache_con = _open_ro(data_dir / "readings_cache.db")
 
+    def export_target(word: str) -> tuple[str | None, str | None]:
+        """Prefer a learner dictionary for Anki when the word exists there."""
+        for ref in references:
+            rcon = index_cons.get(ref["id"])
+            rkey = _resolve_key(rcon, word)
+            if rkey:
+                return ref["id"], rkey
+        return None, None
+
     candidates: list[dict] = []
     seen_candidates: set[str] = set()
     total_candidates = 0
@@ -417,6 +426,7 @@ def build_pool(
                 if reciprocal:
                     quality += 0.5
             cov = _coverage_for(freq_con, tnorm)
+            export_dict, export_key = export_target(display)
             relations[tnorm] = {
                 "word": display,
                 "word_norm": tnorm,
@@ -424,8 +434,8 @@ def build_pool(
                 "weight": round(_weight(fanout, cov, display) * quality, 6),
                 "coverage": cov,
                 "reading": _reading_for(con, cache_con, display),
-                "dict_id": d["id"],
-                "key": display,
+                "dict_id": export_dict or d["id"],
+                "key": export_key or display,
             }
             strong += 1
             if strong >= MAX_RELATIONS:
