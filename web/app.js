@@ -22,9 +22,9 @@ const state = {
     anchor: null, hideTimer: null, showTimer: null, fullWord: "",
   },
   explore: {
-    open: false, rows: [], total: 0, types: {}, offset: 0, limit: 6,
-    type: "", q: "", loading: false, error: "", seq: 0, abort: null,
-    returnFocus: null, searchTimer: null,
+    open: false, rows: [], total: 0, types: {}, offset: 0, limit: 12,
+    page: 0, type: "", q: "", loading: false, error: "", seq: 0, abort: null,
+    returnFocus: null, searchTimer: null, scrollTop: 0,
   },
   results: [],
   lastQuery: "",
@@ -682,8 +682,6 @@ function makeSelSegment(seg) {
     const c = document.createElement("span");
     c.className = "sel-connector";
     c.textContent = seg.surface || seg.reading;
-    const pos = [seg.pos1, seg.pos2 && seg.pos2 !== "*" ? seg.pos2 : ""].filter(Boolean).join("・");
-    c.title = [seg.surface || seg.reading, pos].filter(Boolean).join("（") + (pos ? "）" : "");
     return c;
   }
   const b = document.createElement("button");
@@ -711,19 +709,12 @@ function makeSelSegment(seg) {
     b.appendChild(badge);
   }
   const pos = [seg.pos1, seg.pos2 && seg.pos2 !== "*" ? seg.pos2 : ""].filter(Boolean).join("・");
-  const lemmaNote = seg.lemma && seg.lemma !== seg.surface ? " → " + seg.lemma : "";
   const ariaText = showSurface
     ? (seg.surface + "・" + reading) : reading;
   b.setAttribute("aria-label", ariaText + (pos ? "（" + pos + "）" : "") + "；点击预览");
-  b.title = (seg.surface || seg.reading) + lemmaNote +
-    (pos ? "（" + pos + "）" : "") +
-    (seg.accent != null ? "・音调 " + seg.accent : "") + "；点击预览";
   b.onclick = (e) => { e.stopPropagation(); openSelPeek(seg, b); };
   return b;
 }
-
-const SEL_READING_HINT =
-  "音调核：0=平板，1=頭高，n=中高/尾高；红色假名＝音调核（多个音调取第一个）；小胶囊最多显示前 50 个词，展开词带显示全部分词；点击展开分词";
 
 /* Render "reading[accent]" with the accented mora as a red span
  * (0 = heiban = nothing red). Used by the collapsed capsule label and by
@@ -789,7 +780,6 @@ function buildSelReading(morphemes) {
   btn.id = "sel-reading-label";
   btn.setAttribute("aria-expanded", "false");
   btn.setAttribute("aria-controls", "sel-ribbon");
-  btn.title = label + " ｜ " + SEL_READING_HINT;
   const txt = document.createElement("span");
   txt.className = "sel-label-text";
   fillSelLabelText(txt, parts, label);
@@ -822,9 +812,6 @@ function toggleSelRibbon(force) {
   const btn = $("#sel-reading-label");
   if (btn) {
     btn.setAttribute("aria-expanded", expanded ? "true" : "false");
-    btn.title = expanded
-      ? "收起分词"
-      : selLabel + " ｜ " + SEL_READING_HINT;
   }
   if (!expanded) clearSelPeek();
   positionSelPop();
@@ -1661,12 +1648,7 @@ function makeRecommendCard(w) {
   sub.className = "recommend-card-sub";
   sub.textContent = recommendCardSub(w);
   card.appendChild(sub);
-  card.title = `${w.word}${readingText ? "（" + readingText + "）" : ""} · ${recommendCardSub(w)}`;
   card.dataset.word = w.word;
-  card.addEventListener("mouseenter", () => scheduleRecommendPeek(card));
-  card.addEventListener("mouseleave", () => scheduleHideRecommendPeek());
-  card.addEventListener("focus", () => scheduleRecommendPeek(card, 0));
-  card.addEventListener("blur", () => scheduleHideRecommendPeek(120));
   card.onclick = () => openRecommendWord(w.word);
   return card;
 }
@@ -1950,7 +1932,7 @@ async function pollRecommendJob(jobId) {
 function openRecommendWord(word) {
   if (!word) return;
   hideRecommendPeek();
-  if (state.explore.open) closeExplore({ restoreFocus: false });
+  if (state.explore.open) closeExplore({ restoreFocus: false, keepHistory: true });
   state.recommendOpen = false;
   renderRecommendShelf();
   switchTab("search");
@@ -1971,24 +1953,37 @@ function exportRecommendAnki() {
 
 /* ---- 类语探索 / thesaurus explorer ------------------------------------ */
 const EXPLORE_TYPE_ORDER = ["dual", "ja_zh", "ja_ja", "thesaurus", "etymology"];
+const EXPLORE_LABEL = "类语探索";
 
 function exploreTypeLabel(tag) {
   return TouitsuTags.displayTag(tag, state.tagRegistry).label;
 }
 
-function openExplore() {
+function openExplore(opts = {}) {
   if (!state.dicts.some((d) => d.enabled)) {
     toast("请先导入并启用词典");
     return;
   }
+  const fromHistory = !!opts.fromHistory;
   hideRecommendPeek();
-  state.explore.returnFocus = document.activeElement;
+  if (!fromHistory) {
+    state.explore.returnFocus = document.activeElement;
+    state.history = TouitsuHistory.push(state.history, EXPLORE_LABEL);
+    state.trail = TouitsuTrail.push(state.trail, {
+      word: EXPLORE_LABEL, kind: "explore",
+    });
+    renderBreadcrumb();
+    state.explore.rows = [];
+    state.explore.total = 0;
+    state.explore.types = {};
+    state.explore.offset = 0;
+    state.explore.page = 0;
+    state.explore.scrollTop = 0;
+    state.explore.error = "";
+  } else if (!state.explore.returnFocus) {
+    state.explore.returnFocus = document.activeElement;
+  }
   state.explore.open = true;
-  state.explore.rows = [];
-  state.explore.total = 0;
-  state.explore.types = {};
-  state.explore.offset = 0;
-  state.explore.error = "";
   state.explore.loading = false;
   document.body.classList.add("explore-open");
   const view = $("#explore-view");
@@ -1996,7 +1991,12 @@ function openExplore() {
   const q = $("#explore-query");
   if (q) q.value = state.explore.q;
   renderExplore();
-  loadExplorePage(true).then(() => {
+  if (fromHistory && state.explore.rows.length) {
+    const body = $("#explore-body");
+    if (body) body.scrollTop = state.explore.scrollTop || 0;
+    return;
+  }
+  loadExplorePage(!fromHistory).then(() => {
     if (state.explore.open) {
       const input = $("#explore-query");
       if (input) input.focus();
@@ -2004,8 +2004,14 @@ function openExplore() {
   });
 }
 
+function showExploreFromHistory() {
+  openExplore({ fromHistory: true });
+}
+
 function closeExplore(opts = {}) {
   if (!state.explore.open) return;
+  const body = $("#explore-body");
+  if (body) state.explore.scrollTop = body.scrollTop;
   state.explore.open = false;
   state.explore.seq += 1;
   if (state.explore.abort) {
@@ -2034,16 +2040,19 @@ async function loadExplorePage(reset) {
   state.explore.abort = ac;
   state.explore.loading = true;
   if (reset) {
+    state.explore.page = 0;
     state.explore.rows = [];
     state.explore.total = 0;
     state.explore.offset = 0;
+    state.explore.scrollTop = 0;
     state.explore.error = "";
   }
   renderExplore();
+  const offset = state.explore.page * state.explore.limit;
   const params = new URLSearchParams({
     type: state.explore.type || "",
     q: state.explore.q || "",
-    offset: String(reset ? 0 : state.explore.rows.length),
+    offset: String(offset),
     limit: String(state.explore.limit),
   });
   let data = null;
@@ -2068,11 +2077,13 @@ async function loadExplorePage(reset) {
     return;
   }
   const rows = Array.isArray(data.rows) ? data.rows : [];
-  state.explore.rows = reset ? rows : state.explore.rows.concat(rows);
+  state.explore.rows = rows;
   state.explore.total = Number(data.total) || 0;
   state.explore.types = data.types || {};
   state.explore.error = "";
   renderExplore();
+  const body = $("#explore-body");
+  if (body) body.scrollTop = state.explore.scrollTop || 0;
 }
 
 function renderExplore() {
@@ -2096,13 +2107,16 @@ function renderExplore() {
   }
   const rows = state.explore.rows;
   const total = state.explore.total;
+  const pages = Math.max(1, Math.ceil(total / state.explore.limit));
+  const page = Math.min(state.explore.page, pages - 1);
+  state.explore.page = page;
   const count = $("#explore-count");
   if (count) {
     count.textContent = state.explore.loading && !rows.length
       ? "载入中…"
       : state.explore.error && !rows.length
         ? "未就绪"
-        : `${rows.length} / ${total} 个词群`;
+        : `第 ${page + 1} / ${pages} 页 · 共 ${total} 个词群`;
   }
   const body = $("#explore-body");
   if (!body) return;
@@ -2163,17 +2177,16 @@ function renderExplore() {
       body.appendChild(wrap);
     });
   }
-  const more = $("#explore-more");
+  const prev = $("#explore-prev");
+  const next = $("#explore-next");
   const hint = $("#explore-foot-hint");
-  if (more) {
-    const hasMore = rows.length < total;
-    more.classList.toggle("hidden", !rows.length || !hasMore);
-    more.disabled = state.explore.loading;
-    more.textContent = state.explore.loading ? "载入中…" : "加载更多";
+  if (prev) prev.disabled = page <= 0 || state.explore.loading;
+  if (next) {
+    next.disabled = page >= pages - 1 || state.explore.loading || !rows.length;
   }
   if (hint) {
     hint.textContent = rows.length
-      ? `已显示 ${rows.length} / ${total} 个词群` : "";
+      ? `第 ${page + 1} / ${pages} 页 · 共 ${total} 个词群` : "";
   }
 }
 
@@ -2181,8 +2194,26 @@ const exploreBtn = $("#recommend-explore");
 if (exploreBtn) exploreBtn.onclick = openExplore;
 const exploreClose = $("#explore-close");
 if (exploreClose) exploreClose.onclick = () => closeExplore();
-const exploreMore = $("#explore-more");
-if (exploreMore) exploreMore.onclick = () => loadExplorePage(false);
+const explorePrev = $("#explore-prev");
+if (explorePrev) {
+  explorePrev.onclick = () => {
+    if (state.explore.loading || state.explore.page <= 0) return;
+    state.explore.page -= 1;
+    state.explore.scrollTop = 0;
+    loadExplorePage(false);
+  };
+}
+const exploreNext = $("#explore-next");
+if (exploreNext) {
+  exploreNext.onclick = () => {
+    if (state.explore.loading) return;
+    const pages = Math.max(1, Math.ceil(state.explore.total / state.explore.limit));
+    if (state.explore.page >= pages - 1) return;
+    state.explore.page += 1;
+    state.explore.scrollTop = 0;
+    loadExplorePage(false);
+  };
+}
 const exploreType = $("#explore-type");
 if (exploreType) {
   exploreType.onchange = () => {
@@ -2833,7 +2864,6 @@ function renderSideIndex() {
     // The trailing mark keeps the right-aligned word visually attached to
     // the edge without drawing a panel/box over the entry text.
     b.textContent = key + "-";
-    b.title = "跳到「" + key + "」";
     b.dataset.key = key;
     b.onclick = () => jumpToResultKey(key);
     list.appendChild(b);
@@ -3255,6 +3285,15 @@ function renderBreadcrumb() {
       b.onclick = () => {
         hideTrailPop(false);
         state.history = { stack: state.history.stack, index: i };
+        if (w === EXPLORE_LABEL) {
+          state.trail = TouitsuTrail.focus(state.trail, w);
+          renderBreadcrumb();
+          showExploreFromHistory();
+          return;
+        }
+        if (state.explore.open) {
+          closeExplore({ restoreFocus: false, keepHistory: true });
+        }
         const hit = batchNavAt(i);
         const batch = batchOptions(hit);
         if (hit) state.trail = TouitsuTrail.focusId(state.trail, hit.batch.ids[hit.offset]);
@@ -3344,7 +3383,8 @@ function renderTrailPop() {
       m.textContent = "未找到";
       b.appendChild(m);
     }
-    b.title = n.source ? "来自 " + n.source : "本次查询";
+    b.title = n.kind === "explore"
+      ? "类语探索模式" : (n.source ? "来自 " + n.source : "本次查询");
     b.onclick = () => jumpTrailNode(n);
     list.appendChild(b);
   });
@@ -3390,6 +3430,17 @@ function hideTrailPop(restoreFocus = true) {
 function jumpTrailNode(node) {
   hideTrailPop(false);
   state.trail = TouitsuTrail.focusId(state.trail, node.id);
+  if (node.kind === "explore" || node.word === EXPLORE_LABEL) {
+    let idx = -1;
+    for (let i = state.history.stack.length - 1; i >= 0; i--) {
+      if (state.history.stack[i] === EXPLORE_LABEL) { idx = i; break; }
+    }
+    if (idx >= 0) state.history = { stack: state.history.stack, index: idx };
+    else state.history = TouitsuHistory.push(state.history, EXPLORE_LABEL);
+    renderBreadcrumb();
+    showExploreFromHistory();
+    return;
+  }
   let idx = -1;
   let batch = null;
   if (node.batchId) {
@@ -3453,6 +3504,13 @@ function updateFloatNav() {
 }
 function navHistoryTo(hist, word) {
   state.history = hist;
+  if (word === EXPLORE_LABEL) {
+    state.trail = TouitsuTrail.focus(state.trail, EXPLORE_LABEL);
+    renderBreadcrumb();
+    showExploreFromHistory();
+    return;
+  }
+  if (state.explore.open) closeExplore({ restoreFocus: false, keepHistory: true });
   $("#query").value = word;
   const hit = batchNavAt(state.history.index);
   const batch = batchOptions(hit);

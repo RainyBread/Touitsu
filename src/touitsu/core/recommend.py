@@ -1014,12 +1014,17 @@ def explore(database: str | Path, source_type: str = "", query: str = "",
                 continue
             rels = _relation_rows(con, seed["word_norm"])
             if qnorm:
-                hit = qnorm in seed["word_norm"] or any(
-                    qnorm in r["word_norm"] for r in rels
-                )
-                if not hit:
+                seed_hit = qnorm in seed["word_norm"]
+                matched = [r for r in rels if qnorm in r["word_norm"]]
+                if not seed_hit and not matched:
                     continue
-            rows.append({"seed": seed, "words": rels})
+                # A seed match keeps the whole word group; looking up a
+                # related word shows only the matching cards, not unrelated
+                # neighbours from that group.
+                words = rels if seed_hit else matched
+            else:
+                words = rels
+            rows.append({"seed": seed, "words": words})
         # Interleave dictionary types so the first exploration page shows
         # breadth rather than a block of one type; the type filter narrows it.
         order = {t: i for i, t in enumerate(_SOURCE_TYPES)}

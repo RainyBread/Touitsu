@@ -126,6 +126,12 @@ def test_recommend_api_status_today_and_job(tmp_path):
     assert any("動物" in r["seed"]["word"] or
                any("動物" in w["word"] for w in r["words"])
                for r in searched["rows"])
+    related = client.get(
+        "/api/recommend/explore", params={"q": "樹木", "limit": 12}
+    ).json()
+    assert related["total"] == 1
+    assert related["rows"][0]["seed"]["word"] == "植物"
+    assert [w["word"] for w in related["rows"][0]["words"]] == ["樹木"]
 
 
 class _FakeFeature:

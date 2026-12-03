@@ -103,10 +103,11 @@ notes: UI smoke covered setup/settings/manage multi-select/dict detail/search su
 | 每日选择 | 同日+rotation 稳定；2 组×5 词；两行不重复；换 rotation 变化；familiar 优先最近查询 | `test_build_pool_and_select_two_clusters` + API 测试 |
 | API | `GET /api/recommend/today`、`/explore`、`/status`、`POST /api/jobs/recommend`；池未就绪返回 ready=false | `test_recommend_api_status_today_and_job`（含 explore 分页/类型/搜索） |
 | 启动 | 启动默认收起控制台但保留面包屑/视图行，词单首屏可见；不发起 `/api/lookup`；无池时自动后台构建并显示进度；不阻塞搜索 | CDP：`console-collapsed`、nav-bar display flex、crumb 可见；shelf visible、首屏 lookup=0；删除池后自动构建，进度→2 行×5 卡 |
-| 类语探索 | 「探索全部」/命令面板打开；6 行/页、加载更多、每行全部关系词，不受 10 词限制；类型/关键词筛选；卡片书写读音/悬停/点击；Esc/关闭 | CDP：6→12 行、160→323 卡；类型 dual total45；初始行多类型交错；悬停 history 增量 0；关闭后返回 |
+| 类语探索 | 「类语探索」/命令面板（Ctrl+K）打开；12 行/页、上一页/下一页替换内容，每行全部关系词，不受 10 词限制；类型/关键词筛选（种子命中整行，相关词命中仅匹配卡）；卡片点击；Esc/关闭 | CDP：第1/15页 12 行 314 卡，下一页 12 行，无加载更多；来る→1 行/仅大暑来る，なる→5 行无无关词 |
+| 类语探索历史 | 打开写入「类语探索」历史/轨迹；点卡查词后 ← 恢复覆盖层；收起后箭头或面包屑 ▾ 轨迹节点恢复；页码/筛选/滚动保留 | CDP：history [类语探索, 一致]；← 恢复 marker/page/rows；轨迹节点重开 |
 | UI | 空态书架 + 搜索行「今日词单」按钮（替代剪贴板）唯一可见入口；标题只「今日词单」；输入/查询收起；命令面板重开；2×5；卡片查词 | CDP：按钮开关、卡片点击、历史/结果、无 chip、无剪贴板按钮；标题文本 |
 | 卡片读音 | UniDic 书写假名（非 pron）：`急造の`→`きゅうぞう[0]の`、`後天性`→`こうてんせい`；音调数字+红核；0 不红；其余读音正常文字色不标蓝；无 UniDic 不显示读音 | `pitch.test.js::writingParts*`；CDP `.recommend-card-reading` 颜色 / `.pitch-hit` computed color |
-| 悬停预览 | 悬停/聚焦显示 `/api/peek` 大意；词典下拉切换 snippet；详细查询；不写历史；直接点击查词 | CDP：急造の/素質；20 部词典下拉切换；history 增量 0；详细查询/直接点击均命中 |
+| 无悬停信息 | 词单/探索卡片无 `title`、无悬停 Peek/词典下拉；词带 chip/连接词无 title；直接点击查词/Peek | CDP：card.title=""，mouseenter 后 `#recommend-peek` 仍 hidden；`sel-token` title 为空 |
 | 换一批 / 重建 | rotation 持久化；stale 显示重建；不重建索引 | CDP：rotation 0→1 文案与词表变化；单测 stale 签名 |
 | Anki | 今日 10 词复用 `/api/export/anki`，每卡来源 dict/key（优先学习型词典） | 实测 10 notes、CSV 6488 bytes |
 | 390px | 文档无横向溢出；两列卡片；长读音换行；展开控制台/高级设置/类语探索也不溢出 | CDP 390×844：scrollWidth=clientWidth；grid 2 列；`#group-select` max-width；explore 两列 |
