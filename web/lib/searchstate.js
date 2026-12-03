@@ -29,6 +29,9 @@
       selectionReading: false,
       suggestExpanded: true,
       sideIndexCollapsed: false,
+      recommendRotation: 0,
+      recommendDay: "",
+      recommendFamiliar: "",
       ankiAudio: false,
       theme: "light",
       themeMode: "system",
@@ -84,6 +87,12 @@
       selectionReading: raw.selectionReading === true,
       suggestExpanded: raw.suggestExpanded !== false,
       sideIndexCollapsed: raw.sideIndexCollapsed === true,
+      recommendRotation: Number.isInteger(raw.recommendRotation) && raw.recommendRotation >= 0
+        ? raw.recommendRotation : 0,
+      recommendDay: typeof raw.recommendDay === "string" &&
+        /^\d{4}-\d{2}-\d{2}$/.test(raw.recommendDay) ? raw.recommendDay : "",
+      recommendFamiliar: typeof raw.recommendFamiliar === "string"
+        ? raw.recommendFamiliar.slice(0, 500) : "",
       ankiAudio: raw.ankiAudio === true,
       theme: raw.theme === "dark" ? "dark" : "light",
       themeMode: themeMode,

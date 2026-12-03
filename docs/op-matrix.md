@@ -1,6 +1,6 @@
 # 操作 → 原子 op → API → 测试
 
-> 更新：2026-11-27 ｜ 目标：每个用户可见操作都能追溯；新增操作必须补一行与测试。
+> 更新：2026-12-03 ｜ 目标：每个用户可见操作都能追溯；新增操作必须补一行与测试。
 
 | 用户操作 | 原子 op / 核心 | REST | 测试 |
 |---|---|---|---|
@@ -46,3 +46,6 @@
 | 侧边单词索引 | `web/lib/resultindex.js` + iframe `scroll-entry` | — | `resultindex.test.js`、浏览器 smoke |
 | 测试词快照 | `core/testcorpus.py` | —（显式脚本） | `test_corpus.py` |
 | UniDic 后端 | `core/tokenizer.py` | `GET /api/setup/status` | `test_readings.py`, `test_pitch.py` |
+| 今日词单构建 | `recommend.build_pool`（类语 entry:// + 前后缀 + 收录度） | `POST /api/jobs/recommend`、`GET /api/recommend/status` | `test_recommend.py` |
+| 今日词单选择/刷新 | `recommend.select_today`（日期+rotation+familiar） | `GET /api/recommend/today` | `test_recommend.py`、浏览器 smoke |
+| 今日词单书架/导出 | `web/app.js` shelf + 现有 Anki 导出 | —（复用 `POST /api/export/anki`） | 浏览器 CDP |

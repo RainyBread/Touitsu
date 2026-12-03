@@ -12,6 +12,11 @@ const state = {
   trail: TouitsuTrail.empty(),
   batches: [],
   batchMisses: new Set(),
+  recommend: {
+    ready: false, data: null, loading: false, building: false,
+    stale: false, error: "", job: null, seq: 0, pollSeq: 0, autoTried: false,
+  },
+  recommendOpen: true,
   results: [],
   lastQuery: "",
   searchAbort: null,
@@ -454,8 +459,8 @@ function downloadBlob(blob, filename) {
 async function exportAnki(items, dictId) {
   const body = {
     items: items
-      .filter((x) => x && x.key)
-      .map((x) => ({ dict_id: dictId, key: x.key })),
+      .filter((x) => x && x.key && (x.dict_id || dictId))
+      .map((x) => ({ dict_id: x.dict_id || dictId, key: x.key })),
     include_audio: !!state.ui.ankiAudio,
   };
   if (!body.items.length) { toast("没有可导出的词条"); return; }
@@ -1315,28 +1320,435 @@ function renderMatchMode() {
 function renderRecents() {
   const bar = $("#recents-bar");
   bar.innerHTML = "";
-  if (!state.ui.recents.length) {
+  const hasDict = state.dicts.some((d) => d.enabled);
+  if (!state.ui.recents.length && !hasDict) {
     bar.classList.add("hidden");
     return;
   }
   bar.classList.remove("hidden");
-  const label = document.createElement("span");
-  label.className = "sel-label";
-  label.textContent = "最近查询";
-  bar.appendChild(label);
-  state.ui.recents.forEach((w) => {
-    const b = document.createElement("button");
-    b.className = "chip";
-    b.textContent = w;
-    b.title = "点击回跳";
-    b.onclick = () => {
-      $("#query").value = w;
-      switchTab("search");
-      doSearch(w, { record: true, keepScroll: true });
-    };
-    bar.appendChild(b);
-  });
+  if (state.ui.recents.length) {
+    const label = document.createElement("span");
+    label.className = "sel-label";
+    label.textContent = "最近查询";
+    bar.appendChild(label);
+    state.ui.recents.forEach((w) => {
+      const b = document.createElement("button");
+      b.className = "chip";
+      b.textContent = w;
+      b.title = "点击回跳";
+      b.onclick = () => {
+        $("#query").value = w;
+        switchTab("search");
+        doSearch(w, { record: true, keepScroll: true });
+      };
+      bar.appendChild(b);
+    });
+  }
+  if (hasDict) {
+    const today = document.createElement("button");
+    today.id = "recommend-chip";
+    today.className = "chip recommend-chip" + (state.recommendOpen ? " on" : "");
+    today.textContent = "今日词单";
+    today.title = "查看或收起今日词单";
+    today.setAttribute("aria-pressed", state.recommendOpen ? "true" : "false");
+    today.onclick = () => toggleRecommendShelf();
+    bar.appendChild(today);
+  }
 }
+
+/* ---- daily recommendation shelf (local dictionaries only) ---- */
+function localDay() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-`
+    + String(d.getDate()).padStart(2, "0");
+}
+
+function syncRecommendDay() {
+  const day = localDay();
+  if (state.ui.recommendDay !== day) {
+    state.ui.recommendDay = day;
+    state.ui.recommendRotation = 0;
+    state.ui.recommendFamiliar = state.ui.recents.slice(0, 12).join(",");
+    saveUI();
+  } else if (!state.ui.recommendFamiliar && state.ui.recents.length) {
+    // Upgrade path for states written before recommendFamiliar existed.
+    state.ui.recommendFamiliar = state.ui.recents.slice(0, 12).join(",");
+    saveUI();
+  }
+  return day;
+}
+
+function recommendClusters() {
+  return (state.recommend.data && state.recommend.data.clusters) || [];
+}
+
+function recommendCards() {
+  return recommendClusters().flatMap((c) => c.words || []);
+}
+
+function recommendKindLabel(kind) {
+  return kind === "compound" ? "词族" : kind === "thesaurus" ? "类语" : "补充";
+}
+
+function recommendCardSub(w) {
+  const kind = recommendKindLabel(w.kind);
+  return w.coverage == null ? kind : `${kind} · ${w.coverage} 部收录`;
+}
+
+function renderRecommendRow(cluster, body) {
+  const row = document.createElement("div");
+  row.className = "recommend-row";
+  const head = document.createElement("div");
+  head.className = "recommend-row-head";
+  const label = document.createElement("span");
+  label.className = "recommend-row-title";
+  label.textContent = (cluster.kind === "familiar" ? "熟悉词群" : "新词群")
+    + (cluster.seed && cluster.seed.word ? " · " + cluster.seed.word : "");
+  head.appendChild(label);
+  if (cluster.seed && cluster.seed.tag) {
+    const tag = document.createElement("span");
+    tag.className = "recommend-row-tag";
+    const d = TouitsuTags.displayTag(cluster.seed.tag, state.tagRegistry);
+    tag.textContent = d.label;
+    head.appendChild(tag);
+  }
+  if (cluster.seed && cluster.seed.coverage != null) {
+    const cov = document.createElement("span");
+    cov.className = "recommend-row-meta";
+    cov.textContent = `${cluster.seed.coverage} 部收录`;
+    head.appendChild(cov);
+  }
+  row.appendChild(head);
+
+  const grid = document.createElement("div");
+  grid.className = "recommend-cards";
+  (cluster.words || []).forEach((w) => {
+    const card = document.createElement("button");
+    card.type = "button";
+    card.className = "recommend-card";
+    const word = document.createElement("span");
+    word.className = "recommend-card-word";
+    word.textContent = w.word;
+    card.appendChild(word);
+    if (w.reading) {
+      const reading = document.createElement("span");
+      reading.className = "recommend-card-reading";
+      reading.textContent = w.reading;
+      card.appendChild(reading);
+    }
+    const sub = document.createElement("span");
+    sub.className = "recommend-card-sub";
+    sub.textContent = recommendCardSub(w);
+    card.appendChild(sub);
+    card.title = `${w.word}${w.reading ? "（" + w.reading + "）" : ""} · ${recommendCardSub(w)}`;
+    card.onclick = () => openRecommendWord(w.word);
+    grid.appendChild(card);
+  });
+  row.appendChild(grid);
+  body.appendChild(row);
+}
+
+function renderRecommendShelf() {
+  const shelf = $("#recommend-shelf");
+  if (!shelf) return;
+  const rec = state.recommend;
+  const show = state.recommendOpen &&
+    (rec.ready || rec.loading || rec.building || !!rec.error);
+  shelf.classList.toggle("hidden", !show);
+  const chip = $("#recommend-chip");
+  if (chip) {
+    chip.classList.toggle("on", state.recommendOpen);
+    chip.setAttribute("aria-pressed", state.recommendOpen ? "true" : "false");
+  }
+  if (!show) return;
+
+  const refresh = $("#recommend-refresh");
+  const anki = $("#recommend-anki");
+  const rebuild = $("#recommend-rebuild");
+  const ready = !!rec.ready && !!rec.data;
+  if (refresh) refresh.disabled = !ready || rec.loading || rec.building;
+  if (anki) anki.disabled = !ready || rec.loading || !recommendCards().length;
+  if (rebuild) {
+    rebuild.classList.toggle("hidden", !(ready && rec.stale) || rec.building);
+    rebuild.disabled = rec.building;
+  }
+
+  const sub = $("#recommend-sub");
+  if (sub) {
+    if (rec.building) {
+      const job = rec.job || {};
+      const pct = Number.isFinite(job.percent) ? Math.round(job.percent) : 0;
+      sub.textContent = `准备中 · ${job.phase || "读取词典"}${pct ? " " + pct + "%" : ""}`;
+    } else if (rec.loading) {
+      sub.textContent = "载入中…";
+    } else if (ready) {
+      const day = state.ui.recommendDay || "";
+      const rot = Number(state.ui.recommendRotation) + 1;
+      sub.textContent = `${day} · 第 ${rot} 批 · 来自本机词典`
+        + (rec.stale ? " · 词典已变化" : "");
+    } else if (rec.error) {
+      sub.textContent = "未就绪";
+    } else {
+      sub.textContent = "";
+    }
+  }
+
+  const body = $("#recommend-body");
+  if (!body) return;
+  body.textContent = "";
+  if (rec.building && !ready) {
+    const note = document.createElement("div");
+    note.className = "recommend-note";
+    note.textContent = "正在从本机词典准备今日词单；可以先继续查词。";
+    body.appendChild(note);
+    const progress = document.createElement("div");
+    progress.className = "recommend-progress";
+    const bar = document.createElement("span");
+    const pct = rec.job && Number.isFinite(rec.job.percent) ? rec.job.percent : 0;
+    bar.style.width = Math.max(2, Math.min(100, pct)) + "%";
+    progress.appendChild(bar);
+    body.appendChild(progress);
+    return;
+  }
+  if (rec.error && !ready) {
+    const note = document.createElement("div");
+    note.className = "recommend-note";
+    note.textContent = rec.error;
+    const retry = document.createElement("button");
+    retry.className = "link-btn";
+    retry.textContent = rec.stale ? "重建词单" : "准备今日词单";
+    retry.onclick = () => {
+      state.recommend.autoTried = true;
+      startRecommendJob();
+    };
+    note.appendChild(document.createTextNode(" "));
+    note.appendChild(retry);
+    body.appendChild(note);
+    return;
+  }
+  if (!ready) {
+    const note = document.createElement("div");
+    note.className = "recommend-note";
+    note.textContent = rec.loading ? "载入今日词单…" : "今日词单尚未准备。";
+    body.appendChild(note);
+    return;
+  }
+  const clusters = recommendClusters();
+  clusters.forEach((c) => renderRecommendRow(c, body));
+  if (!clusters.length) {
+    const note = document.createElement("div");
+    note.className = "recommend-note";
+    note.textContent = "本机词典还没有足够的词群关系。";
+    body.appendChild(note);
+  }
+}
+
+function toggleRecommendShelf(force) {
+  const next = typeof force === "boolean" ? force : !state.recommendOpen;
+  if (next && !state.dicts.some((d) => d.enabled)) {
+    toast("请先导入并启用词典");
+    state.recommendOpen = false;
+    renderRecommendShelf();
+    return;
+  }
+  state.recommendOpen = next;
+  if (state.recommendOpen && !state.recommend.ready &&
+      !state.recommend.loading && !state.recommend.building) {
+    loadRecommendations();
+  }
+  renderRecommendShelf();
+  if (state.recommendOpen) {
+    const shelf = $("#recommend-shelf");
+    if (shelf && !shelf.classList.contains("hidden")) {
+      shelf.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  }
+}
+
+function closeRecommendShelf() {
+  state.recommendOpen = false;
+  renderRecommendShelf();
+}
+
+async function loadRecommendations() {
+  if (state.recommend.loading) return;
+  const day = syncRecommendDay();
+  const seq = ++state.recommend.seq;
+  state.recommend.loading = true;
+  state.recommend.error = "";
+  renderRecommendShelf();
+  const params = new URLSearchParams({
+    day: day,
+    rotation: String(state.ui.recommendRotation || 0),
+  });
+  if (state.ui.recommendFamiliar) {
+    params.set("familiar", state.ui.recommendFamiliar);
+  }
+  let data = null;
+  let ok = false;
+  try {
+    const r = await fetch("/api/recommend/today?" + params);
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    data = await r.json();
+    ok = true;
+  } catch {}
+  if (seq !== state.recommend.seq) return;
+  state.recommend.loading = false;
+  if (!ok || !data) {
+    state.recommend.error = "今日词单加载失败";
+    renderRecommendShelf();
+    return;
+  }
+  state.recommend.stale = !!data.stale;
+  state.recommend.building = !!data.building;
+  state.recommend.job = data.job || null;
+  if (data.ready) {
+    state.recommend.ready = true;
+    state.recommend.data = data;
+    state.recommend.error = "";
+    renderRecommendShelf();
+    return;
+  }
+  state.recommend.ready = false;
+  state.recommend.data = null;
+  if (data.building || data.job) {
+    state.recommend.building = true;
+    renderRecommendShelf();
+    pollRecommendJob(data.job && data.job.id);
+    return;
+  }
+  if (!state.recommend.autoTried) {
+    state.recommend.autoTried = true;
+    startRecommendJob();
+    return;
+  }
+  state.recommend.error = data.stale
+    ? "词典已变化，请重建今日词单" : "今日词单尚未准备";
+  renderRecommendShelf();
+}
+
+async function startRecommendJob() {
+  if (state.recommend.building) return;
+  state.recommend.building = true;
+  state.recommend.error = "";
+  renderRecommendShelf();
+  try {
+    const r = await fetch("/api/jobs/recommend", { method: "POST" });
+    if (r.status === 409) {
+      state.recommend.building = false;
+      state.recommend.error = "已有后台任务在运行，稍后再试";
+      renderRecommendShelf();
+      return;
+    }
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const data = await r.json();
+    state.recommend.job = { id: data.job_id, state: "running", phase: "准备中", percent: 0 };
+    renderRecommendShelf();
+    pollRecommendJob(data.job_id);
+  } catch {
+    state.recommend.building = false;
+    state.recommend.error = "无法启动今日词单准备";
+    renderRecommendShelf();
+  }
+}
+
+async function pollRecommendJob(jobId) {
+  const token = ++state.recommend.pollSeq;
+  for (let i = 0; i < 300; i++) {
+    await new Promise((r) => setTimeout(r, 900));
+    if (token !== state.recommend.pollSeq) return;
+    if (jobId) {
+      let job = null;
+      try {
+        const r = await fetch("/api/jobs/" + encodeURIComponent(jobId));
+        if (r.ok) job = await r.json();
+      } catch {}
+      if (token !== state.recommend.pollSeq) return;
+      if (job) {
+        state.recommend.job = job;
+        state.recommend.building = ["running", "queued", "cancelling"].includes(job.state);
+        if (job.state === "done") {
+          state.recommend.building = false;
+          loadRecommendations();
+          return;
+        }
+        if (job.state === "error") {
+          state.recommend.building = false;
+          state.recommend.error = "准备失败：" + (job.error || "未知错误");
+          toast(state.recommend.error);
+          renderRecommendShelf();
+          return;
+        }
+        if (job.state === "cancelled") {
+          state.recommend.building = false;
+          state.recommend.error = "今日词单准备已取消";
+          toast(state.recommend.error);
+          renderRecommendShelf();
+          return;
+        }
+        renderRecommendShelf();
+        continue;
+      }
+    }
+    // Fallback to the status endpoint when the job id is unavailable or has
+    // expired; it tells us whether another recommendation build is running.
+    try {
+      const r = await fetch("/api/recommend/status");
+      if (r.ok) {
+        const st = await r.json();
+        if (token !== state.recommend.pollSeq) return;
+        state.recommend.job = st.job || null;
+        state.recommend.building = !!st.building;
+        if (!st.building) {
+          loadRecommendations();
+          return;
+        }
+        renderRecommendShelf();
+      }
+    } catch {}
+  }
+}
+
+function openRecommendWord(word) {
+  if (!word) return;
+  state.recommendOpen = false;
+  renderRecommendShelf();
+  switchTab("search");
+  $("#query").value = word;
+  doSearch(word, { record: true, keepScroll: true });
+}
+
+function exportRecommendAnki() {
+  const items = recommendCards()
+    .filter((w) => w && w.dict_id && (w.key || w.word))
+    .map((w) => ({ dict_id: w.dict_id, key: w.key || w.word }));
+  if (!items.length) {
+    toast("今日词单没有可导出的词条");
+    return;
+  }
+  exportAnki(items, null);
+}
+
+const recommendRefreshBtn = $("#recommend-refresh");
+if (recommendRefreshBtn) {
+  recommendRefreshBtn.onclick = () => {
+    if (!state.recommend.ready || state.recommend.loading || state.recommend.building) return;
+    state.ui.recommendRotation = (state.ui.recommendRotation || 0) + 1;
+    saveUI();
+    loadRecommendations();
+  };
+}
+const recommendRebuildBtn = $("#recommend-rebuild");
+if (recommendRebuildBtn) {
+  recommendRebuildBtn.onclick = () => {
+    state.recommend.autoTried = true;
+    startRecommendJob();
+  };
+}
+const recommendAnkiBtn = $("#recommend-anki");
+if (recommendAnkiBtn) recommendAnkiBtn.onclick = exportRecommendAnki;
+const recommendCloseBtn = $("#recommend-close");
+if (recommendCloseBtn) recommendCloseBtn.onclick = closeRecommendShelf;
 
 /* Quick-filter chips were removed; advanced settings owns filtering. */
 function renderEmptyState() {
@@ -1634,6 +2046,10 @@ async function doSearch(q, recordOrOpts = true, fromSelectionArg = false) {
   if (!q) {
     renderEmptyState();
     return;
+  }
+  if (!auto && state.recommendOpen) {
+    state.recommendOpen = false;
+    renderRecommendShelf();
   }
   hideTrailPop();
   if (state.searchAbort) state.searchAbort.abort();
@@ -2793,6 +3209,10 @@ $("#query").addEventListener("compositionend", () => {
 });
 $("#query").addEventListener("input", () => {
   if (state.isComposing) return;
+  if (state.recommendOpen && $("#query").value.trim()) {
+    state.recommendOpen = false;
+    renderRecommendShelf();
+  }
   updateSuggestInputState();
 });
 $("#query").addEventListener("focus", () => {
@@ -4543,6 +4963,7 @@ document.addEventListener("keydown", (e) => {
 /* ---- command palette (Ctrl+K) ---- */
 const COMMANDS = [
   { id: "search", label: "聚焦搜索框", keywords: "search focus 搜索", run: () => { switchTab("search"); $("#query").focus(); } },
+  { id: "recommend", label: "打开今日词单", keywords: "daily recommend 今日词单 推荐", run: () => { switchTab("search"); toggleRecommendShelf(true); } },
   { id: "clipboard", label: "剪贴板查词", keywords: "clipboard paste 剪贴板", run: clipboardLookup },
   { id: "library", label: "打开词典库", keywords: "library 词典库", run: () => switchTab("manage") },
   { id: "repair", label: "打开修复词典", keywords: "repair 修复 修复词典", run: () => switchTab("repair") },
@@ -4607,7 +5028,9 @@ $("#use-deinflect").onchange = (e) => {
   saveUI();
   rerunIfQuery();
 };
-loadDicts();
+loadDicts().then(() => {
+  if (state.dicts.some((d) => d.enabled)) loadRecommendations();
+});
 loadConfig();
 maybeShowSetup();
 

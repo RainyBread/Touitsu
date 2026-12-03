@@ -1,6 +1,6 @@
 # 可测验收指标
 
-> 更新：2026-12-01 ｜ 替代“文档已交付”的口径；每次发布按此表记录结果。
+> 更新：2026-12-03 ｜ 替代“文档已交付”的口径；每次发布按此表记录结果。
 
 | 指标 | 目标 | 验证 |
 |---|---|---|
@@ -90,6 +90,22 @@ notes: UI smoke covered setup/settings/manage multi-select/dict detail/search su
 | 重复词 | `猫 犬 猫` 点击第一个 `猫` 节点聚焦第一个节点而非最后同名节点 | CDP：`currentId`=首节点 ID |
 | 390px | 文档无横向溢出；面包屑当前词自动滚入可见；批次与前进键可用 | CDP 390×844：`scrollWidth==clientWidth`；面包屑可横向滚动 |
 | 回归 | 单查、历史、轨迹、词带/Peek 不变 | Node 116 passed；Python 未改 |
+
+## 2026-12-03 今日词单验收
+
+| 指标 | 目标 | 验证 |
+|---|---|---|
+| 数据来源 | 只从启用词典/键索引/读音/收录度抽取；无预置词表/主题；无类语时明确失败 | `tests/test_recommend.py::test_build_requires_thesaurus`；源码检查 |
+| 构建 | 类语 `entry://` + 前后缀词族；目标同词典可解析；出链交集过滤跨类目链接；只写 `data/recommend.db` | 合成类语词典 build 测试；本机 31 部/3 部类语：149 seeds、3144 relations、约 16s |
+| 每日选择 | 同日+rotation 稳定；2 组×5 词；两行不重复；换 rotation 变化；familiar 优先最近查询 | `test_build_pool_and_select_two_clusters` + API 测试 |
+| API | `GET /api/recommend/today`、`GET /api/recommend/status`、`POST /api/jobs/recommend`；池未就绪返回 ready=false | `test_recommend_api_status_today_and_job` |
+| 启动 | 启动不发起 `/api/lookup`；无池时自动后台构建并显示进度；不阻塞搜索 | CDP：首屏 lookup=0；删除池后自动构建，进度→2 行×5 卡 |
+| UI | 空态书架 + 最近查询栏唯一 chip；输入/查询收起；命令面板可重开；2×5；卡片查词 | CDP：chip 开关、卡片点击、历史/结果、命令入口存在 |
+| 换一批 / 重建 | rotation 持久化；stale 显示重建；不重建索引 | CDP：rotation 0→1 文案与词表变化；单测 stale 签名 |
+| Anki | 今日 10 词复用 `/api/export/anki`，每卡来源 dict/key | 实测 10 notes、CSV 6737 bytes |
+| 390px | 文档无横向溢出；两列卡片 | CDP 390×844：scrollWidth=clientWidth；grid 2 列 |
+| 边界 | 不扫正文/不建全量图/不联网/不做 SRS；源文件不动；派生数据只在 data/ | 代码检查 + 构建测试 |
+| 回归 | 今日词单不改变单查/连续查词/词带/Peek/轨迹 | Node 117 passed；Python 181 passed, 1 skipped |
 
 ### 2026-11-27 补充基线
 

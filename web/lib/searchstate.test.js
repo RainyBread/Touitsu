@@ -16,6 +16,19 @@ test("defaults are sane and persistent features stay off", () => {
   assert.equal(d.dictFilter, "");
   assert.equal(d.ankiAudio, false);
   assert.equal(d.sideIndexCollapsed, false);
+  assert.equal(d.recommendRotation, 0);
+  assert.equal(d.recommendDay, "");
+  assert.equal(d.recommendFamiliar, "");
+});
+
+test("normalizeState validates the daily recommendation rotation", () => {
+  assert.equal(S.normalizeState({ recommendRotation: 3 }).recommendRotation, 3);
+  assert.equal(S.normalizeState({ recommendRotation: -1 }).recommendRotation, 0);
+  assert.equal(S.normalizeState({ recommendRotation: "3" }).recommendRotation, 0);
+  assert.equal(S.normalizeState({ recommendDay: "2026-12-03" }).recommendDay, "2026-12-03");
+  assert.equal(S.normalizeState({ recommendDay: "03/12/2026" }).recommendDay, "");
+  assert.equal(S.normalizeState({ recommendFamiliar: "猫,犬" }).recommendFamiliar, "猫,犬");
+  assert.equal(S.normalizeState({ recommendFamiliar: 1 }).recommendFamiliar, "");
 });
 
 test("normalizeState keeps explicit group and single-dictionary scope separate", () => {

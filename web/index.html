@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Touitsu 統一辞書</title>
-<link rel="stylesheet" href="tokens.css?v=20261201b">
-<link rel="stylesheet" href="style.css?v=20261201b">
+<link rel="stylesheet" href="tokens.css?v=20261203e">
+<link rel="stylesheet" href="style.css?v=20261203e">
 </head>
 <body>
 <header>
@@ -95,6 +95,22 @@
     <div id="status" class="status" role="status" aria-live="polite"></div>
     <div id="content-index-note" class="content-index-note hidden" role="status"></div>
   </div>
+
+  <section id="recommend-shelf" class="recommend-shelf hidden" aria-label="今日词单">
+    <div class="recommend-head">
+      <div class="recommend-heading">
+        <span class="recommend-title">今日词单</span>
+        <span id="recommend-sub" class="hint"></span>
+      </div>
+      <div class="recommend-actions">
+        <button id="recommend-rebuild" class="link-btn hidden" title="词典已变化，重建今日词单">重建</button>
+        <button id="recommend-refresh" class="link-btn" title="换一批今日词单">换一批</button>
+        <button id="recommend-anki" class="link-btn" title="导出今日 10 词到 Anki">导出 Anki</button>
+        <button id="recommend-close" class="link-btn" aria-label="收起今日词单" title="收起今日词单">×</button>
+      </div>
+    </div>
+    <div id="recommend-body" class="recommend-body"></div>
+  </section>
 
   <div id="pitch-strip" class="pitch-strip hidden"></div>
   <div id="results"></div>
@@ -292,21 +308,21 @@
   </div>
   <iframe id="entry-panel-frame" title="完整词条"></iframe>
 </div>
-<script src="lib/measure.js?v=20261201b"></script>
-<script src="lib/masonry.js?v=20261201b"></script>
-<script src="lib/frequency.js?v=20261201b"></script>
-<script src="lib/frame.js?v=20261201b"></script>
-<script src="lib/tags.js?v=20261201b"></script>
-<script src="lib/searchstate.js?v=20261201b"></script>
-<script src="lib/library.js?v=20261201b"></script>
-<script src="lib/history.js?v=20261201b"></script>
-<script src="lib/batch.js?v=20261201b"></script>
-<script src="lib/resultindex.js?v=20261201b"></script>
-<script src="lib/compact.js?v=20261201b"></script>
-<script src="lib/trail.js?v=20261201b"></script>
-<script src="lib/commands.js?v=20261201b"></script>
-<script src="lib/graph.js?v=20261201b"></script>
-<script src="lib/pitch.js?v=20261201b"></script>
-<script src="app.js?v=20261201b"></script>
+<script src="lib/measure.js?v=20261203e"></script>
+<script src="lib/masonry.js?v=20261203e"></script>
+<script src="lib/frequency.js?v=20261203e"></script>
+<script src="lib/frame.js?v=20261203e"></script>
+<script src="lib/tags.js?v=20261203e"></script>
+<script src="lib/searchstate.js?v=20261203e"></script>
+<script src="lib/library.js?v=20261203e"></script>
+<script src="lib/history.js?v=20261203e"></script>
+<script src="lib/batch.js?v=20261203e"></script>
+<script src="lib/resultindex.js?v=20261203e"></script>
+<script src="lib/compact.js?v=20261203e"></script>
+<script src="lib/trail.js?v=20261203e"></script>
+<script src="lib/commands.js?v=20261203e"></script>
+<script src="lib/graph.js?v=20261203e"></script>
+<script src="lib/pitch.js?v=20261203e"></script>
+<script src="app.js?v=20261203e"></script>
 </body>
 </html>
