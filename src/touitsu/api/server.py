@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from ..core import catalog, compat, config, content, export as export_core, frequency, fsbrowse, jobs, lookup, migrate, network, pitch, readings, repair, tags, tokenizer
+from ..core import catalog, compat, config, content, export as export_core, frequency, fsbrowse, jobs, lookup, migrate, network, pitch, readings, recommend, repair, tags, tokenizer
 from ..core.japanese import deinflect, norm_key
 from ..core.mdxio import (
     _index_has_reverse,
@@ -990,6 +990,63 @@ def create_app(
             )
 
         return start_job_or_409("content", "建立正文索引", runner)
+
+    @app.post("/api/jobs/recommend")
+    def api_job_recommend():
+        def runner(progress, cancel):
+            return recommend.build_pool(
+                data_dir, index_dir, catalog_db,
+                progress=progress,
+                cancel=lambda: check_cancel(cancel),
+            )
+
+        return start_job_or_409("recommend", "准备今日词单", runner)
+
+    def recommend_active_job():
+        active = app.state.jobs.active()
+        if active and active.get("kind") == "recommend":
+            return active
+        return None
+
+    @app.get("/api/recommend/status")
+    def api_recommend_status():
+        sig = recommend.dict_signature(catalog_db, index_dir, data_dir)
+        st = recommend.pool_status(recommend.db_path(data_dir), sig)
+        job = recommend_active_job()
+        st["building"] = bool(job)
+        st["job"] = job
+        return st
+
+    @app.get("/api/recommend/today")
+    def api_recommend_today(
+        day: str = "",
+        rotation: int = 0,
+        familiar: str = "",
+    ):
+        database = recommend.db_path(data_dir)
+        sig = recommend.dict_signature(catalog_db, index_dir, data_dir)
+        st = recommend.pool_status(database, sig)
+        job = recommend_active_job()
+        st["building"] = bool(job)
+        st["job"] = job
+        if not st.get("ready"):
+            return st
+        try:
+            data = recommend.select_today(
+                database, day or None, rotation=rotation, familiar=familiar
+            )
+        except FileNotFoundError as exc:
+            raise HTTPException(404, "今日词单尚未准备") from exc
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        data.update({
+            "stale": st.get("stale", False),
+            "seeds": st.get("seeds", 0),
+            "relations": st.get("relations", 0),
+            "building": bool(job),
+            "job": job,
+        })
+        return data
 
     @app.get("/api/jobs")
     def api_jobs(active: int = 0):

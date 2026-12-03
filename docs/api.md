@@ -47,6 +47,13 @@
   - UniDic 读音/音调提取；返回 `available`、`word`、`morphemes[{surface,lemma,pos1,pos2,pron,kana,pron_base,kana_base,nucleus,accent}]`。
   - `kana_base`/`pron_base` 为原形假名/发音；`accent` 保留 `0,5` 这类 UniDic 多值，`nucleus` 仅在可解析为纯整数时有值（供音调曲线使用）；`c_type`/`c_form` 供词带判断活用形（非终止形显示“活”）。
   - 缺 fugashi/UniDic 时 `available=false`、`morphemes=[]`；不影响基础查词。
+- `GET /api/recommend/status`
+  - 今日词单池状态：`ready/built/stale/seeds/relations/built_at/pool_version/building/job`。`stale` 表示词典标签/启用状态、源文件、索引或 coverage/readings 缓存相对建池时已变化。
+- `GET /api/recommend/today?day=YYYY-MM-DD&rotation=N&familiar=猫,犬`
+  - 返回确定性的 2 组 × 5 词：`clusters[{kind:familiar|new, seed, words[{word,key,reading,coverage,kind:thesaurus|compound,dict_id}]}]`。
+  - 池未就绪时返回 `ready=false` + 池状态；不阻塞普通查询。`rotation` 只换批次，不重建池。
+- `POST /api/jobs/recommend`
+  - 构建/重建 `data/recommend.db`：只读启用类语词典与键/读音/收录度索引，种子优先抽取 `entry://` 关系与前后缀词族；只写 `data/`，不写源词典、不存正文。与其他重任务共用单任务队列（409）。
 - `GET /api/ranking/frequency?words=<newline>&q=&limit=`
   - `enabled/built/items[{headword,count,corpus_count,corpus_rank,corpus_source}]/total_enabled/corpus`；`corpus_sort` 指示是否启用语料排序。
 - `GET /api/corpus/status`：语料词频 `built/words/source/updated_at`。

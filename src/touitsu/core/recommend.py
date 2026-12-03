@@ -1,0 +1,794 @@
+"""Local daily word-cluster pool built from the user's dictionaries/indexes.
+
+The pool is deliberately derived data: seeds come from enabled thesaurus
+dictionaries, explicit relations come from their ``entry://`` links, and
+word-family relations come from the key indexes. Nothing in this module
+contains a bundled word list or a topic taxonomy; if the user's dictionaries
+do not provide enough relations, the status/selection code degrades instead
+of inventing content.
+
+All output lives under ``data/recommend.db``. Source MDX/MDD files are never
+modified.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import random
+import re
+import sqlite3
+import time
+from datetime import date, datetime
+from pathlib import Path
+from typing import Any, Callable, Iterable
+from urllib.parse import unquote
+
+from . import catalog, lookup
+from .japanese import norm_key
+from .mdxio import ensure_key_index, index_path_for
+
+DB_NAME = "recommend.db"
+SAMPLE_PER_THESAURUS = 80
+MAX_SEEDS = 160
+MIN_RELATIONS = 6
+MAX_RELATIONS = 28
+MAX_FANOUT = 220
+
+_KANA_KANJI_RE = re.compile(
+    r"[぀-ヿ㐀-䶿一-鿿豈-﫿々〆ヵヶ]"
+)
+_ENTRY_HREF_RE = re.compile(r"""href=(["'])entry://(.*?)\1""", re.I)
+_DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+MAX_FAMILIAR = 12
+
+
+def db_path(data_dir: str | Path) -> Path:
+    return Path(data_dir) / DB_NAME
+
+
+def _ro_uri(path: str | Path) -> str:
+    return f"{Path(path).resolve().as_uri()}?mode=ro"
+
+
+def _open_ro(path: str | Path) -> sqlite3.Connection | None:
+    try:
+        if not Path(path).exists():
+            return None
+        return sqlite3.connect(_ro_uri(path), uri=True)
+    except sqlite3.DatabaseError:
+        return None
+
+
+def _digest(*parts: Any) -> str:
+    h = hashlib.sha1()
+    for part in parts:
+        h.update(str(part).encode("utf-8", "replace"))
+        h.update(b"\x00")
+    return h.hexdigest()
+
+
+def _usable_word(word: str, min_len: int = 2, max_len: int = 8) -> bool:
+    word = (word or "").strip()
+    if not word or len(word) < min_len or len(word) > max_len:
+        return False
+    if not _KANA_KANJI_RE.search(word):
+        return False
+    if word.isdigit() or re.search(r"[\s/#'\"<>]", word):
+        return False
+    return True
+
+
+def _enabled_dicts(catalog_db: str | Path) -> list[dict]:
+    rows = catalog.list_dictionaries_readonly(str(catalog_db))
+    out = []
+    for d in rows:
+        if not (d.get("enabled") and d.get("available", True) and d.get("mdx_path")):
+            continue
+        tags = d.get("tags")
+        if isinstance(tags, str):
+            try:
+                tags = json.loads(tags)
+            except (TypeError, ValueError):
+                tags = []
+        d["tags"] = tags or []
+        out.append(d)
+    return out
+
+
+def _pick_reference_dicts(dicts: Iterable[dict]) -> list[dict]:
+    preferred = {"ja_ja", "ja_zh", "dual"}
+    ranked = sorted(
+        dicts,
+        key=lambda d: (
+            0 if set(d.get("tags") or []) & preferred else 1,
+            int(d.get("priority") or 0),
+            d.get("name") or "",
+        ),
+    )
+    return ranked[:2]
+
+
+def dict_signature(catalog_db: str | Path, index_dir: str | Path,
+                   data_dir: str | Path) -> str:
+    """Cheap fingerprint of the inputs used by the pool."""
+    parts: list[str] = []
+    dicts = _enabled_dicts(catalog_db)
+    for d in sorted(dicts, key=lambda x: x.get("id") or ""):
+        parts.append(f"{d.get('id')}|{','.join(sorted(d.get('tags') or []))}"
+                     f"|{d.get('mdx_path')}")
+        for candidate in (
+            d.get("mdx_path"),
+            index_path_for(d.get("mdx_path") or "", index_dir),
+        ):
+            try:
+                if candidate and Path(candidate).exists():
+                    parts.append(str(Path(candidate).stat().st_mtime_ns))
+            except OSError:
+                pass
+    for name in ("frequency.db", "readings_cache.db"):
+        p = Path(data_dir) / name
+        try:
+            if p.exists():
+                parts.append(f"{name}:{p.stat().st_mtime_ns}")
+        except OSError:
+            pass
+    return _digest("\n".join(parts))
+
+
+def pool_status(database: str | Path, signature: str | None = None) -> dict:
+    database = Path(database)
+    if not database.exists():
+        return {
+            "ready": False, "built": False, "stale": False,
+            "seeds": 0, "relations": 0, "built_at": None, "pool_version": None,
+        }
+    con = _open_ro(database)
+    if con is None:
+        return {
+            "ready": False, "built": False, "stale": True,
+            "seeds": 0, "relations": 0, "built_at": None, "pool_version": None,
+        }
+    try:
+        meta = dict(con.execute("SELECT k, v FROM meta"))
+    except sqlite3.DatabaseError:
+        meta = {}
+    finally:
+        con.close()
+    built = bool(meta)
+    stale = bool(signature and meta.get("signature") != signature)
+    return {
+        "ready": built,
+        "built": built,
+        "stale": stale,
+        "seeds": int(meta.get("seeds") or 0),
+        "relations": int(meta.get("relations") or 0),
+        "built_at": meta.get("built_at"),
+        "pool_version": meta.get("pool_version"),
+    }
+
+
+def _sample_keys(db_path: str | Path, limit: int,
+                 rng: random.Random) -> list[str]:
+    con = _open_ro(db_path)
+    if con is None:
+        return []
+    try:
+        try:
+            lo, hi, total = con.execute(
+                "SELECT MIN(rowid), MAX(rowid), COUNT(*) FROM keys"
+            ).fetchone()
+        except sqlite3.DatabaseError:
+            return []
+        if not total or lo is None or hi is None:
+            return []
+        keys: list[str] = []
+        seen: set[str] = set()
+
+        def add(key: str | None) -> None:
+            if key and key not in seen and _usable_word(key):
+                seen.add(key)
+                keys.append(key)
+
+        if total <= limit:
+            for (key,) in con.execute("SELECT key FROM keys ORDER BY rowid"):
+                add(key)
+                if len(keys) >= limit:
+                    break
+            return keys
+
+        attempts = 0
+        while len(keys) < limit and attempts < limit * 12:
+            attempts += 1
+            rid = rng.randint(int(lo), int(hi))
+            row = con.execute(
+                "SELECT key FROM keys WHERE rowid >= ? ORDER BY rowid LIMIT 1",
+                (rid,),
+            ).fetchone()
+            add(row[0] if row else None)
+        return keys
+    finally:
+        con.close()
+
+
+def _resolve_key(con: sqlite3.Connection | None, word: str) -> str | None:
+    if con is None:
+        return None
+    word = (word or "").strip()
+    if not word:
+        return None
+    try:
+        row = con.execute(
+            "SELECT key FROM keys WHERE key = ? OR key_norm = ? "
+            "ORDER BY idx LIMIT 1",
+            (word, norm_key(word)),
+        ).fetchone()
+        return row[0] if row else None
+    except sqlite3.DatabaseError:
+        return None
+
+
+def _targets_from_html(html: str, seed_norm: str) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    for match in _ENTRY_HREF_RE.finditer(html or ""):
+        target = unquote(match.group(2)).split("#")[0].strip()
+        if not target:
+            continue
+        target_norm = norm_key(target)
+        if not target_norm or target_norm == seed_norm or target_norm in seen:
+            continue
+        seen.add(target_norm)
+        out.append(target)
+    return out
+
+
+def _reading_for(index_con: sqlite3.Connection | None,
+                 cache_con: sqlite3.Connection | None, key: str) -> str | None:
+    if index_con is not None:
+        try:
+            row = index_con.execute(
+                "SELECT reading_norm FROM readings WHERE key = ?", (key,)
+            ).fetchone()
+            if row and row[0]:
+                return str(row[0])
+        except sqlite3.DatabaseError:
+            pass
+    if cache_con is not None:
+        try:
+            row = cache_con.execute(
+                "SELECT reading FROM readings_cache WHERE word = ?", (key,)
+            ).fetchone()
+            if row and row[0]:
+                return str(row[0])
+        except sqlite3.DatabaseError:
+            pass
+    return None
+
+
+def _coverage_for(freq_con: sqlite3.Connection | None,
+                  word_norm: str) -> int | None:
+    if freq_con is None or not word_norm:
+        return None
+    try:
+        row = freq_con.execute(
+            "SELECT dict_count FROM freq WHERE word_norm = ?", (word_norm,)
+        ).fetchone()
+        return int(row[0]) if row else 0
+    except sqlite3.DatabaseError:
+        return None
+
+
+def _weight(fanout: int, coverage: int | None, word: str) -> float:
+    value = 1.0 / (1.0 + math.log1p(max(0, fanout)))
+    value *= 1.0 + min(int(coverage or 0), 8) * 0.08
+    value /= 1.0 + 0.12 * max(0, len(word) - 2)
+    return round(value, 6)
+
+
+def _dict_tag(d: dict) -> str:
+    tags = list(d.get("tags") or [])
+    return "thesaurus" if "thesaurus" in tags else (tags[0] if tags else "other")
+
+
+def _dict_group(d: dict) -> str:
+    groups = list(d.get("groups") or [])
+    return groups[0] if groups else ""
+
+
+def build_pool(
+    data_dir: str | Path,
+    index_dir: str | Path,
+    catalog_db: str | Path,
+    progress: Callable | None = None,
+    cancel: Callable | None = None,
+) -> dict:
+    """Build ``data/recommend.db`` from enabled thesaurus dictionaries.
+
+    The build is seed-first: sample headwords from enabled thesaurus key
+    indexes, resolve their explicit links, then add prefix/suffix compounds
+    from up to two reference dictionaries. It does not scan every entry and
+    it does not store entry bodies.
+    """
+    data_dir = Path(data_dir)
+    index_dir = Path(index_dir)
+    out = db_path(data_dir)
+    progress = progress or (lambda *a, **k: None)
+    cancel = cancel or (lambda: None)
+
+    def check() -> None:
+        cancel()
+
+    dicts = _enabled_dicts(catalog_db)
+    thesauri = [d for d in dicts if "thesaurus" in (d.get("tags") or [])]
+    if not thesauri:
+        raise ValueError("没有可用的类语词典：请导入并启用带「类语」标签的词典")
+    references = _pick_reference_dicts(dicts)
+
+    # Make sure the indexes exist before fingerprinting the inputs; otherwise
+    # the first build would immediately look stale because ensure_key_index
+    # created new index files during the build.
+    index_cons: dict[str, sqlite3.Connection | None] = {}
+    for d in thesauri + references:
+        try:
+            db = ensure_key_index(d["mdx_path"], str(index_dir))
+            index_cons[d["id"]] = _open_ro(db)
+        except Exception:
+            index_cons[d["id"]] = None
+    freq_con = _open_ro(data_dir / "frequency.db")
+    cache_con = _open_ro(data_dir / "readings_cache.db")
+
+    candidates: list[dict] = []
+    seen_candidates: set[str] = set()
+    total_candidates = 0
+    for d in thesauri:
+        try:
+            db = ensure_key_index(d["mdx_path"], str(index_dir))
+        except Exception:
+            continue
+        rng = random.Random(int(_digest("seed", d.get("id"))[:12], 16))
+        keys = _sample_keys(db, SAMPLE_PER_THESAURUS, rng)
+        for key in keys:
+            kn = norm_key(key)
+            if not kn or kn in seen_candidates:
+                continue
+            seen_candidates.add(kn)
+            candidates.append({"key": key, "norm": kn, "dict": d})
+            total_candidates += 1
+
+    seeds: dict[str, dict] = {}
+    link_cache: dict[tuple[str, str], set[str]] = {}
+    processed = 0
+
+    def raw_link_set(d: dict, word: str) -> set[str]:
+        key = (d["id"], norm_key(word))
+        if key in link_cache:
+            return link_cache[key]
+        try:
+            hits = lookup.lookup_exact(d["mdx_path"], word, str(index_dir))
+        except Exception:
+            hits = []
+        html = "".join(h.get("html") or "" for h in hits)
+        links = {norm_key(t) for t in _targets_from_html(html, norm_key(word))}
+        link_cache[key] = links
+        return links
+
+    for cand in candidates:
+        check()
+        processed += 1
+        d = cand["dict"]
+        con = index_cons.get(d["id"])
+        if con is None:
+            continue
+        try:
+            hits = lookup.lookup_exact(d["mdx_path"], cand["key"], str(index_dir))
+        except Exception:
+            continue
+        html = "".join(h.get("html") or "" for h in hits)
+        raw_targets = _targets_from_html(html, cand["norm"])
+        fanout = len(raw_targets)
+        if fanout < 2 or fanout > MAX_FANOUT:
+            continue
+        seed_links = {norm_key(t) for t in raw_targets}
+
+        relations: dict[str, dict] = {}
+        strong = 0
+        for target in raw_targets:
+            if not _usable_word(target):
+                continue
+            display = _resolve_key(con, target)
+            if not display or not _usable_word(display):
+                continue
+            tnorm = norm_key(display)
+            if not tnorm or tnorm == cand["norm"] or tnorm in relations:
+                continue
+            target_links = raw_link_set(d, display)
+            overlap = len(seed_links & target_links)
+            reciprocal = cand["norm"] in target_links
+            # A target in the same thesaurus cluster shares many outgoing
+            # links; a category hub with one incidental link (e.g. a word
+            # from another list) is dropped. Leaf entries with no links are
+            # kept because there is nothing to compare.
+            if target_links and overlap < 2 and not reciprocal:
+                continue
+            quality = 1.0
+            if target_links:
+                quality += min(overlap, 20) / 10.0
+                if reciprocal:
+                    quality += 0.5
+            cov = _coverage_for(freq_con, tnorm)
+            relations[tnorm] = {
+                "word": display,
+                "word_norm": tnorm,
+                "kind": "thesaurus",
+                "weight": round(_weight(fanout, cov, display) * quality, 6),
+                "coverage": cov,
+                "reading": _reading_for(con, cache_con, display),
+                "dict_id": d["id"],
+                "key": display,
+            }
+            strong += 1
+            if strong >= MAX_RELATIONS:
+                break
+
+        # Word-family compounds from reference dictionaries. These are cheap
+        # index range queries, not body scans.
+        for ref in references:
+            rcon = index_cons.get(ref["id"])
+            if rcon is None:
+                continue
+            for mode in ("prefix", "suffix"):
+                try:
+                    if mode == "prefix":
+                        keys = lookup.lookup_prefix(
+                            ref["mdx_path"], cand["key"], str(index_dir), 8
+                        )
+                    else:
+                        keys = lookup.lookup_suffix(
+                            ref["mdx_path"], cand["key"], str(index_dir), 8
+                        )
+                except Exception:
+                    continue
+                for key in keys:
+                    if not _usable_word(key):
+                        continue
+                    tnorm = norm_key(key)
+                    if not tnorm or tnorm == cand["norm"] or tnorm in relations:
+                        continue
+                    cov = _coverage_for(freq_con, tnorm)
+                    relations[tnorm] = {
+                        "word": key,
+                        "word_norm": tnorm,
+                        "kind": "compound",
+                        "weight": _weight(fanout, cov, key),
+                        "coverage": cov,
+                        "reading": _reading_for(rcon, cache_con, key),
+                        "dict_id": ref["id"],
+                        "key": key,
+                    }
+
+        if len(relations) < MIN_RELATIONS:
+            continue
+        ordered = sorted(
+            relations.values(),
+            key=lambda r: (-r["weight"], len(r["word"]), r["word_norm"]),
+        )[:MAX_RELATIONS]
+        seed = {
+            "word": cand["key"],
+            "word_norm": cand["norm"],
+            "dict_id": d["id"],
+            "tag": _dict_tag(d),
+            "grp": _dict_group(d),
+            "coverage": _coverage_for(freq_con, cand["norm"]),
+            "reading": _reading_for(con, cache_con, cand["key"]),
+            "fanout": fanout,
+            "relations": ordered,
+        }
+        prior = seeds.get(cand["norm"])
+        if prior is None or len(ordered) > len(prior["relations"]):
+            seeds[cand["norm"]] = seed
+        progress("抽取词典关系", processed, max(1, total_candidates),
+                 100.0 * processed / max(1, total_candidates))
+
+    seed_rows = list(seeds.values())
+    seed_rows.sort(key=lambda s: _digest("pool", s["word_norm"]))
+    if len(seed_rows) > MAX_SEEDS:
+        seed_rows = seed_rows[:MAX_SEEDS]
+    if not seed_rows:
+        raise ValueError("没有抽取到足够的词群关系；请确认类语词典索引可用")
+
+    # Fill the few seeds that lost a relation after de-duplication. Keep the
+    # row useful without inventing a word list.
+    if freq_con:
+        freq_con.close()
+    if cache_con:
+        cache_con.close()
+    for con in index_cons.values():
+        if con:
+            con.close()
+
+    # Fingerprint after all index reads/upgrades so the produced pool is not
+    # immediately stale relative to the indexes it was built from.
+    signature = dict_signature(catalog_db, index_dir, data_dir)
+    built_at = datetime.now().isoformat(timespec="seconds")
+    version = _digest(signature, built_at, len(seed_rows))[:16]
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out.with_suffix(".tmp")
+    if tmp.exists():
+        tmp.unlink()
+    con = sqlite3.connect(tmp)
+    try:
+        con.execute("CREATE TABLE meta(k TEXT PRIMARY KEY, v TEXT)")
+        con.execute(
+            "CREATE TABLE seeds("
+            "id INTEGER PRIMARY KEY, word TEXT, word_norm TEXT UNIQUE, "
+            "dict_id TEXT, tag TEXT, grp TEXT, coverage INTEGER, reading TEXT, "
+            "fanout INTEGER, relation_count INTEGER)"
+        )
+        con.execute(
+            "CREATE TABLE relations("
+            "src_norm TEXT, word TEXT, word_norm TEXT, kind TEXT, weight REAL, "
+            "coverage INTEGER, reading TEXT, dict_id TEXT, key TEXT, "
+            "PRIMARY KEY(src_norm, word_norm, kind))"
+        )
+        total_relations = 0
+        for idx, seed in enumerate(seed_rows, 1):
+            check()
+            relations = seed["relations"]
+            con.execute(
+                "INSERT INTO seeds(id, word, word_norm, dict_id, tag, grp, "
+                "coverage, reading, fanout, relation_count) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?)",
+                (
+                    idx, seed["word"], seed["word_norm"], seed["dict_id"],
+                    seed["tag"], seed["grp"], seed["coverage"],
+                    seed["reading"], seed["fanout"], len(relations),
+                ),
+            )
+            for rel in relations:
+                con.execute(
+                    "INSERT INTO relations(src_norm, word, word_norm, kind, "
+                    "weight, coverage, reading, dict_id, key) "
+                    "VALUES(?,?,?,?,?,?,?,?,?)",
+                    (
+                        seed["word_norm"], rel["word"], rel["word_norm"],
+                        rel["kind"], rel["weight"], rel["coverage"],
+                        rel["reading"], rel["dict_id"], rel["key"],
+                    ),
+                )
+                total_relations += 1
+            progress("写入词池", idx, len(seed_rows),
+                     100.0 * idx / max(1, len(seed_rows)))
+        meta = {
+            "built_at": built_at,
+            "signature": signature,
+            "pool_version": version,
+            "seeds": str(len(seed_rows)),
+            "relations": str(total_relations),
+        }
+        con.executemany("INSERT INTO meta VALUES(?,?)", meta.items())
+        con.execute("CREATE INDEX idx_rel_src ON relations(src_norm)")
+        con.commit()
+    except Exception:
+        con.close()
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
+    con.close()
+    # A short read (status/today) can hold the old file open on Windows.
+    # Retry the atomic swap instead of failing an otherwise complete build.
+    for attempt in range(12):
+        try:
+            tmp.replace(out)
+            break
+        except PermissionError:
+            if attempt == 11:
+                raise
+            time.sleep(0.25)
+    return {
+        "seeds": len(seed_rows),
+        "relations": total_relations,
+        "built_at": built_at,
+        "pool_version": version,
+        "warnings": [],
+    }
+
+
+def _load_seed_rows(con: sqlite3.Connection) -> list[dict]:
+    rows = con.execute(
+        "SELECT id, word, word_norm, dict_id, tag, grp, coverage, reading, "
+        "fanout, relation_count FROM seeds ORDER BY word_norm"
+    ).fetchall()
+    return [
+        {
+            "id": r[0], "word": r[1], "word_norm": r[2], "dict_id": r[3],
+            "tag": r[4], "grp": r[5], "coverage": r[6], "reading": r[7],
+            "fanout": r[8], "relation_count": r[9],
+        }
+        for r in rows
+    ]
+
+
+def _relation_rows(con: sqlite3.Connection, src_norm: str) -> list[dict]:
+    rows = con.execute(
+        "SELECT word, word_norm, kind, weight, coverage, reading, dict_id, key "
+        "FROM relations WHERE src_norm = ? "
+        "ORDER BY weight DESC, word_norm",
+        (src_norm,),
+    ).fetchall()
+    return [
+        {
+            "word": r[0], "word_norm": r[1], "kind": r[2], "weight": r[3],
+            "coverage": r[4], "reading": r[5], "dict_id": r[6], "key": r[7],
+        }
+        for r in rows
+    ]
+
+
+def _rank(day: str, rotation: int, *parts: Any) -> str:
+    return _digest(day, rotation, *parts)
+
+
+def _pick_cards(seed: dict, relations: list[dict], kind: str,
+                day: str, rotation: int,
+                exclude: set[str] | None = None) -> list[dict]:
+    seen: set[str] = set(exclude or ())
+    out: list[dict] = []
+    counts: dict[str, int] = {}
+
+    def add(rel: dict) -> None:
+        if rel["word_norm"] in seen:
+            return
+        seen.add(rel["word_norm"])
+        counts[rel["kind"]] = counts.get(rel["kind"], 0) + 1
+        out.append({
+            "word": rel["word"], "key": rel["key"] or rel["word"],
+            "word_norm": rel["word_norm"], "kind": rel["kind"],
+            "reading": rel["reading"], "coverage": rel["coverage"],
+            "dict_id": rel["dict_id"], "source": "dictionary",
+        })
+
+    # Familiar rows lead with word-family compounds; new rows lead with
+    # explicit thesaurus links. Keep a mix, then fill from anything left.
+    limits = {"compound": 3, "thesaurus": 2} if kind == "familiar" else {
+        "thesaurus": 4, "compound": 1
+    }
+    order = ("compound", "thesaurus") if kind == "familiar" else ("thesaurus", "compound")
+    for k in order:
+        rows = [r for r in relations if r["kind"] == k]
+        rows.sort(key=lambda r: (-(r["weight"] or 0), _rank(
+            day, rotation, seed["word_norm"], r["word_norm"])))
+        for rel in rows:
+            if len(out) >= 5:
+                return out
+            if counts.get(k, 0) >= limits[k]:
+                continue
+            add(rel)
+    for rel in sorted(relations, key=lambda r: (-(r["weight"] or 0), _rank(
+            day, rotation, seed["word_norm"], r["word_norm"]))):
+        if len(out) >= 5:
+            break
+        add(rel)
+    return out
+
+
+def _pick_familiar(seeds: list[dict], day: str, rotation: int,
+                   familiar_norms: list[str]) -> dict:
+    if not seeds:
+        raise ValueError("词池为空")
+    by_norm = {s["word_norm"]: s for s in seeds}
+    for word in familiar_norms:
+        if word in by_norm:
+            return by_norm[word]
+    return max(
+        seeds,
+        key=lambda s: (int(s.get("coverage") or 0),
+                       _rank(day, rotation, "familiar", s["word_norm"])),
+    )
+
+
+def _new_candidates(seeds: list[dict], fam: dict, day: str,
+                    rotation: int) -> list[dict]:
+    others = [s for s in seeds if s["id"] != fam["id"]]
+    different = [
+        s for s in others
+        if s["dict_id"] != fam["dict_id"] or s["grp"] != fam["grp"]
+    ]
+    pool = different or others
+    # Prefer a lower/medium coverage band for the "new" row.
+    pool.sort(key=lambda s: (
+        int(s.get("coverage") or 0) > int(fam.get("coverage") or 0),
+        int(s.get("coverage") or 0),
+        _rank(day, rotation, "new", s["word_norm"]),
+    ))
+    return pool
+
+
+def select_today(database: str | Path, day: str | None = None,
+                 rotation: int = 0,
+                 familiar: str | Iterable[str] | None = None) -> dict:
+    """Return a deterministic 2×5 selection from a built pool."""
+    database = Path(database)
+    if not database.exists():
+        raise FileNotFoundError(str(database))
+    if day is None or not _DAY_RE.match(day):
+        day = date.today().isoformat()
+    try:
+        rotation = max(0, min(9999, int(rotation)))
+    except (TypeError, ValueError):
+        rotation = 0
+    if isinstance(familiar, str):
+        familiar_words = [w.strip() for w in familiar.split(",") if w.strip()]
+    else:
+        familiar_words = [str(w).strip() for w in (familiar or []) if str(w).strip()]
+    familiar_words = familiar_words[:MAX_FAMILIAR]
+    familiar_norms = [norm_key(w) for w in familiar_words if norm_key(w)]
+
+    con = _open_ro(database)
+    if con is None:
+        raise ValueError("无法读取今日词单")
+    try:
+        meta = dict(con.execute("SELECT k, v FROM meta"))
+        seeds = _load_seed_rows(con)
+        usable = []
+        rels_by_norm: dict[str, list[dict]] = {}
+        for seed in seeds:
+            rels = _relation_rows(con, seed["word_norm"])
+            if len(rels) >= 5:
+                rels_by_norm[seed["word_norm"]] = rels
+                usable.append(seed)
+        fam = _pick_familiar(usable, day, rotation, familiar_norms)
+        fam_cards = _pick_cards(
+            fam, rels_by_norm.get(fam["word_norm"], []), "familiar",
+            day, rotation,
+        )
+        rows = []
+        if len(fam_cards) >= 5:
+            rows.append({
+                "kind": "familiar",
+                "seed": {
+                    "word": fam["word"], "word_norm": fam["word_norm"],
+                    "tag": fam["tag"], "grp": fam["grp"],
+                    "coverage": fam["coverage"], "reading": fam["reading"],
+                },
+                "words": fam_cards[:5],
+            })
+        used = {fam["word_norm"]}
+        used.update(w["word_norm"] for w in fam_cards)
+        # The second row must not repeat the first row's cards. Trying more
+        # than one seed keeps the 2×5 grid meaningful when a pool has
+        # overlapping thesaurus clusters.
+        for seed in _new_candidates(usable, fam, day, rotation):
+            if seed["word_norm"] in used:
+                continue
+            cards = _pick_cards(
+                seed, rels_by_norm.get(seed["word_norm"], []), "new",
+                day, rotation, exclude=used,
+            )
+            if len(cards) < 5:
+                continue
+            rows.append({
+                "kind": "new",
+                "seed": {
+                    "word": seed["word"], "word_norm": seed["word_norm"],
+                    "tag": seed["tag"], "grp": seed["grp"],
+                    "coverage": seed["coverage"], "reading": seed["reading"],
+                },
+                "words": cards[:5],
+            })
+            break
+        if not rows:
+            raise ValueError("今日词单没有足够的词群关系")
+        result = {
+            "ready": True,
+            "day": day,
+            "rotation": rotation,
+            "built_at": meta.get("built_at"),
+            "pool_version": meta.get("pool_version"),
+            "clusters": rows,
+        }
+        return result
+    finally:
+        con.close()
