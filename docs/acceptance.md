@@ -103,6 +103,7 @@ notes: UI smoke covered setup/settings/manage multi-select/dict detail/search su
 | 每日选择 | 同日+rotation 稳定；2 组×5 词；两行不重复；换 rotation 变化；familiar 优先最近查询 | `test_build_pool_and_select_two_clusters` + API 测试 |
 | API | `GET /api/recommend/today`、`/explore`、`/status`、`POST /api/jobs/recommend`；池未就绪返回 ready=false | `test_recommend_api_status_today_and_job`（含 explore 分页/类型/搜索） |
 | 启动 | 启动默认收起控制台但保留面包屑/视图行，词单首屏可见；不发起 `/api/lookup`；无池时自动后台构建并显示进度；不阻塞搜索 | CDP：`console-collapsed`、nav-bar display flex、crumb 可见；shelf visible、首屏 lookup=0；删除池后自动构建，进度→2 行×5 卡 |
+| 控制台底部间距 | 展开/紧凑/收起三态下，面包屑与视图 tab 到控制台底边一致（12px 内边距 + 1px 边框）；状态/正文索引提示在导航行上方；移动端不溢出 | CDP 1200/390：`console.bottom - nav.bottom` 均为 13px，`navIsLast=true`，390px `scrollWidth==clientWidth` |
 | 类语探索 | 「类语探索」/命令面板（Ctrl+K）打开；12 行/页、上一页/下一页替换内容，每行全部关系词，不受 10 词限制；类型/关键词筛选（种子命中整行，相关词命中仅匹配卡）；卡片点击；Esc/关闭 | CDP：第1/15页 12 行 314 卡，下一页 12 行，无加载更多；来る→1 行/仅大暑来る，なる→5 行无无关词 |
 | 类语探索历史 | 打开写入「类语探索」历史/轨迹；点卡查词后 ← 恢复覆盖层；收起后箭头或面包屑 ▾ 轨迹节点恢复；页码/筛选/滚动保留 | CDP：history [类语探索, 一致]；← 恢复 marker/page/rows；轨迹节点重开 |
 | 类语搜索匹配 | 词形/读音/活用均可搜；精确词形/读音优先；纯假名不做任意子串（3 字以上前缀），汉字/混写保留子串；池内无结果时实时读取类语词典并标记 live | `test_recommend.py`：`q=せつない`→切ない、`q=切なく`→切ない、live API；本机 174 池外查询 せつない→切ない（28 词），なる→实时成る/鸣る类词群 |

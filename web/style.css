@@ -301,11 +301,12 @@ body.explore-open { overflow: hidden; }
 }
 #group-select:focus { border-color: var(--border-focus); }
 .deinflect-toggle { font-size: var(--font-size-sm); color: var(--text-secondary); }
-.status { font-size: var(--font-size-sm); color: var(--text-secondary); margin-bottom: var(--space-2); min-height: 18px; }
+.status { font-size: var(--font-size-sm); color: var(--text-secondary); margin: var(--space-2) 0 0; min-height: 18px; }
+.status:empty { display: none; }
 .content-index-note {
   display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap;
   font-size: var(--font-size-sm); color: var(--text-secondary);
-  padding: var(--space-1) var(--space-2); margin: 0 0 var(--space-2);
+  padding: var(--space-1) var(--space-2); margin: var(--space-2) 0 0;
   background: var(--bg-selected); border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
 }
@@ -321,7 +322,7 @@ body.explore-open { overflow: hidden; }
 .content-hit mark { background: var(--color-brand-50); color: var(--text-primary); padding: 0 2px; border-radius: 2px; }
 .dict-section.collapsed .content-hit { display: none; }
 
-.nav-bar { display: flex; align-items: center; gap: var(--space-1); margin-bottom: var(--space-2); min-height: 28px; }
+.nav-bar { display: flex; align-items: center; gap: var(--space-1); margin: var(--space-2) 0 0; min-height: 28px; }
 .breadcrumb { display: flex; align-items: center; gap: var(--space-1); flex-wrap: wrap; overflow: hidden; }
 .crumb {
   border: none; background: none; cursor: pointer; color: var(--text-secondary);
@@ -676,7 +677,7 @@ body.selecting .dict-card.selected { border-color: var(--border-focus); box-shad
 }
 #search-console {
   position: sticky; top: var(--header-h); z-index: 900;
-  background: var(--bg-page); padding: var(--space-2) 0 var(--space-1);
+  background: var(--bg-page); padding: var(--space-2) 0 var(--space-3);
   border-bottom: 1px solid var(--border-default);
   overflow-anchor: none;
 }
@@ -692,7 +693,6 @@ body.console-collapsed #search-console #recents-bar,
 body.console-collapsed #search-console #content-index-note,
 body.console-collapsed #search-console #status,
 body.console-collapsed #search-console #suggest-panel { display: none !important; }
-body.console-collapsed #search-console { padding-bottom: var(--space-2); }
 #results { scroll-margin-top: var(--header-h); }
 .cluster, .dict-section { scroll-margin-top: calc(var(--header-h) + 96px); }
 #results.results-muted { opacity: .55; transition: opacity var(--motion-duration-fast); }
