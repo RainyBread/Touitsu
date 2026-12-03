@@ -73,6 +73,16 @@ test("accentSegments marks first mora for atamadaka and last for odaka", () => {
   assert.deepEqual(P.accentSegments("きょう", "1").map((s) => s.hit), [true, false]);
 });
 
+test("small capsule label caps at 50 content words; ribbon stays complete", () => {
+  const morphemes = Array.from({ length: 51 }, () => ({
+    surface: "猫", pos1: "名詞", kana: "ネコ", kana_base: "ネコ", accent: "0",
+  }));
+  const parts = P.labelParts(morphemes);
+  assert.equal(parts.length, 50);
+  assert.equal(P.labelText(parts).split("　").length, 50);
+  assert.equal(P.tokenSegments(morphemes).filter((s) => s.content).length, 51);
+});
+
 test("writingParts prefers orthographic kana over pronunciation", () => {
   const parts = P.writingParts([
     { surface: "後天性", pos1: "名詞", kana: "コウテンセイ",

@@ -110,10 +110,11 @@
   }
 
   /* Normalize a text selection for lookup: collapse whitespace, trim,
-   * reject empty or over-long selections. Returns string or null. */
+   * reject only empty text. The pitch capsule applies its own 50-word
+   * display limit; long selections must still trigger lookup. */
   function cleanSelection(text) {
     var t = (text || "").replace(/\s+/g, " ").trim();
-    if (!t || t.length > 40) return null;
+    if (!t) return null;
     return t;
   }
 

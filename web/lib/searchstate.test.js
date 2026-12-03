@@ -96,7 +96,8 @@ test("cleanSelection normalizes and rejects bad selections", () => {
   assert.equal(S.cleanSelection("引き\n上げる"), "引き 上げる");
   assert.equal(S.cleanSelection(""), null);
   assert.equal(S.cleanSelection("   "), null);
-  assert.equal(S.cleanSelection("x".repeat(41)), null);
+  assert.equal(S.cleanSelection("x".repeat(41)), "x".repeat(41));
+  assert.equal(S.cleanSelection("x".repeat(501)), "x".repeat(501));
   assert.equal(S.cleanSelection(null), null);
 });
 test("single tag mode normalizes persisted multi selection to one", () => {

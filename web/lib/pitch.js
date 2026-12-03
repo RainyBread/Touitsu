@@ -9,6 +9,7 @@
   /* Kana that never start a mora on their own: きゃ/きょ, ヴァ etc. Both
    * scripts because the displayed reading has been converted to hiragana. */
   var SMALL = "ァィゥェォャュョヮぁぃぅぇぉゃゅょゎ";
+  var MAX_PITCH_WORDS = 50;
 
   function splitMorae(pron) {
     var morae = [];
@@ -146,7 +147,7 @@
   function labelParts(morphemes) {
     return tokenSegments(morphemes).filter(function (s) {
       return s.content && s.reading;
-    }).map(function (s) {
+    }).slice(0, MAX_PITCH_WORDS).map(function (s) {
       return {
         reading: s.reading,
         accent: s.accent,
@@ -191,6 +192,7 @@
   }
 
   return {
+    MAX_PITCH_WORDS: MAX_PITCH_WORDS,
     splitMorae: splitMorae,
     pitchPattern: pitchPattern,
     typeLabel: typeLabel,

@@ -723,7 +723,7 @@ function makeSelSegment(seg) {
 }
 
 const SEL_READING_HINT =
-  "音调核：0=平板，1=頭高，n=中高/尾高；红色假名＝音调核（多个音调取第一个）；点击展开分词";
+  "音调核：0=平板，1=頭高，n=中高/尾高；红色假名＝音调核（多个音调取第一个）；小胶囊最多显示前 50 个词，展开词带显示全部分词；点击展开分词";
 
 /* Render "reading[accent]" with the accented mora as a red span
  * (0 = heiban = nothing red). Used by the collapsed capsule label and by
@@ -769,9 +769,15 @@ function buildSelReading(morphemes) {
   if (!el) return false;
   const parts = typeof TouitsuPitch.labelParts === "function"
     ? TouitsuPitch.labelParts(morphemes) : [];
-  const label = parts.length
+  const allContent = TouitsuPitch.tokenSegments(morphemes).filter(
+    (s) => s.content && s.reading
+  );
+  const maxWords = TouitsuPitch.MAX_PITCH_WORDS || 50;
+  const truncated = allContent.length > maxWords;
+  const baseLabel = parts.length
     ? TouitsuPitch.labelText(parts)
     : TouitsuPitch.lemmaLabel(morphemes);
+  const label = baseLabel + (truncated ? "…" : "");
   const segs = TouitsuPitch.tokenSegments(morphemes);
   if (!label || !segs.length) return false;
   selLabel = label;
@@ -787,6 +793,7 @@ function buildSelReading(morphemes) {
   const txt = document.createElement("span");
   txt.className = "sel-label-text";
   fillSelLabelText(txt, parts, label);
+  if (truncated && parts.length) txt.appendChild(document.createTextNode("…"));
   const caret = document.createElement("span");
   caret.className = "sel-label-caret";
   caret.setAttribute("aria-hidden", "true");
