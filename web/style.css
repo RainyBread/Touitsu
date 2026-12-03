@@ -175,7 +175,6 @@ body.readonly #dict-panel .detail-actions { display: none !important; }
 }
 .chip.on { background: var(--chip-color); color: var(--text-on-brand); }
 .chip .x { font-size: var(--font-size-lg); line-height: 1; }
-.recommend-chip { --chip-color: var(--border-focus); --chip-bg: var(--bg-selected); }
 .recommend-shelf {
   background: var(--bg-surface); border: 1px solid var(--border-default);
   border-radius: var(--radius-lg); padding: var(--space-3);
@@ -214,7 +213,7 @@ body.readonly #dict-panel .detail-actions { display: none !important; }
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .recommend-card-reading {
-  font-size: var(--font-size-xs); color: var(--border-focus);
+  font-size: var(--font-size-xs); color: var(--text-primary);
   line-height: 1.4; overflow-wrap: anywhere;
 }
 .recommend-card-sub { font-size: var(--font-size-xs); color: var(--text-secondary); }
@@ -746,6 +745,7 @@ body.tag-single #tag-all, body.tag-single #tag-invert { display: none; }
   #result-view { margin-left: 0; }
   #result-view button { min-height: 44px; }
   .adv-row { align-items: flex-start; }
+  #group-select { max-width: 100%; min-width: 0; }
   .tag-toolbar { flex-wrap: wrap; }
   .suggest.inline { max-height: 45vh; }
   .suggest:not(.inline) { left: 0; right: 0; }

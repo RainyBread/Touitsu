@@ -214,7 +214,9 @@ function initConsoleChrome() {
   setHeaderVar();
   if (window.ResizeObserver && header) new ResizeObserver(setHeaderVar).observe(header);
   window.addEventListener("resize", setHeaderVar);
-  setConsoleCollapsed(!!state.ui.consoleCollapsed, { persist: false });
+  // Keep the startup page quiet and leave room for the daily shelf; the
+  // user can expand with the same button during the session.
+  setConsoleCollapsed(true, { persist: false });
   $("#btn-console").onclick = () => setConsoleCollapsed(!state.ui.consoleCollapsed);
   // Toggle compact state from a stable sentinel in normal flow. The previous
   // scrollY thresholds oscillated at the boundary: hiding console rows
@@ -1112,7 +1114,7 @@ async function clipboardLookup() {
     toast("无法读取剪贴板（需授权）");
   }
 }
-$("#btn-clipboard").onclick = clipboardLookup;
+$("#btn-recommend").onclick = () => toggleRecommendShelf();
 
 window.addEventListener("message", (e) => {
   const frames = [...document.querySelectorAll("#results iframe, #entry-panel-frame")];
@@ -1329,40 +1331,27 @@ function renderMatchMode() {
 function renderRecents() {
   const bar = $("#recents-bar");
   bar.innerHTML = "";
-  const hasDict = state.dicts.some((d) => d.enabled);
-  if (!state.ui.recents.length && !hasDict) {
+  if (!state.ui.recents.length) {
     bar.classList.add("hidden");
     return;
   }
   bar.classList.remove("hidden");
-  if (state.ui.recents.length) {
-    const label = document.createElement("span");
-    label.className = "sel-label";
-    label.textContent = "最近查询";
-    bar.appendChild(label);
-    state.ui.recents.forEach((w) => {
-      const b = document.createElement("button");
-      b.className = "chip";
-      b.textContent = w;
-      b.title = "点击回跳";
-      b.onclick = () => {
-        $("#query").value = w;
-        switchTab("search");
-        doSearch(w, { record: true, keepScroll: true });
-      };
-      bar.appendChild(b);
-    });
-  }
-  if (hasDict) {
-    const today = document.createElement("button");
-    today.id = "recommend-chip";
-    today.className = "chip recommend-chip" + (state.recommendOpen ? " on" : "");
-    today.textContent = "今日词单";
-    today.title = "查看或收起今日词单";
-    today.setAttribute("aria-pressed", state.recommendOpen ? "true" : "false");
-    today.onclick = () => toggleRecommendShelf();
-    bar.appendChild(today);
-  }
+  const label = document.createElement("span");
+  label.className = "sel-label";
+  label.textContent = "最近查询";
+  bar.appendChild(label);
+  state.ui.recents.forEach((w) => {
+    const b = document.createElement("button");
+    b.className = "chip";
+    b.textContent = w;
+    b.title = "点击回跳";
+    b.onclick = () => {
+      $("#query").value = w;
+      switchTab("search");
+      doSearch(w, { record: true, keepScroll: true });
+    };
+    bar.appendChild(b);
+  });
 }
 
 /* ---- daily recommendation shelf (local dictionaries only) ---- */
@@ -1700,10 +1689,10 @@ function renderRecommendShelf() {
   const show = state.recommendOpen &&
     (rec.ready || rec.loading || rec.building || !!rec.error);
   shelf.classList.toggle("hidden", !show);
-  const chip = $("#recommend-chip");
-  if (chip) {
-    chip.classList.toggle("on", state.recommendOpen);
-    chip.setAttribute("aria-pressed", state.recommendOpen ? "true" : "false");
+  const toggle = $("#btn-recommend");
+  if (toggle) {
+    toggle.classList.toggle("on", state.recommendOpen);
+    toggle.setAttribute("aria-pressed", state.recommendOpen ? "true" : "false");
   }
   if (!show) return;
 
@@ -1718,33 +1707,13 @@ function renderRecommendShelf() {
     rebuild.disabled = rec.building;
   }
 
-  const sub = $("#recommend-sub");
-  if (sub) {
-    if (rec.building) {
-      const job = rec.job || {};
-      const pct = Number.isFinite(job.percent) ? Math.round(job.percent) : 0;
-      sub.textContent = `准备中 · ${job.phase || "读取词典"}${pct ? " " + pct + "%" : ""}`;
-    } else if (rec.loading) {
-      sub.textContent = "载入中…";
-    } else if (ready) {
-      const day = state.ui.recommendDay || "";
-      const rot = Number(state.ui.recommendRotation) + 1;
-      sub.textContent = `${day} · 第 ${rot} 批 · 来自本机词典`
-        + (rec.stale ? " · 词典已变化" : "");
-    } else if (rec.error) {
-      sub.textContent = "未就绪";
-    } else {
-      sub.textContent = "";
-    }
-  }
-
   const body = $("#recommend-body");
   if (!body) return;
   body.textContent = "";
   if (rec.building && !ready) {
     const note = document.createElement("div");
     note.className = "recommend-note";
-    note.textContent = "正在从本机词典准备今日词单；可以先继续查词。";
+    note.textContent = "正在准备今日词单…";
     body.appendChild(note);
     const progress = document.createElement("div");
     progress.className = "recommend-progress";
@@ -3583,8 +3552,13 @@ $("#btn-search").onclick = () => doSearch($("#query").value.trim(), {
   record: true, batchFallback: true,
 });
 $("#btn-advanced").onclick = () => {
+  // The console starts collapsed; make the advanced button useful instead
+  // of toggling a hidden section. Expanding the console to reach the
+  // section means the user wants to see it, not to close it.
+  const wasCollapsed = state.ui.consoleCollapsed;
+  if (wasCollapsed) setConsoleCollapsed(false);
   document.body.classList.remove("console-compact");
-  setAdvanced(!advancedEffectiveOpen());
+  setAdvanced(wasCollapsed ? true : !advancedEffectiveOpen());
 };
 $("#group-select").onchange = (e) => {
   setScopeFromSelect(e.target.value);
