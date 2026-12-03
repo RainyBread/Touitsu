@@ -976,3 +976,93 @@ def select_today(database: str | Path, day: str | None = None,
         return result
     finally:
         con.close()
+
+
+def explore(database: str | Path, source_type: str = "", query: str = "",
+            offset: int = 0, limit: int = 6) -> dict:
+    """Paginated seed rows for the thesaurus/word-cluster explorer.
+
+    Unlike today(), the explorer is not capped at 10 cards: each row carries
+    all of the seed's relations, and callers page by seed rows. Filtering is
+    over the seed and its related words; the pool already has POS/overlap
+    filtering and multi-type source labels.
+    """
+    database = Path(database)
+    if not database.exists():
+        raise FileNotFoundError(str(database))
+    try:
+        offset = max(0, int(offset))
+    except (TypeError, ValueError):
+        offset = 0
+    try:
+        limit = max(1, min(12, int(limit)))
+    except (TypeError, ValueError):
+        limit = 6
+    source_type = (source_type or "").strip()
+    qnorm = norm_key(query or "")
+    con = _open_ro(database)
+    if con is None:
+        raise ValueError("无法读取词群池")
+    try:
+        meta = dict(con.execute("SELECT k, v FROM meta"))
+        seeds = _load_seed_rows(con)
+        type_counts: dict[str, int] = {}
+        rows: list[dict] = []
+        for seed in seeds:
+            type_counts[seed["tag"]] = type_counts.get(seed["tag"], 0) + 1
+            if source_type and seed["tag"] != source_type:
+                continue
+            rels = _relation_rows(con, seed["word_norm"])
+            if qnorm:
+                hit = qnorm in seed["word_norm"] or any(
+                    qnorm in r["word_norm"] for r in rels
+                )
+                if not hit:
+                    continue
+            rows.append({"seed": seed, "words": rels})
+        # Interleave dictionary types so the first exploration page shows
+        # breadth rather than a block of one type; the type filter narrows it.
+        order = {t: i for i, t in enumerate(_SOURCE_TYPES)}
+        by_type: dict[str, list[dict]] = {}
+        for row in rows:
+            by_type.setdefault(row["seed"]["tag"], []).append(row)
+        for group in by_type.values():
+            group.sort(key=lambda row: (
+                -(int(row["seed"].get("coverage") or 0)),
+                row["seed"]["word_norm"],
+            ))
+        ordered: list[dict] = []
+        types = sorted(by_type, key=lambda t: (order.get(t, len(order)), t))
+        while types and len(ordered) < len(rows):
+            left = []
+            for t in types:
+                group = by_type[t]
+                if group:
+                    ordered.append(group.pop(0))
+                    left.append(t)
+            types = left
+        rows = ordered
+        total = len(rows)
+        page = rows[offset:offset + limit]
+        # Do not expose the internal numeric seed id.
+        for row in page:
+            row["seed"] = {
+                "word": row["seed"]["word"],
+                "word_norm": row["seed"]["word_norm"],
+                "tag": row["seed"]["tag"],
+                "grp": row["seed"]["grp"],
+                "coverage": row["seed"]["coverage"],
+                "reading": row["seed"]["reading"],
+            }
+        return {
+            "ready": True,
+            "total": total,
+            "offset": offset,
+            "limit": limit,
+            "types": type_counts,
+            "built_at": meta.get("built_at"),
+            "pool_version": meta.get("pool_version"),
+            "rows": page,
+        }
+    finally:
+        con.close()

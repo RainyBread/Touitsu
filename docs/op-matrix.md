@@ -48,4 +48,5 @@
 | UniDic 后端 | `core/tokenizer.py` | `GET /api/setup/status` | `test_readings.py`, `test_pitch.py` |
 | 今日词单构建 | `recommend.build_pool`（类语 entry:// + 前后缀 + 收录度） | `POST /api/jobs/recommend`、`GET /api/recommend/status` | `test_recommend.py` |
 | 今日词单选择/刷新 | `recommend.select_today`（日期+rotation+familiar） | `GET /api/recommend/today` | `test_recommend.py`、浏览器 smoke |
+| 类语探索 | `recommend.explore`（种子分页+类型/关键词） | `GET /api/recommend/explore` | `test_recommend.py`、浏览器 CDP |
 | 今日词单书架/导出 | `web/app.js` shelf + 现有 Anki 导出 | —（复用 `POST /api/export/anki`） | 浏览器 CDP |

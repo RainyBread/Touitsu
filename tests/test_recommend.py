@@ -101,6 +101,32 @@ def test_recommend_api_status_today_and_job(tmp_path):
             assert "morphemes" in word
             assert word["reading"] is None or isinstance(word["reading"], str)
 
+    explore = client.get(
+        "/api/recommend/explore",
+        params={"offset": 0, "limit": 1, "type": "", "q": ""},
+    )
+    assert explore.status_code == 200
+    exp = explore.json()
+    assert exp["ready"] is True
+    assert exp["total"] >= 2
+    assert len(exp["rows"]) == 1
+    assert len(exp["rows"][0]["words"]) >= 5
+    assert "morphemes" in exp["rows"][0]["words"][0]
+    filtered = client.get(
+        "/api/recommend/explore",
+        params={"type": exp["rows"][0]["seed"]["tag"], "limit": 12},
+    ).json()
+    assert filtered["rows"]
+    assert all(r["seed"]["tag"] == exp["rows"][0]["seed"]["tag"]
+               for r in filtered["rows"])
+    searched = client.get(
+        "/api/recommend/explore", params={"q": "動物", "limit": 12}
+    ).json()
+    assert searched["total"] >= 1
+    assert any("動物" in r["seed"]["word"] or
+               any("動物" in w["word"] for w in r["words"])
+               for r in searched["rows"])
+
 
 class _FakeFeature:
     def __init__(self, pos1, pos2):

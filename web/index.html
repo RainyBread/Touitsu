@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Touitsu 統一辞書</title>
-<link rel="stylesheet" href="tokens.css?v=20261203i">
-<link rel="stylesheet" href="style.css?v=20261203i">
+<link rel="stylesheet" href="tokens.css?v=20261203j">
+<link rel="stylesheet" href="style.css?v=20261203j">
 </head>
 <body>
 <header>
@@ -102,6 +102,7 @@
         <span class="recommend-title">今日词单</span>
       </div>
       <div class="recommend-actions">
+        <button id="recommend-explore" class="link-btn" title="浏览全部词群">探索全部</button>
         <button id="recommend-rebuild" class="link-btn hidden" title="词典已变化，重建今日词单">重建</button>
         <button id="recommend-refresh" class="link-btn" title="换一批今日词单">换一批</button>
         <button id="recommend-anki" class="link-btn" title="导出今日 10 词到 Anki">导出 Anki</button>
@@ -294,6 +295,24 @@
   </div>
   <div id="trail-list" class="trail-list"></div>
 </div>
+<section id="explore-view" class="explore-view hidden" aria-label="类语探索">
+  <div class="explore-head">
+    <div class="explore-heading">
+      <span class="explore-title">类语探索</span>
+      <span id="explore-count" class="hint"></span>
+    </div>
+    <input id="explore-query" type="search" placeholder="搜索种子或相关词…" autocomplete="off" aria-label="搜索词群">
+    <select id="explore-type" aria-label="筛选词典类型">
+      <option value="">全部类型</option>
+    </select>
+    <button id="explore-close" class="link-btn" aria-label="关闭类语探索" title="关闭">×</button>
+  </div>
+  <div id="explore-body" class="explore-body"></div>
+  <div class="explore-foot">
+    <button id="explore-more" class="link-btn">加载更多</button>
+    <span id="explore-foot-hint" class="hint"></span>
+  </div>
+</section>
 <div id="recommend-peek" class="recommend-peek hidden" role="dialog" aria-label="单词大意"></div>
 <div id="sel-pop" class="sel-pop hidden">
   <div id="sel-peek" class="sel-peek hidden" role="dialog" aria-label="词条预览"></div>
@@ -308,21 +327,21 @@
   </div>
   <iframe id="entry-panel-frame" title="完整词条"></iframe>
 </div>
-<script src="lib/measure.js?v=20261203i"></script>
-<script src="lib/masonry.js?v=20261203i"></script>
-<script src="lib/frequency.js?v=20261203i"></script>
-<script src="lib/frame.js?v=20261203i"></script>
-<script src="lib/tags.js?v=20261203i"></script>
-<script src="lib/searchstate.js?v=20261203i"></script>
-<script src="lib/library.js?v=20261203i"></script>
-<script src="lib/history.js?v=20261203i"></script>
-<script src="lib/batch.js?v=20261203i"></script>
-<script src="lib/resultindex.js?v=20261203i"></script>
-<script src="lib/compact.js?v=20261203i"></script>
-<script src="lib/trail.js?v=20261203i"></script>
-<script src="lib/commands.js?v=20261203i"></script>
-<script src="lib/graph.js?v=20261203i"></script>
-<script src="lib/pitch.js?v=20261203i"></script>
-<script src="app.js?v=20261203i"></script>
+<script src="lib/measure.js?v=20261203j"></script>
+<script src="lib/masonry.js?v=20261203j"></script>
+<script src="lib/frequency.js?v=20261203j"></script>
+<script src="lib/frame.js?v=20261203j"></script>
+<script src="lib/tags.js?v=20261203j"></script>
+<script src="lib/searchstate.js?v=20261203j"></script>
+<script src="lib/library.js?v=20261203j"></script>
+<script src="lib/history.js?v=20261203j"></script>
+<script src="lib/batch.js?v=20261203j"></script>
+<script src="lib/resultindex.js?v=20261203j"></script>
+<script src="lib/compact.js?v=20261203j"></script>
+<script src="lib/trail.js?v=20261203j"></script>
+<script src="lib/commands.js?v=20261203j"></script>
+<script src="lib/graph.js?v=20261203j"></script>
+<script src="lib/pitch.js?v=20261203j"></script>
+<script src="app.js?v=20261203j"></script>
 </body>
 </html>

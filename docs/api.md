@@ -55,6 +55,9 @@
   - `reading` 是 UniDic 的**书写假名**（`kana`/`kanaBase`），不是发音；`morphemes[{kana,kana_base,pos1,accent,nucleus}]` 供前端按胶囊方式标音调数字/红色音调核。UniDic 不可用时 `reading=null`、`morphemes=[]`，不回退到发音。`dict_id/key` 供 Anki 导出优先使用学习型词典。
   - 池未就绪时返回 `ready=false` + 池状态；不阻塞普通查询。`rotation` 只换批次，不重建池。
   - 卡片悬停大意/切换词典复用 `GET /api/peek`（纯文本，不写历史）。
+- `GET /api/recommend/explore?type=&q=&offset=0&limit=6`
+  - 类语探索：按种子词群分页；每行返回 `seed` 与**全部**关系词（池内最多 28），`limit` 为种子行数（1–12），不受今日 10 词限制；`total/types` 用于筛选与计数。
+  - `type` 为来源词典类型（dual/ja_zh/ja_ja/thesaurus/etymology）；`q` 同时匹配种子或相关词。返回卡片同样带书写读音/morphemes；只读已建池，不触发抽取。
 - `POST /api/jobs/recommend`
   - 构建/重建 `data/recommend.db`：从类语/国语/日中/双解/语源等多类型代表词典抽样种子（UniDic POS 过滤功能词/固有名詞），只读启用类语词典与键/读音/收录度索引，抽取 `entry://` 关系与前后缀词族（最多 4 部学习型参考词典）；只写 `data/`，不写源词典、不存正文。与其他重任务共用单任务队列（409）。
 - `GET /api/ranking/frequency?words=<newline>&q=&limit=`

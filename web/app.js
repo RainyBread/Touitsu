@@ -21,6 +21,11 @@ const state = {
     seq: 0, abort: null, word: "", data: null, results: [], selectedId: null,
     anchor: null, hideTimer: null, showTimer: null, fullWord: "",
   },
+  explore: {
+    open: false, rows: [], total: 0, types: {}, offset: 0, limit: 6,
+    type: "", q: "", loading: false, error: "", seq: 0, abort: null,
+    returnFocus: null, searchTimer: null,
+  },
   results: [],
   lastQuery: "",
   searchAbort: null,
@@ -1064,6 +1069,10 @@ document.addEventListener("keydown", (e) => {
     hideRecommendPeek();
     return;
   }
+  if (state.explore.open) {
+    closeExplore();
+    return;
+  }
   const trailPop = $("#trail-pop");
   if (trailPop && !trailPop.classList.contains("hidden")) {
     hideTrailPop();
@@ -1494,9 +1503,13 @@ function positionRecommendPeek(anchor) {
 async function showRecommendPeek(card) {
   const p = state.recommendPeek;
   const el = recommendPeekEl();
-  if (!el || !card || !state.recommendOpen) return;
-  const shelf = $("#recommend-shelf");
-  if (shelf && shelf.classList.contains("hidden")) return;
+  if (!el || !card) return;
+  const exploreOpen = !!(state.explore && state.explore.open);
+  if (!exploreOpen) {
+    if (!state.recommendOpen) return;
+    const shelf = $("#recommend-shelf");
+    if (shelf && shelf.classList.contains("hidden")) return;
+  }
   const word = card.dataset.word || "";
   if (!word) return;
   p.anchor = card;
@@ -1622,6 +1635,35 @@ function renderRecommendPeek(view) {
   el.classList.remove("hidden");
 }
 
+function makeRecommendCard(w) {
+  const card = document.createElement("button");
+  card.type = "button";
+  card.className = "recommend-card";
+  const word = document.createElement("span");
+  word.className = "recommend-card-word";
+  word.textContent = w.word;
+  card.appendChild(word);
+  const readingText = recommendReadingPlain(w);
+  if (readingText) {
+    const reading = document.createElement("span");
+    reading.className = "recommend-card-reading";
+    fillRecommendReading(reading, w);
+    card.appendChild(reading);
+  }
+  const sub = document.createElement("span");
+  sub.className = "recommend-card-sub";
+  sub.textContent = recommendCardSub(w);
+  card.appendChild(sub);
+  card.title = `${w.word}${readingText ? "（" + readingText + "）" : ""} · ${recommendCardSub(w)}`;
+  card.dataset.word = w.word;
+  card.addEventListener("mouseenter", () => scheduleRecommendPeek(card));
+  card.addEventListener("mouseleave", () => scheduleHideRecommendPeek());
+  card.addEventListener("focus", () => scheduleRecommendPeek(card, 0));
+  card.addEventListener("blur", () => scheduleHideRecommendPeek(120));
+  card.onclick = () => openRecommendWord(w.word);
+  return card;
+}
+
 function renderRecommendRow(cluster, body) {
   const row = document.createElement("div");
   row.className = "recommend-row";
@@ -1649,34 +1691,7 @@ function renderRecommendRow(cluster, body) {
 
   const grid = document.createElement("div");
   grid.className = "recommend-cards";
-  (cluster.words || []).forEach((w) => {
-    const card = document.createElement("button");
-    card.type = "button";
-    card.className = "recommend-card";
-    const word = document.createElement("span");
-    word.className = "recommend-card-word";
-    word.textContent = w.word;
-    card.appendChild(word);
-    const readingText = recommendReadingPlain(w);
-    if (readingText) {
-      const reading = document.createElement("span");
-      reading.className = "recommend-card-reading";
-      fillRecommendReading(reading, w);
-      card.appendChild(reading);
-    }
-    const sub = document.createElement("span");
-    sub.className = "recommend-card-sub";
-    sub.textContent = recommendCardSub(w);
-    card.appendChild(sub);
-    card.title = `${w.word}${readingText ? "（" + readingText + "）" : ""} · ${recommendCardSub(w)}`;
-    card.dataset.word = w.word;
-    card.addEventListener("mouseenter", () => scheduleRecommendPeek(card));
-    card.addEventListener("mouseleave", () => scheduleHideRecommendPeek());
-    card.addEventListener("focus", () => scheduleRecommendPeek(card, 0));
-    card.addEventListener("blur", () => scheduleHideRecommendPeek(120));
-    card.onclick = () => openRecommendWord(w.word);
-    grid.appendChild(card);
-  });
+  (cluster.words || []).forEach((w) => grid.appendChild(makeRecommendCard(w)));
   row.appendChild(grid);
   body.appendChild(row);
 }
@@ -1699,9 +1714,11 @@ function renderRecommendShelf() {
   const refresh = $("#recommend-refresh");
   const anki = $("#recommend-anki");
   const rebuild = $("#recommend-rebuild");
+  const explore = $("#recommend-explore");
   const ready = !!rec.ready && !!rec.data;
   if (refresh) refresh.disabled = !ready || rec.loading || rec.building;
   if (anki) anki.disabled = !ready || rec.loading || !recommendCards().length;
+  if (explore) explore.disabled = !ready || rec.loading || rec.building;
   if (rebuild) {
     rebuild.classList.toggle("hidden", !(ready && rec.stale) || rec.building);
     rebuild.disabled = rec.building;
@@ -1926,6 +1943,7 @@ async function pollRecommendJob(jobId) {
 function openRecommendWord(word) {
   if (!word) return;
   hideRecommendPeek();
+  if (state.explore.open) closeExplore({ restoreFocus: false });
   state.recommendOpen = false;
   renderRecommendShelf();
   switchTab("search");
@@ -1942,6 +1960,245 @@ function exportRecommendAnki() {
     return;
   }
   exportAnki(items, null);
+}
+
+/* ---- 类语探索 / thesaurus explorer ------------------------------------ */
+const EXPLORE_TYPE_ORDER = ["dual", "ja_zh", "ja_ja", "thesaurus", "etymology"];
+
+function exploreTypeLabel(tag) {
+  return TouitsuTags.displayTag(tag, state.tagRegistry).label;
+}
+
+function openExplore() {
+  if (!state.dicts.some((d) => d.enabled)) {
+    toast("请先导入并启用词典");
+    return;
+  }
+  hideRecommendPeek();
+  state.explore.returnFocus = document.activeElement;
+  state.explore.open = true;
+  state.explore.rows = [];
+  state.explore.total = 0;
+  state.explore.types = {};
+  state.explore.offset = 0;
+  state.explore.error = "";
+  state.explore.loading = false;
+  document.body.classList.add("explore-open");
+  const view = $("#explore-view");
+  if (view) view.classList.remove("hidden");
+  const q = $("#explore-query");
+  if (q) q.value = state.explore.q;
+  renderExplore();
+  loadExplorePage(true).then(() => {
+    if (state.explore.open) {
+      const input = $("#explore-query");
+      if (input) input.focus();
+    }
+  });
+}
+
+function closeExplore(opts = {}) {
+  if (!state.explore.open) return;
+  state.explore.open = false;
+  state.explore.seq += 1;
+  if (state.explore.abort) {
+    state.explore.abort.abort();
+    state.explore.abort = null;
+  }
+  clearTimeout(state.explore.searchTimer);
+  state.explore.searchTimer = null;
+  state.explore.loading = false;
+  document.body.classList.remove("explore-open");
+  const view = $("#explore-view");
+  if (view) view.classList.add("hidden");
+  hideRecommendPeek();
+  const back = state.explore.returnFocus;
+  state.explore.returnFocus = null;
+  if (opts.restoreFocus !== false && back && document.contains(back)) {
+    try { back.focus({ preventScroll: true }); } catch {}
+  }
+}
+
+async function loadExplorePage(reset) {
+  if (!state.explore.open) return;
+  const seq = ++state.explore.seq;
+  if (state.explore.abort) state.explore.abort.abort();
+  const ac = new AbortController();
+  state.explore.abort = ac;
+  state.explore.loading = true;
+  if (reset) {
+    state.explore.rows = [];
+    state.explore.total = 0;
+    state.explore.offset = 0;
+    state.explore.error = "";
+  }
+  renderExplore();
+  const params = new URLSearchParams({
+    type: state.explore.type || "",
+    q: state.explore.q || "",
+    offset: String(reset ? 0 : state.explore.rows.length),
+    limit: String(state.explore.limit),
+  });
+  let data = null;
+  try {
+    const r = await fetch("/api/recommend/explore?" + params, { signal: ac.signal });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    data = await r.json();
+  } catch (e) {
+    if (e.name === "AbortError" || seq !== state.explore.seq) return;
+    state.explore.loading = false;
+    state.explore.error = "词群加载失败";
+    renderExplore();
+    return;
+  }
+  if (seq !== state.explore.seq || !state.explore.open) return;
+  state.explore.loading = false;
+  state.explore.abort = null;
+  if (!data || !data.ready) {
+    state.explore.error = data && data.building
+      ? "词群池准备中，请稍后再试" : "词群池尚未准备";
+    renderExplore();
+    return;
+  }
+  const rows = Array.isArray(data.rows) ? data.rows : [];
+  state.explore.rows = reset ? rows : state.explore.rows.concat(rows);
+  state.explore.total = Number(data.total) || 0;
+  state.explore.types = data.types || {};
+  state.explore.error = "";
+  renderExplore();
+}
+
+function renderExplore() {
+  const view = $("#explore-view");
+  if (!view || !state.explore.open) return;
+  const sel = $("#explore-type");
+  if (sel) {
+    const types = state.explore.types || {};
+    const keys = EXPLORE_TYPE_ORDER.filter((k) => types[k])
+      .concat(Object.keys(types)
+        .filter((k) => !EXPLORE_TYPE_ORDER.includes(k))
+        .sort());
+    const current = state.explore.type;
+    sel.innerHTML = "";
+    sel.appendChild(new Option("全部类型", ""));
+    keys.forEach((k) => {
+      sel.appendChild(new Option(`${exploreTypeLabel(k)}（${types[k]}）`, k));
+    });
+    if (current && keys.includes(current)) sel.value = current;
+    else if (current && keys.length) state.explore.type = "";
+  }
+  const rows = state.explore.rows;
+  const total = state.explore.total;
+  const count = $("#explore-count");
+  if (count) {
+    count.textContent = state.explore.loading && !rows.length
+      ? "载入中…"
+      : state.explore.error && !rows.length
+        ? "未就绪"
+        : `${rows.length} / ${total} 个词群`;
+  }
+  const body = $("#explore-body");
+  if (!body) return;
+  body.textContent = "";
+  if (state.explore.error && !rows.length) {
+    const note = document.createElement("div");
+    note.className = "recommend-note";
+    note.textContent = state.explore.error + "。";
+    const retry = document.createElement("button");
+    retry.className = "link-btn";
+    retry.textContent = "重试";
+    retry.onclick = () => loadExplorePage(true);
+    note.appendChild(document.createTextNode(" "));
+    note.appendChild(retry);
+    body.appendChild(note);
+  } else if (state.explore.loading && !rows.length) {
+    const note = document.createElement("div");
+    note.className = "recommend-note";
+    note.textContent = "载入词群…";
+    body.appendChild(note);
+  } else if (!rows.length) {
+    const note = document.createElement("div");
+    note.className = "recommend-note";
+    note.textContent = "没有匹配的词群。";
+    body.appendChild(note);
+  } else {
+    rows.forEach((row) => {
+      const seed = row.seed || {};
+      const wrap = document.createElement("div");
+      wrap.className = "explore-row";
+      const head = document.createElement("div");
+      head.className = "explore-row-head";
+      const title = document.createElement("span");
+      title.className = "explore-row-title";
+      title.textContent = seed.word || "";
+      head.appendChild(title);
+      if (seed.tag) {
+        const tag = document.createElement("span");
+        tag.className = "recommend-row-tag";
+        tag.textContent = exploreTypeLabel(seed.tag);
+        head.appendChild(tag);
+      }
+      if (seed.coverage != null) {
+        const cov = document.createElement("span");
+        cov.className = "recommend-row-meta";
+        cov.textContent = `${seed.coverage} 部收录`;
+        head.appendChild(cov);
+      }
+      const n = document.createElement("span");
+      n.className = "recommend-row-meta";
+      n.textContent = `${(row.words || []).length} 个相关词`;
+      head.appendChild(n);
+      wrap.appendChild(head);
+      const grid = document.createElement("div");
+      grid.className = "recommend-cards";
+      (row.words || []).forEach((w) => grid.appendChild(makeRecommendCard(w)));
+      wrap.appendChild(grid);
+      body.appendChild(wrap);
+    });
+  }
+  const more = $("#explore-more");
+  const hint = $("#explore-foot-hint");
+  if (more) {
+    const hasMore = rows.length < total;
+    more.classList.toggle("hidden", !rows.length || !hasMore);
+    more.disabled = state.explore.loading;
+    more.textContent = state.explore.loading ? "载入中…" : "加载更多";
+  }
+  if (hint) {
+    hint.textContent = rows.length
+      ? `已显示 ${rows.length} / ${total} 个词群` : "";
+  }
+}
+
+const exploreBtn = $("#recommend-explore");
+if (exploreBtn) exploreBtn.onclick = openExplore;
+const exploreClose = $("#explore-close");
+if (exploreClose) exploreClose.onclick = () => closeExplore();
+const exploreMore = $("#explore-more");
+if (exploreMore) exploreMore.onclick = () => loadExplorePage(false);
+const exploreType = $("#explore-type");
+if (exploreType) {
+  exploreType.onchange = () => {
+    state.explore.type = exploreType.value;
+    loadExplorePage(true);
+  };
+}
+const exploreQuery = $("#explore-query");
+if (exploreQuery) {
+  exploreQuery.addEventListener("input", () => {
+    clearTimeout(state.explore.searchTimer);
+    state.explore.searchTimer = setTimeout(() => {
+      state.explore.q = exploreQuery.value.trim();
+      loadExplorePage(true);
+    }, 250);
+  });
+  exploreQuery.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    clearTimeout(state.explore.searchTimer);
+    state.explore.q = exploreQuery.value.trim();
+    loadExplorePage(true);
+  });
 }
 
 const recommendRefreshBtn = $("#recommend-refresh");
@@ -4882,6 +5139,7 @@ $("#tab-search").onclick = () => switchTab("search");
 $("#tab-manage").onclick = () => switchTab("manage");
 $("#tab-repair").onclick = () => switchTab("repair");
 function switchTab(name) {
+  if (state.explore.open) closeExplore({ restoreFocus: false });
   hideTrailPop(false);
   ["search", "manage", "repair"].forEach((t) => {
     $("#tab-" + t).classList.toggle("active", name === t);
@@ -5207,6 +5465,7 @@ document.addEventListener("keydown", (e) => {
 const COMMANDS = [
   { id: "search", label: "聚焦搜索框", keywords: "search focus 搜索", run: () => { switchTab("search"); $("#query").focus(); } },
   { id: "recommend", label: "打开今日词单", keywords: "daily recommend 今日词单 推荐", run: () => { switchTab("search"); toggleRecommendShelf(true); } },
+  { id: "explore", label: "类语探索", keywords: "explore thesaurus 类语 探索", run: openExplore },
   { id: "clipboard", label: "剪贴板查词", keywords: "clipboard paste 剪贴板", run: clipboardLookup },
   { id: "library", label: "打开词典库", keywords: "library 词典库", run: () => switchTab("manage") },
   { id: "repair", label: "打开修复词典", keywords: "repair 修复 修复词典", run: () => switchTab("repair") },

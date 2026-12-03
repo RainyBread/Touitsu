@@ -1029,8 +1029,44 @@ def create_app(
             word, unidic_dir=unidic_dir, mecabrc_dir=mecabrc_dir, backend=backend
         )
 
+    def enrich_recommend_words(words: list[dict]) -> list[dict]:
+        """Attach orthographic kana + accent parts to card words."""
+        unidic_dir = config.resolve_unidic_path(config_path)
+        backend = config.resolve_unidic_backend(config_path)
+        for card in words or []:
+            info = recommend_morphemes(
+                card.get("word") or "",
+                unidic_dir,
+                str(data_dir),
+                backend,
+            )
+            parts = []
+            for m in info.get("morphemes") or []:
+                kana = m.get("kana") or m.get("kana_base")
+                if not kana:
+                    continue
+                parts.append({
+                    "surface": m.get("surface"),
+                    "kana": m.get("kana"),
+                    "kana_base": m.get("kana_base"),
+                    "pos1": m.get("pos1"),
+                    "accent": m.get("accent"),
+                    "nucleus": m.get("nucleus"),
+                })
+            if parts:
+                card["morphemes"] = parts
+                card["reading"] = "".join(
+                    katakana_to_hiragana(
+                        str(p.get("kana") or p.get("kana_base") or "")
+                    ) for p in parts
+                )
+            else:
+                card["morphemes"] = []
+                card["reading"] = None
+        return words
+
     def enrich_recommend_readings(data: dict) -> dict:
-        """Attach orthographic kana + accent parts for the ten visible cards.
+        """Attach orthographic kana + accent parts for today's visible cards.
 
         The stored pool reading is a pronunciation from the old readings
         index (ー for long vowels); cards must show the written kana instead.
@@ -1038,39 +1074,8 @@ def create_app(
         available the card intentionally has no reading rather than a wrong
         pronunciation.
         """
-        unidic_dir = config.resolve_unidic_path(config_path)
-        backend = config.resolve_unidic_backend(config_path)
         for cluster in data.get("clusters") or []:
-            for card in cluster.get("words") or []:
-                info = recommend_morphemes(
-                    card.get("word") or "",
-                    unidic_dir,
-                    str(data_dir),
-                    backend,
-                )
-                parts = []
-                for m in info.get("morphemes") or []:
-                    kana = m.get("kana") or m.get("kana_base")
-                    if not kana:
-                        continue
-                    parts.append({
-                        "surface": m.get("surface"),
-                        "kana": m.get("kana"),
-                        "kana_base": m.get("kana_base"),
-                        "pos1": m.get("pos1"),
-                        "accent": m.get("accent"),
-                        "nucleus": m.get("nucleus"),
-                    })
-                if parts:
-                    card["morphemes"] = parts
-                    card["reading"] = "".join(
-                        katakana_to_hiragana(
-                            str(p.get("kana") or p.get("kana_base") or "")
-                        ) for p in parts
-                    )
-                else:
-                    card["morphemes"] = []
-                    card["reading"] = None
+            enrich_recommend_words(cluster.get("words") or [])
         return data
 
     @app.get("/api/recommend/today")
@@ -1096,6 +1101,40 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
         enrich_recommend_readings(data)
+        data.update({
+            "stale": st.get("stale", False),
+            "seeds": st.get("seeds", 0),
+            "relations": st.get("relations", 0),
+            "building": bool(job),
+            "job": job,
+        })
+        return data
+
+    @app.get("/api/recommend/explore")
+    def api_recommend_explore(
+        type: str = "",
+        q: str = "",
+        offset: int = 0,
+        limit: int = 6,
+    ):
+        database = recommend.db_path(data_dir)
+        sig = recommend.dict_signature(catalog_db, index_dir, data_dir)
+        st = recommend.pool_status(database, sig)
+        job = recommend_active_job()
+        st["building"] = bool(job)
+        st["job"] = job
+        if not st.get("ready"):
+            return st
+        try:
+            data = recommend.explore(
+                database, source_type=type, query=q, offset=offset, limit=limit
+            )
+        except FileNotFoundError as exc:
+            raise HTTPException(404, "词群池尚未准备") from exc
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        for row in data.get("rows") or []:
+            enrich_recommend_words(row.get("words") or [])
         data.update({
             "stale": st.get("stale", False),
             "seeds": st.get("seeds", 0),
