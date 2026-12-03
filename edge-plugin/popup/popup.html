@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Touitsu 划词助手</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header class="head">
+    <img src="../icons/icon32.png" alt="" width="32" height="32">
+    <div>
+      <h1>Touitsu 划词助手</h1>
+      <p class="sub">选中日文即可查词</p>
+    </div>
+  </header>
+
+  <section class="status-card" aria-live="polite">
+    <span id="status-dot" class="dot checking" aria-hidden="true"></span>
+    <div class="status-copy">
+      <strong id="status-text">正在检测本地服务…</strong>
+      <p id="status-detail"></p>
+    </div>
+    <button id="btn-test" type="button" class="link-btn">测试</button>
+  </section>
+
+  <section class="toggles">
+    <label class="toggle-row">
+      <span>启用划词浮层</span>
+      <input id="opt-selection" type="checkbox">
+    </label>
+    <label class="toggle-row">
+      <span>显示音调胶囊与词带</span>
+      <input id="opt-capsule" type="checkbox">
+    </label>
+    <label class="toggle-row">
+      <span>复用同一个查词标签页</span>
+      <input id="opt-reuse" type="checkbox">
+    </label>
+  </section>
+
+  <section class="actions">
+    <button id="btn-app" type="button" class="primary-btn">打开词典应用</button>
+    <button id="btn-options" type="button" class="link-btn">扩展设置</button>
+  </section>
+
+  <p class="hint">
+    查词需要本地 Touitsu 服务（默认
+    <code>127.0.0.1:8765</code>）。选区只会发送到本机，不会上传。
+  </p>
+
+  <footer>
+    <span>v<span id="version">0.1.0</span></span>
+    <button id="btn-options-foot" type="button" class="link-btn">设置</button>
+  </footer>
+
+  <script src="../shared/protocol.js"></script>
+  <script src="../shared/urls.js"></script>
+  <script src="../shared/settings.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

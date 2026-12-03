@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Touitsu 划词助手 · 设置</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <main class="page">
+    <header class="head">
+      <img src="../icons/icon48.png" alt="" width="48" height="48">
+      <div>
+        <h1>Touitsu 划词助手</h1>
+        <p class="sub">任意网页选中日文 → 查词按钮 / 音调胶囊 / 可展开词带</p>
+      </div>
+      <span class="version">v<span id="version">0.1.0</span></span>
+    </header>
+
+    <section class="card">
+      <h2>本地词典服务</h2>
+      <p class="card-hint">
+        仅支持本机地址。插件会把选区文本发送到这个服务，不会上传到任何外部站点。
+      </p>
+      <div class="field-row">
+        <label for="server-origin">服务地址</label>
+        <input id="server-origin" type="text" spellcheck="false"
+               placeholder="http://127.0.0.1:8765">
+      </div>
+      <p class="field-hint">
+        允许 <code>http://127.0.0.1:端口</code> 或
+        <code>http://localhost:端口</code>；默认 8765。
+      </p>
+      <div class="button-row">
+        <button id="btn-test" type="button" class="secondary-btn">测试连接</button>
+        <button id="btn-save" type="button" class="primary-btn">保存</button>
+        <button id="btn-app" type="button" class="link-btn">打开词典应用</button>
+      </div>
+      <div id="status" class="status hidden" role="status"></div>
+    </section>
+
+    <section class="card">
+      <h2>划词行为</h2>
+      <label class="toggle-row">
+        <span>
+          <strong>启用划词浮层</strong>
+          <small>选中文本后显示「查」按钮。</small>
+        </span>
+        <input id="opt-selection" type="checkbox">
+      </label>
+      <label class="toggle-row">
+        <span>
+          <strong>显示音调胶囊与词带</strong>
+          <small>需要本地 UniDic；不可用时自动隐藏胶囊。</small>
+        </span>
+        <input id="opt-capsule" type="checkbox">
+      </label>
+      <label class="toggle-row">
+        <span>
+          <strong>复用同一个查词标签页</strong>
+          <small>关闭后每次查词都会新开标签页。</small>
+        </span>
+        <input id="opt-reuse" type="checkbox">
+      </label>
+    </section>
+
+    <section class="card">
+      <h2>隐私与权限</h2>
+      <ul class="plain-list">
+        <li>权限：<code>storage</code>（保存设置）；本地主机访问权限仅用于
+          <code>127.0.0.1</code> / <code>localhost</code>。</li>
+        <li>插件不读取浏览历史，不注入远程代码，不向外部服务器发送数据。</li>
+        <li>查词通过新页面打开本地 Touitsu 应用；词典内容仍由本地服务渲染。</li>
+      </ul>
+    </section>
+
+    <footer class="foot">
+      <button id="btn-reset" type="button" class="link-btn">恢复默认设置</button>
+      <span class="foot-note">Touitsu Edge Plugin · 0.1.0</span>
+    </footer>
+  </main>
+
+  <script src="../shared/protocol.js"></script>
+  <script src="../shared/urls.js"></script>
+  <script src="../shared/settings.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>
