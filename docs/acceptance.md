@@ -101,11 +101,13 @@ notes: UI smoke covered setup/settings/manage multi-select/dict detail/search su
 | API | `GET /api/recommend/today`、`GET /api/recommend/status`、`POST /api/jobs/recommend`；池未就绪返回 ready=false | `test_recommend_api_status_today_and_job` |
 | 启动 | 启动不发起 `/api/lookup`；无池时自动后台构建并显示进度；不阻塞搜索 | CDP：首屏 lookup=0；删除池后自动构建，进度→2 行×5 卡 |
 | UI | 空态书架 + 最近查询栏唯一 chip；输入/查询收起；命令面板可重开；2×5；卡片查词 | CDP：chip 开关、卡片点击、历史/结果、命令入口存在 |
+| 卡片读音 | UniDic 书写假名（非 pron）：`急造の`→`きゅうぞう[0]の`、`後天性`→`こうてんせい`；音调数字+红核；0 不红；无 UniDic 不显示读音 | `pitch.test.js::writingParts*`；CDP `.recommend-card-reading` / `.pitch-hit` computed color |
+| 悬停预览 | 悬停/聚焦显示 `/api/peek` 大意；词典下拉切换 snippet；详细查询；不写历史；直接点击查词 | CDP：急造の/素質；20 部词典下拉切换；history 增量 0；详细查询/直接点击均命中 |
 | 换一批 / 重建 | rotation 持久化；stale 显示重建；不重建索引 | CDP：rotation 0→1 文案与词表变化；单测 stale 签名 |
-| Anki | 今日 10 词复用 `/api/export/anki`，每卡来源 dict/key | 实测 10 notes、CSV 6737 bytes |
-| 390px | 文档无横向溢出；两列卡片 | CDP 390×844：scrollWidth=clientWidth；grid 2 列 |
+| Anki | 今日 10 词复用 `/api/export/anki`，每卡来源 dict/key（优先学习型词典） | 实测 10 notes、CSV 6488 bytes |
+| 390px | 文档无横向溢出；两列卡片；长读音换行 | CDP 390×844：scrollWidth=clientWidth；grid 2 列 |
 | 边界 | 不扫正文/不建全量图/不联网/不做 SRS；源文件不动；派生数据只在 data/ | 代码检查 + 构建测试 |
-| 回归 | 今日词单不改变单查/连续查词/词带/Peek/轨迹 | Node 117 passed；Python 181 passed, 1 skipped |
+| 回归 | 今日词单不改变单查/连续查词/词带/Peek/轨迹 | Node 120 passed；Python 181 passed, 1 skipped |
 
 ### 2026-11-27 补充基线
 

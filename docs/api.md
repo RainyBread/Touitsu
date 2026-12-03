@@ -50,8 +50,10 @@
 - `GET /api/recommend/status`
   - 今日词单池状态：`ready/built/stale/seeds/relations/built_at/pool_version/building/job`。`stale` 表示词典标签/启用状态、源文件、索引或 coverage/readings 缓存相对建池时已变化。
 - `GET /api/recommend/today?day=YYYY-MM-DD&rotation=N&familiar=猫,犬`
-  - 返回确定性的 2 组 × 5 词：`clusters[{kind:familiar|new, seed, words[{word,key,reading,coverage,kind:thesaurus|compound,dict_id}]}]`。
+  - 返回确定性的 2 组 × 5 词：`clusters[{kind:familiar|new, seed, words[{word,key,reading,coverage,kind:thesaurus|compound,dict_id,morphemes}]}]`。
+  - `reading` 是 UniDic 的**书写假名**（`kana`/`kanaBase`），不是发音；`morphemes[{kana,kana_base,pos1,accent,nucleus}]` 供前端按胶囊方式标音调数字/红色音调核。UniDic 不可用时 `reading=null`、`morphemes=[]`，不回退到发音。`dict_id/key` 供 Anki 导出优先使用学习型词典。
   - 池未就绪时返回 `ready=false` + 池状态；不阻塞普通查询。`rotation` 只换批次，不重建池。
+  - 卡片悬停大意/切换词典复用 `GET /api/peek`（纯文本，不写历史）。
 - `POST /api/jobs/recommend`
   - 构建/重建 `data/recommend.db`：只读启用类语词典与键/读音/收录度索引，种子优先抽取 `entry://` 关系与前后缀词族；只写 `data/`，不写源词典、不存正文。与其他重任务共用单任务队列（409）。
 - `GET /api/ranking/frequency?words=<newline>&q=&limit=`

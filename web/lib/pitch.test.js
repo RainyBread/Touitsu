@@ -73,6 +73,37 @@ test("accentSegments marks first mora for atamadaka and last for odaka", () => {
   assert.deepEqual(P.accentSegments("きょう", "1").map((s) => s.hit), [true, false]);
 });
 
+test("writingParts prefers orthographic kana over pronunciation", () => {
+  const parts = P.writingParts([
+    { surface: "後天性", pos1: "名詞", kana: "コウテンセイ",
+      kana_base: "コウテンセイ", pron: "コーテンセー", accent: "0" },
+    { surface: "の", pos1: "助詞", kana: "ノ", accent: null },
+  ]);
+  assert.equal(parts[0].text, "こうてんせい");
+  assert.equal(parts[0].accent, "0");
+  assert.equal(parts[0].content, true);
+  assert.equal(parts[1].text, "の");
+  assert.equal(parts[1].content, false);
+  assert.equal(parts[1].accent, null);
+});
+
+test("writingParts keeps all morphemes and content accents", () => {
+  const parts = P.writingParts([
+    { surface: "その", pos1: "連体詞", kana: "ソノ", accent: "0" },
+    { surface: "後", pos1: "名詞", kana: "アト", accent: "1" },
+  ]);
+  assert.deepEqual(parts.map((p) => p.text), ["その", "あと"]);
+  assert.deepEqual(parts.map((p) => p.content), [true, true]);
+  assert.deepEqual(parts.map((p) => p.accent), ["0", "1"]);
+});
+
+test("writingParts skips tokens without orthographic kana", () => {
+  assert.deepEqual(P.writingParts([
+    { surface: "*", pos1: "補助記号", pron: "ー" },
+  ]), []);
+  assert.deepEqual(P.writingParts(null), []);
+});
+
 test("labelParts carries per-word accent segments for the capsule", () => {
   const parts = P.labelParts([
     { surface: "上薬", pos1: "名詞", kana_base: "ウワグスリ", accent: "3" },

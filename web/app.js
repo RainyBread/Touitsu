@@ -17,6 +17,10 @@ const state = {
     stale: false, error: "", job: null, seq: 0, pollSeq: 0, autoTried: false,
   },
   recommendOpen: true,
+  recommendPeek: {
+    seq: 0, abort: null, word: "", data: null, results: [], selectedId: null,
+    anchor: null, hideTimer: null, showTimer: null, fullWord: "",
+  },
   results: [],
   lastQuery: "",
   searchAbort: null,
@@ -1053,6 +1057,11 @@ if (selReadingEl()) {
 }
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
+  const rp = recommendPeekEl();
+  if (rp && !rp.classList.contains("hidden")) {
+    hideRecommendPeek();
+    return;
+  }
   const trailPop = $("#trail-pop");
   if (trailPop && !trailPop.classList.contains("hidden")) {
     hideTrailPop();
@@ -1395,6 +1404,235 @@ function recommendCardSub(w) {
   return w.coverage == null ? kind : `${kind} · ${w.coverage} 部收录`;
 }
 
+function recommendWritingParts(card) {
+  return typeof TouitsuPitch.writingParts === "function"
+    ? TouitsuPitch.writingParts(card && card.morphemes) : [];
+}
+
+function recommendReadingPlain(card) {
+  const parts = recommendWritingParts(card);
+  if (!parts.length) return "";
+  return parts.map((p) => p.content && p.accent != null
+    ? p.text + "[" + p.accent + "]" : p.text).join("");
+}
+
+function fillRecommendReading(el, card) {
+  const parts = recommendWritingParts(card);
+  if (!parts.length) return false;
+  parts.forEach((part) => {
+    if (part.content && part.accent != null) {
+      const segs = TouitsuPitch.accentSegments(part.text, part.accent);
+      segs.forEach((seg) => {
+        if (!seg.hit) {
+          el.appendChild(document.createTextNode(seg.text));
+          return;
+        }
+        const mark = document.createElement("span");
+        mark.className = "pitch-hit";
+        mark.textContent = seg.text;
+        el.appendChild(mark);
+      });
+      el.appendChild(document.createTextNode("[" + part.accent + "]"));
+      return;
+    }
+    el.appendChild(document.createTextNode(part.text));
+  });
+  return true;
+}
+
+function recommendPeekEl() {
+  return $("#recommend-peek");
+}
+
+function hideRecommendPeek() {
+  const p = state.recommendPeek;
+  clearTimeout(p.showTimer);
+  clearTimeout(p.hideTimer);
+  p.showTimer = null;
+  p.hideTimer = null;
+  p.seq += 1;
+  if (p.abort) { p.abort.abort(); p.abort = null; }
+  const el = recommendPeekEl();
+  if (el) {
+    el.classList.add("hidden");
+    el.textContent = "";
+  }
+  p.word = "";
+  p.fullWord = "";
+  p.data = null;
+  p.results = [];
+  p.selectedId = null;
+  p.anchor = null;
+}
+
+function scheduleRecommendPeek(card, delay = 160) {
+  const p = state.recommendPeek;
+  clearTimeout(p.showTimer);
+  clearTimeout(p.hideTimer);
+  p.showTimer = setTimeout(() => {
+    p.showTimer = null;
+    showRecommendPeek(card);
+  }, delay);
+}
+
+function scheduleHideRecommendPeek(delay = 220) {
+  const p = state.recommendPeek;
+  clearTimeout(p.hideTimer);
+  clearTimeout(p.showTimer);
+  p.showTimer = null;
+  p.hideTimer = setTimeout(() => {
+    p.hideTimer = null;
+    hideRecommendPeek();
+  }, delay);
+}
+
+function positionRecommendPeek(anchor) {
+  const el = recommendPeekEl();
+  if (!el || !anchor || el.classList.contains("hidden")) return;
+  const rect = anchor.getBoundingClientRect();
+  const w = el.offsetWidth;
+  const h = el.offsetHeight;
+  const margin = 8;
+  let left = rect.right + margin;
+  if (left + w > window.innerWidth - margin) left = rect.left - w - margin;
+  if (left < margin) left = Math.max(margin,
+    Math.min(rect.left + rect.width / 2 - w / 2, window.innerWidth - w - margin));
+  let top = Math.max(margin, Math.min(rect.top, window.innerHeight - h - margin));
+  el.style.left = left + "px";
+  el.style.top = top + "px";
+}
+
+async function showRecommendPeek(card) {
+  const p = state.recommendPeek;
+  const el = recommendPeekEl();
+  if (!el || !card || !state.recommendOpen) return;
+  const shelf = $("#recommend-shelf");
+  if (shelf && shelf.classList.contains("hidden")) return;
+  const word = card.dataset.word || "";
+  if (!word) return;
+  p.anchor = card;
+  if (p.word === word && p.data && !el.classList.contains("hidden")) {
+    positionRecommendPeek(card);
+    return;
+  }
+  p.word = word;
+  p.fullWord = word;
+  p.data = null;
+  p.results = [];
+  p.selectedId = null;
+  const seq = ++p.seq;
+  if (p.abort) p.abort.abort();
+  const ac = new AbortController();
+  p.abort = ac;
+  renderRecommendPeek({ loading: true, word: word });
+  positionRecommendPeek(card);
+  let data = null;
+  try {
+    const r = await fetch("/api/peek?q=" + encodeURIComponent(word), { signal: ac.signal });
+    if (r.ok) data = await r.json();
+  } catch {}
+  if (seq !== p.seq || p.word !== word) return;
+  if (p.abort === ac) p.abort = null;
+  const results = data && data.found
+    ? (Array.isArray(data.results) && data.results.length ? data.results : [data])
+    : [];
+  p.data = data;
+  p.results = results;
+  p.selectedId = (data && data.default_dict_id) || (results[0] && results[0].dict_id) || null;
+  renderRecommendPeek({
+    loading: false, word: word, data: data, results: results,
+    selectedId: p.selectedId,
+  });
+  positionRecommendPeek(card);
+}
+
+function renderRecommendPeek(view) {
+  const el = recommendPeekEl();
+  if (!el) return;
+  el.textContent = "";
+  const p = state.recommendPeek;
+  const results = view.results || [];
+  const selected = results.find((r) => r.dict_id === view.selectedId)
+    || results[0] || null;
+  const data = view.data;
+  const found = !!(selected || (data && data.found));
+  const wordText = (selected && selected.key) || (data && data.key) || view.word;
+  p.fullWord = wordText;
+  const head = document.createElement("div");
+  head.className = "rp-head";
+  const word = document.createElement("span");
+  word.className = "rp-word";
+  word.textContent = wordText;
+  const close = document.createElement("button");
+  close.type = "button";
+  close.className = "link-btn rp-close";
+  close.textContent = "×";
+  close.title = "关闭预览";
+  close.setAttribute("aria-label", "关闭预览");
+  close.onclick = (e) => { e.stopPropagation(); hideRecommendPeek(); };
+  head.append(word, close);
+  el.appendChild(head);
+  if (view.loading) {
+    const loading = document.createElement("div");
+    loading.className = "rp-text";
+    loading.textContent = "载入大意…";
+    el.appendChild(loading);
+    el.classList.remove("hidden");
+    return;
+  }
+  const text = document.createElement("div");
+  text.className = "rp-text";
+  text.textContent = found
+    ? ((selected && selected.snippet) || (data && data.snippet) || "（无预览文本）")
+    : `未在已启用词典中找到「${view.word}」。`;
+  el.appendChild(text);
+  const meta = document.createElement("div");
+  meta.className = "rp-meta";
+  if (results.length > 1) {
+    const pick = document.createElement("select");
+    pick.className = "rp-dict";
+    pick.setAttribute("aria-label", "选择预览词典");
+    results.forEach((r) => {
+      pick.appendChild(new Option((r.dict_name || "").trim(), r.dict_id));
+    });
+    if (selected) pick.value = selected.dict_id;
+    pick.onchange = () => {
+      const chosen = results.find((r) => r.dict_id === pick.value);
+      if (!chosen) return;
+      p.selectedId = chosen.dict_id;
+      p.fullWord = chosen.key || view.word;
+      word.textContent = chosen.key || view.word;
+      text.textContent = chosen.snippet || "（无预览文本）";
+      positionRecommendPeek(p.anchor);
+    };
+    meta.appendChild(pick);
+  } else if (selected) {
+    meta.textContent = (selected.dict_name || "").trim();
+  } else if (data) {
+    meta.textContent = (data.dict_name || "").trim();
+  }
+  if (meta.childNodes.length || meta.textContent) el.appendChild(meta);
+  const actions = document.createElement("div");
+  actions.className = "rp-actions";
+  const open = document.createElement("button");
+  open.type = "button";
+  open.className = "primary-btn";
+  open.textContent = found ? "详细查询" : "直接查询";
+  open.onclick = (e) => {
+    e.stopPropagation();
+    const target = p.fullWord || view.word;
+    hideRecommendPeek();
+    openRecommendWord(target);
+  };
+  actions.appendChild(open);
+  const hint = document.createElement("span");
+  hint.className = "hint";
+  hint.textContent = "悬停预览不写历史";
+  actions.appendChild(hint);
+  el.appendChild(actions);
+  el.classList.remove("hidden");
+}
+
 function renderRecommendRow(cluster, body) {
   const row = document.createElement("div");
   row.className = "recommend-row";
@@ -1430,17 +1668,23 @@ function renderRecommendRow(cluster, body) {
     word.className = "recommend-card-word";
     word.textContent = w.word;
     card.appendChild(word);
-    if (w.reading) {
+    const readingText = recommendReadingPlain(w);
+    if (readingText) {
       const reading = document.createElement("span");
       reading.className = "recommend-card-reading";
-      reading.textContent = w.reading;
+      fillRecommendReading(reading, w);
       card.appendChild(reading);
     }
     const sub = document.createElement("span");
     sub.className = "recommend-card-sub";
     sub.textContent = recommendCardSub(w);
     card.appendChild(sub);
-    card.title = `${w.word}${w.reading ? "（" + w.reading + "）" : ""} · ${recommendCardSub(w)}`;
+    card.title = `${w.word}${readingText ? "（" + readingText + "）" : ""} · ${recommendCardSub(w)}`;
+    card.dataset.word = w.word;
+    card.addEventListener("mouseenter", () => scheduleRecommendPeek(card));
+    card.addEventListener("mouseleave", () => scheduleHideRecommendPeek());
+    card.addEventListener("focus", () => scheduleRecommendPeek(card, 0));
+    card.addEventListener("blur", () => scheduleHideRecommendPeek(120));
     card.onclick = () => openRecommendWord(w.word);
     grid.appendChild(card);
   });
@@ -1451,6 +1695,7 @@ function renderRecommendRow(cluster, body) {
 function renderRecommendShelf() {
   const shelf = $("#recommend-shelf");
   if (!shelf) return;
+  hideRecommendPeek();
   const rec = state.recommend;
   const show = state.recommendOpen &&
     (rec.ready || rec.loading || rec.building || !!rec.error);
@@ -1711,6 +1956,7 @@ async function pollRecommendJob(jobId) {
 
 function openRecommendWord(word) {
   if (!word) return;
+  hideRecommendPeek();
   state.recommendOpen = false;
   renderRecommendShelf();
   switchTab("search");
@@ -1749,6 +1995,29 @@ const recommendAnkiBtn = $("#recommend-anki");
 if (recommendAnkiBtn) recommendAnkiBtn.onclick = exportRecommendAnki;
 const recommendCloseBtn = $("#recommend-close");
 if (recommendCloseBtn) recommendCloseBtn.onclick = closeRecommendShelf;
+
+const recommendPeekRoot = recommendPeekEl();
+if (recommendPeekRoot) {
+  recommendPeekRoot.addEventListener("mouseenter", () => {
+    clearTimeout(state.recommendPeek.hideTimer);
+    state.recommendPeek.hideTimer = null;
+  });
+  recommendPeekRoot.addEventListener("mouseleave", () => scheduleHideRecommendPeek());
+  recommendPeekRoot.addEventListener("click", (e) => e.stopPropagation());
+}
+document.addEventListener("scroll", (e) => {
+  const t = e.target;
+  if (t && t.closest && t.closest("#recommend-peek")) return;
+  const el = recommendPeekEl();
+  if (el && !el.classList.contains("hidden")) hideRecommendPeek();
+}, true);
+document.addEventListener("click", (e) => {
+  const el = recommendPeekEl();
+  if (!el || el.classList.contains("hidden")) return;
+  if (e.target.closest && (e.target.closest("#recommend-peek") ||
+      e.target.closest(".recommend-card"))) return;
+  hideRecommendPeek();
+});
 
 /* Quick-filter chips were removed; advanced settings owns filtering. */
 function renderEmptyState() {

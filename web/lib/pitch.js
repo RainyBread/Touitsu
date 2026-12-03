@@ -161,6 +161,31 @@
     }).join("　");
   }
 
+  /* Orthographic kana for a whole card (particles included), with the
+   * content words' accents kept separate. Unlike tokenSegments() this
+   * never uses pronunciation: ``kana`` (writing) comes first, then
+   * ``kanaBase``. Used by the daily word cards so 後天性 reads こうてんせい,
+   * not the pronunciation こーてんせー. */
+  function writingParts(morphemes) {
+    var out = [];
+    (morphemes || []).forEach(function (m) {
+      if (!m) return;
+      var kana = m.kana || m.kana_base;
+      if (!kana) return;
+      var text = toHiragana(String(kana));
+      if (!text) return;
+      var accent = m.accent;
+      if (accent == null && m.nucleus != null) accent = String(m.nucleus);
+      if (accent === "" || accent === "*") accent = null;
+      out.push({
+        text: text,
+        content: CONTENT_POS.indexOf(m.pos1) >= 0,
+        accent: accent,
+      });
+    });
+    return out;
+  }
+
   function lemmaLabel(morphemes) {
     return labelText(labelParts(morphemes));
   }
@@ -175,6 +200,7 @@
     tokenSegments: tokenSegments,
     labelParts: labelParts,
     labelText: labelText,
+    writingParts: writingParts,
     lemmaLabel: lemmaLabel,
   };
 });

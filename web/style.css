@@ -215,7 +215,7 @@ body.readonly #dict-panel .detail-actions { display: none !important; }
 }
 .recommend-card-reading {
   font-size: var(--font-size-xs); color: var(--border-focus);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  line-height: 1.4; overflow-wrap: anywhere;
 }
 .recommend-card-sub { font-size: var(--font-size-xs); color: var(--text-secondary); }
 .recommend-note { font-size: var(--font-size-sm); color: var(--text-secondary); }
@@ -224,6 +224,28 @@ body.readonly #dict-panel .detail-actions { display: none !important; }
   border-radius: var(--radius-full); overflow: hidden;
 }
 .recommend-progress span { display: block; height: 100%; background: var(--border-focus); }
+.recommend-peek {
+  position: fixed; z-index: var(--z-dropdown);
+  width: min(380px, 92vw); max-height: 40vh; overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--bg-surface); color: var(--text-primary);
+  border: 1px solid var(--border-default); border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg); padding: var(--space-2) var(--space-3);
+  text-align: left;
+}
+.recommend-peek.hidden { display: none; }
+.rp-head { display: flex; align-items: center; gap: var(--space-2); }
+.rp-word { flex: 1; font-size: var(--font-size-lg); font-weight: var(--font-weight-semibold); }
+.rp-text { margin: var(--space-2) 0; font-size: var(--font-size-sm); line-height: 1.6; white-space: pre-wrap; }
+.rp-meta { display: flex; align-items: center; gap: var(--space-2); color: var(--text-secondary); font-size: var(--font-size-xs); }
+.rp-dict {
+  max-width: 100%; height: 26px; padding: 0 var(--space-1);
+  font-size: var(--font-size-xs); color: var(--text-primary);
+  background: var(--bg-surface); border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+}
+.rp-actions { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; margin-top: var(--space-2); }
+.rp-actions .primary-btn { padding: 0 var(--space-3); min-height: 30px; font-size: var(--font-size-sm); }
 @media (max-width: 767px) {
   .recommend-shelf { padding: var(--space-2); }
   .recommend-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
