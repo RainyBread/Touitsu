@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <title>可编辑区夹具</title>
+  <style>
+    body { font-family: "Yu Gothic UI", Meiryo, sans-serif; max-width: 720px; margin: 40px auto; line-height: 1.9; }
+    textarea, [contenteditable] { width: 100%; border: 1px dashed #aaa; border-radius: 8px; padding: 10px; font: inherit; }
+  </style>
+</head>
+<body>
+  <h1>可编辑区では浮层を出さない</h1>
+  <p>通常テキスト：<strong>夏休みの宿題</strong>を終わらせる。</p>
+  <textarea rows="3">ここを選択しても查词按钮は出ないはず。</textarea>
+  <div contenteditable="true">この領域も対象外。ただし外側の段落は対象。</div>
+  <p>外側の段落：<strong>秋の紅葉</strong>がきれいです。</p>
+</body>
+</html>

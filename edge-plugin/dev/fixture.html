@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <title>划词测试夹具</title>
+  <style>
+    body { font-family: "Yu Gothic UI", Meiryo, sans-serif; max-width: 760px; margin: 40px auto; line-height: 1.9; }
+    h1 { font-size: 24px; }
+    .card { border: 1px solid #ddd; border-radius: 10px; padding: 16px 20px; margin: 16px 0; }
+    iframe { width: 100%; height: 160px; border: 1px solid #ddd; border-radius: 8px; }
+  </style>
+</head>
+<body>
+  <h1>Touitsu 划词测试</h1>
+  <div class="card">
+    <p>彼女は<strong>感動させる</strong>ところがある。東京駅で<strong>待ち合わせ</strong>をして、おいしいコーヒーを飲みながら<strong>取り扱う</strong>商品について話した。</p>
+    <p>食べさせられた、よかった、行った、来させる、静かだった——活用形と音調の確認。</p>
+    <p>カタカナのアメリカ、ひらがなのさようなら、漢字の<strong>後天性</strong>も試す。</p>
+  </div>
+  <div class="card">
+    <p>テキスト入力中は浮層を出さない：</p>
+    <textarea rows="2" cols="60">ここで選択しても查词按钮は出ない</textarea>
+    <p contenteditable="true" style="border:1px dashed #bbb; padding:8px;">この contenteditable 内も対象外。</p>
+  </div>
+  <div class="card">
+    <p>同源 iframe（浮层会被 iframe 边界裁剪）：</p>
+    <iframe src="iframe-child.html" title="iframe 测试"></iframe>
+  </div>
+</body>
+</html>
