@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Touitsu 本地服务未启动</title>
+  <link rel="stylesheet" href="offline.css">
+</head>
+<body>
+  <main class="card">
+    <img src="../icons/icon48.png" alt="" width="48" height="48">
+    <h1>本地词典服务未启动</h1>
+    <p class="lead">
+      查词需要先运行 Touitsu 本地服务。启动后点击「重试」即可继续查询：
+    </p>
+    <div class="word-box">
+      <span class="word-label">待查</span>
+      <code id="word">—</code>
+    </div>
+    <ol class="steps">
+      <li>在项目目录运行 <code>start.bat</code>，或执行
+        <code>python -m touitsu serve --open</code>。</li>
+      <li>确认服务地址 <code id="server">http://127.0.0.1:8765</code>
+        可访问。</li>
+      <li>回到本页点击「重试」。</li>
+    </ol>
+    <div class="actions">
+      <button id="btn-retry" type="button" class="primary-btn">重试</button>
+      <button id="btn-options" type="button" class="secondary-btn">扩展设置</button>
+    </div>
+    <p id="status" class="status hidden" role="status"></p>
+    <p class="foot">
+      如果修改过端口，请在扩展设置中更新服务地址。
+    </p>
+  </main>
+
+  <script src="../shared/protocol.js"></script>
+  <script src="../shared/urls.js"></script>
+  <script src="../shared/settings.js"></script>
+  <script src="offline.js"></script>
+</body>
+</html>

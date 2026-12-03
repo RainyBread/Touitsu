@@ -6,3 +6,7 @@ __pycache__/
 /build/
 /dist/
 .venv/
+/edge-plugin/node_modules/
+/edge-plugin/dist/
+/edge-plugin/.cache/
+/edge-plugin/*.zip

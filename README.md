@@ -23,6 +23,16 @@ python -m touitsu serve --open
 
 也可以使用 `touitsu serve --open` 或 `uvicorn touitsu.api.asgi:app --host 127.0.0.1 --port 8765`。
 
+## Edge 划词扩展（可选）
+
+`edge-plugin/` 是 Microsoft Edge（Chromium MV3）扩展，把站内的「查词按钮 + 音调胶囊 + 可展开词带 + 词条 Peek」带到任意网页；实际查词通过 `/?q=词&trim=1` 深链在专用标签页打开本应用。
+
+1. 先启动本地服务（`start.bat` 或 `python -m touitsu serve`）。
+2. 打开 `edge://extensions/` → 开启「开发人员模式」→「加载解压缩的扩展」→ 选择 `edge-plugin/`。
+3. 在任意日文网页选中文本即可。插件设置可控制划词开关、音调胶囊、是否复用同一个查词标签页与服务端口。
+
+扩展不内置词典/UniDic，必须配合本地服务；权限只覆盖 `127.0.0.1`/`localhost`，选区不会上传。安装、设计、测试与限制详见 [edge-plugin/README.md](edge-plugin/README.md)。
+
 ## 首次使用
 
 ### 1. 添加词典
@@ -142,6 +152,13 @@ node --test web/lib/commands.test.js web/lib/graph.test.js web/lib/history.test.
 
 （Windows 下请显式列出测试文件；需要 Node 20+。没有 Node 时不影响运行，只是前端纯逻辑测试不可用。）
 
+Edge 扩展测试（无 npm 依赖，生成文件随仓库提供）：
+
+```bash
+cd edge-plugin
+npm test
+```
+
 测试词快照：`tests/data/test_words.json` 是脱敏的词头快照（只含词、脚本/长度/重复 key 分层与匿名来源桶，不含路径/词典名/释义），pytest 用它构造合成词典做回归。需要显式刷新时：
 
 ```bash
@@ -169,6 +186,10 @@ MDX_REAL_ASSETS=1 TOUITSU_DATA_DIR=data python -m pytest tests/test_real_assets.
 | 更新后设置项/按钮没出现，或划词气泡消失 | 浏览器缓存了旧的 app.js；`Ctrl+F5` 强制刷新一次。新版静态资源带 `?v=`，服务器对非 API 响应返回 `Cache-Control: no-cache`，之后正常刷新会重新校验 |
 | 选中读音胶囊不显示 | 设置 → 搜索开启“选中文字显示日语读音”；需要可用的 UniDic/fugashi；助词等无内容词不显示。选中查词本身仍可用 |
 | 局域网手机打不开 | 检查防火墙、IP、`network.mode=lan`；应用不广播 mDNS，`.local` 仅建议名 |
+| Edge 扩展选中后没有「查」按钮 | 确认扩展已启用、当前站点允许内容脚本（PDF 查看器/扩展商店不支持）、设置中划词开关为开，必要时刷新页面 |
+| Edge 扩展只有按钮没有音调胶囊 | 本地服务未启动、UniDic 不可用，或 `/api/pitch` 被 403；在扩展设置「测试连接」查看具体原因 |
+| Edge 扩展点击查词打开离线说明页 | 本地服务未启动或端口不对；启动后点「重试」，或在扩展设置修正服务地址 |
+| Edge 扩展开启查词页但没有自动查询 | 本地 `web/` 版本过旧，缺少 `?q=` 深链；更新主项目后刷新 |
 
 ## 工程结构
 
@@ -182,6 +203,7 @@ Touitsu/
 │   ├── tokens.css / style.css
 │   ├── lib/*.js         # frame/masonry/frequency/tags/searchstate/...（node 可测）
 │   └── app.js
+├── edge-plugin/         # Edge MV3 划词扩展（无构建、独立版本 0.1.0）
 ├── tests/
 ├── data/                # 运行时产物（gitignore）
 └── docs/
@@ -207,5 +229,6 @@ Touitsu/
 - **不承诺 100% MDX/HTML/CSS 还原**：加密 DRM、异常编码、缺失资源、脚本依赖型词典、浏览器差异仍有限制；以兼容性体检和明确报错为准。
 - 正文检索需要先建立索引；1–2 字查询使用回退扫描，超大词典上可能较慢。Anki 导出不生成 `.apkg`，也不直接调用 AnkiConnect。
 - 本仓库不附带词典或 UniDic，请自备并遵守各自许可。
+- Edge 扩展同样不内置词典，必须依赖本地服务；iframe、PDF 查看器、canvas 与可编辑区等场景存在浮层限制，详见 [edge-plugin/README.md](edge-plugin/README.md)。
 - 当前支持源码/editable 安装；不承诺 wheel 包含 `web/`。
 - 不要用 `python -O` 启动（mdict-utils 的完整性校验依赖 assert）。

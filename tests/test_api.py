@@ -408,3 +408,48 @@ def test_corpus_import_job_and_status(client, tmp_path):
     status = client.get("/api/corpus/status").json()
     assert status["built"] is True
     assert status["words"] == 1
+
+
+def test_pitch_guard_blocks_cross_site(client):
+    r = client.get(
+        "/api/pitch", params={"q": "猫"}, headers={"Sec-Fetch-Site": "cross-site"}
+    )
+    assert r.status_code == 403
+
+
+def test_pitch_guard_allows_extension_service_worker(client):
+    # Chromium extension service-worker requests send Sec-Fetch-Site: none;
+    # the Edge content script must never fetch this endpoint directly.
+    r = client.get(
+        "/api/pitch", params={"q": "猫"}, headers={"Sec-Fetch-Site": "none"}
+    )
+    assert r.status_code == 200
+    assert "morphemes" in r.json()
+
+
+def test_pitch_guard_ignores_forged_client_header(client):
+    r = client.get(
+        "/api/pitch",
+        params={"q": "猫"},
+        headers={
+            "Sec-Fetch-Site": "cross-site",
+            "X-Touitsu-Client": "edge-extension",
+        },
+    )
+    assert r.status_code == 403
+
+
+def test_lookup_guard_blocks_cross_site(client):
+    r = client.get(
+        "/api/lookup", params={"q": "猫"}, headers={"Sec-Fetch-Site": "cross-site"}
+    )
+    assert r.status_code == 403
+
+
+def test_peek_is_not_heavy_guarded(client):
+    # The Edge extension peeks through the service worker; keep this endpoint
+    # out of the heavy-GET guard so a future change cannot silently break it.
+    r = client.get(
+        "/api/peek", params={"q": "猫"}, headers={"Sec-Fetch-Site": "cross-site"}
+    )
+    assert r.status_code == 200

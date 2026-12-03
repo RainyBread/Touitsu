@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <title>SPA pushState 夹具</title>
+  <style>
+    body { font-family: "Yu Gothic UI", Meiryo, sans-serif; max-width: 720px; margin: 40px auto; line-height: 1.9; }
+    button { font: inherit; padding: 6px 12px; }
+  </style>
+</head>
+<body>
+  <h1>SPA pushState テスト</h1>
+  <p id="content">最初のページ：<strong>今日は図書館</strong>へ行きます。</p>
+  <button id="next">pushState で内容を変更</button>
+  <script>
+    document.getElementById("next").addEventListener("click", function () {
+      history.pushState({ page: 2 }, "", "?page=2");
+      document.getElementById("content").innerHTML =
+        "変更後のページ：<strong>明日は美術館</strong>へ行きます。";
+    });
+  </script>
+</body>
+</html>

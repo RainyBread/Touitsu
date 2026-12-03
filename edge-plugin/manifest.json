@@ -1,0 +1,60 @@
+{
+  "manifest_version": 3,
+  "name": "Touitsu 划词助手",
+  "short_name": "Touitsu 划词",
+  "version": "0.1.0",
+  "description": "在任意网页选中日文，显示查词按钮、音调胶囊与可展开词带；查词在 Touitsu 本地查词页打开。",
+  "minimum_chrome_version": "102",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "Touitsu 划词助手",
+    "default_popup": "popup/popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png"
+    }
+  },
+  "options_ui": {
+    "page": "options/options.html",
+    "open_in_tab": true
+  },
+  "background": {
+    "service_worker": "background/service-worker.js"
+  },
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "http://localhost/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "exclude_matches": [
+        "https://chrome.google.com/webstore/*",
+        "https://chromewebstore.google.com/*",
+        "https://microsoftedge.microsoft.com/addons/*"
+      ],
+      "js": [
+        "vendor/pitch.js",
+        "vendor/searchstate.js",
+        "shared/protocol.js",
+        "shared/urls.js",
+        "shared/settings.js",
+        "content/overlay-styles.js",
+        "content/position.js",
+        "content/main.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": true
+    }
+  ]
+}

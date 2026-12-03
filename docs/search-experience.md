@@ -92,6 +92,13 @@
 - **查询词选择**：含汉字 surface 用 lemma（人/食べる）；片假名 surface 用 surface（アメリカ）；其他假名 surface 用原形读音（さ→する、ある→ある），避免 `為る` 被读成 `なる` 这类错误。
 - 位置：Peek → 词带 → 「查…」自下而上堆叠；整栈优先位于选区上方，空间不足翻到下方；390px 下 Peek 最高 40vh、内部滚动。
 
+### Edge 扩展入口（2026-12-03）
+
+- **范围**：`edge-plugin/` 在任意网页复刻本节的「查…」气泡、音调胶囊、可展开词带与 Peek；浮层位于封闭 Shadow DOM，样式由 `web/tokens.css` + `web/style.css:519-617` 移植生成。
+- **数据**：内容脚本不直接请求本地 API；`/api/pitch`、`/api/peek` 统一经后台 Service Worker 发出（`Sec-Fetch-Site: none`）。音调/分词复用 `web/lib/pitch.js` 的生成副本，避免逻辑分叉。
+- **查词**：点击气泡或 Peek「打开完整词条」打开/复用本地应用的专用标签页；URL 为 `/?q=词&trim=1`（完整词条不带 `trim`）。`web/app.js` 在词典元数据加载后消费深链并调用与站内划词相同的 `doSearch` 参数。
+- **差异**：Peek 使用全部已启用词典，不携带站内标签/分组范围；扩展浮层不出现在 Touitsu 应用自身页面；跨域 iframe 浮层会被帧边界裁剪。详见 [../edge-plugin/README.md](../edge-plugin/README.md) 与 [../edge-plugin/docs/design.md](../edge-plugin/docs/design.md)。
+
 ### 查词轨迹树（仅本次会话）
 
 - 面包屑当前词显示 `▾`；点击打开本次会话的轨迹 popover（`#trail-pop`），不是常驻侧栏。

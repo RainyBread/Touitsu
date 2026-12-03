@@ -117,6 +117,34 @@ notes: UI smoke covered setup/settings/manage multi-select/dict detail/search su
 | 边界 | 不扫正文/不建全量图/不联网/不做 SRS；源文件不动；派生数据只在 data/ | 代码检查 + 构建测试 |
 | 回归 | 今日词单不改变单查/连续查词/词带/Peek/轨迹 | Node 121 passed；Python 187 passed, 1 skipped |
 
+## 2026-12-03 Edge 划词扩展验收
+
+> 自动化（Node 26 项、API 契约 5 项）已通过；Edge 实机手测按 `edge-plugin/docs/development.md` 第 5 节执行并在此记录结果。
+
+| 指标 | 目标 | 验证 |
+|---|---|---|
+| 清单与权限 | MV3；版本与 package.json 一致；仅 `storage` + 本机 host；无 `tabs`/`scripting`/WAR | `cd edge-plugin && npm test`（manifest.test.js） |
+| vendor 同步 | `web/lib/pitch.js`、`searchstate.js` 与扩展副本逐字一致；生成 CSS 无漂移 | `npm test`（vendor.test.js）；`node scripts/sync-vendor.mjs --check` |
+| 网络路径 | pitch/peek 均由 Service Worker 发出；`Sec-Fetch-Site: none`、200、无 preflight；内容脚本不直连 | DevTools Network + `tests/test_api.py` 契约测试 |
+| 重 GET 守卫 | cross-site 的 `/api/pitch`、`/api/lookup` → 403；cross-site 的 `/api/peek` → 200 | `tests/test_api.py` 5 项 |
+| 浮层还原 | 气泡前 12 字截断但查全量；胶囊原形读音+红核；50 词上限；词带全量/助词弱化/活 badge；Peek 切换词典 | `edge-plugin/dev/fixture.html`、`csp.html`、`iframe-child.html` 手测 |
+| 交互 | Esc 分层；滚动/外部点击/新选区关闭；快速选区只显示最后一次结果；输入框/可编辑区不触发 | `dev/editable.html` + 手测 |
+| 查词页 | 默认复用同一标签页；关闭后新建；关闭复用后每次新开；`?q=&trim=1` 自动查询；应用页无扩展浮层 | 手测 + Web 深链 |
+| 降级 | 停服务：胶囊隐藏、Peek 错误卡、popup 离线、查词离线页；无 UniDic：仅气泡；403：设置页可诊断 | 手测 + 设置页「测试连接」 |
+
+### 2026-12-03 记录
+
+- 自动化：`python -m pytest` 192 passed / 1 skipped；`edge-plugin/npm test` 26 passed；既有 `web/lib/*.test.js` 114 passed。
+- 无头 Edge 158 加载已解压扩展（fixture 经 `http://127.0.0.1:8899` 提供）：
+  - 选区「感動させる」显示音调胶囊 `かんどう[0]　する[0]` 与气泡「查 「感動させる」」，气泡前 12 字截断逻辑与站内一致；
+  - 点击胶囊展开词带（感動/さ/せる，内容词带 `活` 标记），点击内容词打开 Peek，词典下拉与纯文本首义正常；
+  - 服务端日志确认 `/api/pitch`、`/api/peek` 均 200；扩展请求未触发 403；
+  - 点击气泡创建 `http://127.0.0.1:8765/?q=…&trim=1` 标签页；第二次查词更新同一标签页 URL（复用成功）；
+  - 应用页 `query=取り扱う`、18 条结果、17 部词典；页面存在站内 `#sel-pop`，但无扩展 `touitsu-sel-root`（自禁用生效）；
+  - 设置页「测试连接」返回「连接成功；模式 off；3 ms；UniDic 音调可用」。
+  - `dev/csp.html`（`style-src 'self'`）：选区「選んだ文章」触发浮层；构造样式表生效（`.sel-bubble` 背景 rgb(47,111,237)，胶囊白底黑字）。
+- 未覆盖：真实第三方站点（TLS 线上页面）、跨域 iframe 裁剪、无 UniDic/无服务降级、`reuseLookupTab=false` 分支；发布前按 `edge-plugin/docs/development.md` 第 5 节补齐。
+
 ### 2026-11-27 补充基线
 
 ```
