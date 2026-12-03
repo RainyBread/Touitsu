@@ -9,6 +9,7 @@ import secrets
 import sqlite3
 import sys
 import threading
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, unquote, urlsplit
@@ -19,7 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from ..core import catalog, compat, config, content, export as export_core, frequency, fsbrowse, jobs, lookup, migrate, network, pitch, readings, recommend, repair, tags, tokenizer
-from ..core.japanese import deinflect, norm_key
+from ..core.japanese import deinflect, katakana_to_hiragana, norm_key
 from ..core.mdxio import (
     _index_has_reverse,
     _index_schema_version,
@@ -1017,6 +1018,58 @@ def create_app(
         st["job"] = job
         return st
 
+    @lru_cache(maxsize=2048)
+    def recommend_morphemes(
+        word: str, unidic_dir: str | None, mecabrc_dir: str, backend: str
+    ) -> dict:
+        return pitch.accent_data(
+            word, unidic_dir=unidic_dir, mecabrc_dir=mecabrc_dir, backend=backend
+        )
+
+    def enrich_recommend_readings(data: dict) -> dict:
+        """Attach orthographic kana + accent parts for the ten visible cards.
+
+        The stored pool reading is a pronunciation from the old readings
+        index (ー for long vowels); cards must show the written kana instead.
+        UniDic's ``kana``/``kanaBase`` is the source here; if UniDic is not
+        available the card intentionally has no reading rather than a wrong
+        pronunciation.
+        """
+        unidic_dir = config.resolve_unidic_path(config_path)
+        backend = config.resolve_unidic_backend(config_path)
+        for cluster in data.get("clusters") or []:
+            for card in cluster.get("words") or []:
+                info = recommend_morphemes(
+                    card.get("word") or "",
+                    unidic_dir,
+                    str(data_dir),
+                    backend,
+                )
+                parts = []
+                for m in info.get("morphemes") or []:
+                    kana = m.get("kana") or m.get("kana_base")
+                    if not kana:
+                        continue
+                    parts.append({
+                        "surface": m.get("surface"),
+                        "kana": m.get("kana"),
+                        "kana_base": m.get("kana_base"),
+                        "pos1": m.get("pos1"),
+                        "accent": m.get("accent"),
+                        "nucleus": m.get("nucleus"),
+                    })
+                if parts:
+                    card["morphemes"] = parts
+                    card["reading"] = "".join(
+                        katakana_to_hiragana(
+                            str(p.get("kana") or p.get("kana_base") or "")
+                        ) for p in parts
+                    )
+                else:
+                    card["morphemes"] = []
+                    card["reading"] = None
+        return data
+
     @app.get("/api/recommend/today")
     def api_recommend_today(
         day: str = "",
@@ -1039,6 +1092,7 @@ def create_app(
             raise HTTPException(404, "今日词单尚未准备") from exc
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
+        enrich_recommend_readings(data)
         data.update({
             "stale": st.get("stale", False),
             "seeds": st.get("seeds", 0),

@@ -96,6 +96,10 @@ def test_recommend_api_status_today_and_job(tmp_path):
     assert len(data["clusters"]) == 2
     assert all(len(c["words"]) == 5 for c in data["clusters"])
     assert data["stale"] is False
+    for cluster in data["clusters"]:
+        for word in cluster["words"]:
+            assert "morphemes" in word
+            assert word["reading"] is None or isinstance(word["reading"], str)
 
 
 def test_build_requires_thesaurus(tmp_path):
