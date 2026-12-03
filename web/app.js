@@ -5565,6 +5565,24 @@ $("#palette-input").addEventListener("keydown", (e) => {
 });
 $("#palette").onclick = (e) => { if (e.target.id === "palette") closePalette(); };
 
+/* Edge extension deep link: /?q=word&trim=1. Runs after dictionary
+ * metadata loads so result cards can resolve their dictionary, and skips
+ * the recommendation job because the search view replaces the shelf. */
+function consumeLookupDeepLink() {
+  const params = new URLSearchParams(location.search);
+  const raw = params.get("q");
+  if (raw == null) return false;
+  const word = TouitsuState.cleanSelection(raw);
+  if (!word) return false;
+  const trim = params.get("trim") === "1" || params.get("trim") === "true";
+  $("#query").value = word;
+  switchTab("search");
+  // trim=1 mirrors the in-app selection bubble; trim=0 mirrors Peek's
+  // "打开完整词条" (a normal lookup, not a selection fallback).
+  doSearch(word, { record: true, fromSelection: trim, trim, keepScroll: true });
+  return true;
+}
+
 applyTheme();
 initConsoleChrome();
 renderResultView();
@@ -5582,7 +5600,12 @@ $("#use-deinflect").onchange = (e) => {
   rerunIfQuery();
 };
 loadDicts().then(() => {
+  if (consumeLookupDeepLink()) return;
   if (state.dicts.some((d) => d.enabled)) loadRecommendations();
+}).catch(() => {
+  // A failed dictionary load should still surface the deep-linked query;
+  // doSearch will render the service error instead of leaving a blank tab.
+  consumeLookupDeepLink();
 });
 loadConfig();
 maybeShowSetup();
