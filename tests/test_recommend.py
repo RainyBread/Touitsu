@@ -12,7 +12,7 @@ from touitsu.core import recommend
 def _write_thesaurus(path):
     path.mkdir(parents=True, exist_ok=True)
     animal_targets = ["生物", "鉱物", "食物", "動物園", "風物", "森林"]
-    plant_targets = ["樹木", "花びら", "草花", "根元", "葉っぱ", "山林"]
+    plant_targets = ["樹木", "花びら", "草花", "枝葉", "葉っぱ", "山林"]
     entries = {
         "動物": " / ".join(
             f'<a href="entry://{t}">{t}</a>' for t in animal_targets
@@ -100,6 +100,69 @@ def test_recommend_api_status_today_and_job(tmp_path):
         for word in cluster["words"]:
             assert "morphemes" in word
             assert word["reading"] is None or isinstance(word["reading"], str)
+
+
+class _FakeFeature:
+    def __init__(self, pos1, pos2):
+        self.pos1 = pos1
+        self.pos2 = pos2
+
+
+class _FakeNode:
+    def __init__(self, pos1, pos2):
+        self.feature = _FakeFeature(pos1, pos2)
+
+
+def test_pos_filter_rejects_function_words_and_proper_nouns():
+    f = recommend._PosFilter(None, None, "auto")
+    table = {
+        "猫": ("名詞", "普通名詞"),
+        "東京": ("名詞", "固有名詞"),
+        "そして": ("接続詞", "*"),
+        "の": ("助詞", "格助詞"),
+        "それ": ("代名詞", "*"),
+        "走る": ("動詞", "一般"),
+    }
+    f.tagger = lambda word: [_FakeNode(*table[word])] if word in table else []
+    assert f.allowed("猫") is True
+    assert f.allowed("走る") is True
+    assert f.allowed("東京") is False
+    assert f.allowed("そして") is False
+    assert f.allowed("の") is False
+    assert f.allowed("それ") is False
+
+
+def test_seed_sources_and_references_prefer_word_dictionary_types():
+    dicts = [
+        {"id": "th", "name": "類語", "tags": ["thesaurus"], "priority": 0},
+        {"id": "zh", "name": "日汉", "tags": ["ja_zh"], "priority": 1},
+        {"id": "dual", "name": "双解", "tags": ["dual", "ja_zh"], "priority": 2},
+        {"id": "jj", "name": "国語", "tags": ["ja_ja"], "priority": 3},
+        {"id": "gr", "name": "文法", "tags": ["grammar"], "priority": 4},
+    ]
+    sources = recommend._pick_seed_sources(dicts)
+    ids = {d["id"] for d in sources}
+    assert "th" in ids and "zh" in ids and "dual" in ids and "jj" in ids
+    assert "gr" not in ids
+    refs = recommend._pick_reference_dicts(dicts)
+    assert refs[0]["id"] == "zh" or refs[0]["id"] == "dual"
+    assert all("grammar" not in d["tags"] for d in refs)
+
+
+def test_new_candidates_rotate_to_another_dictionary_type():
+    seeds = [
+        {"id": 1, "word_norm": "a", "tag": "thesaurus", "dict_id": "th",
+         "grp": "g1", "coverage": 10},
+        {"id": 2, "word_norm": "b", "tag": "ja_ja", "dict_id": "jj",
+         "grp": "g1", "coverage": 4},
+        {"id": 3, "word_norm": "c", "tag": "ja_zh", "dict_id": "zh",
+         "grp": "g2", "coverage": 2},
+    ]
+    fam = seeds[0]
+    pool = recommend._new_candidates(seeds, fam, "2026-12-03", 0)
+    assert pool
+    assert all(s["tag"] != "thesaurus" for s in pool)
+    assert {s["tag"] for s in pool} == {"ja_ja", "ja_zh"}
 
 
 def test_build_requires_thesaurus(tmp_path):

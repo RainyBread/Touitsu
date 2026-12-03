@@ -24,16 +24,18 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 from urllib.parse import unquote
 
-from . import catalog, lookup
+from . import catalog, lookup, tokenizer
 from .japanese import norm_key
 from .mdxio import ensure_key_index, index_path_for
 
 DB_NAME = "recommend.db"
-SAMPLE_PER_THESAURUS = 80
-MAX_SEEDS = 160
+SAMPLE_PER_SOURCE = 36
+MAX_SEEDS = 240
 MIN_RELATIONS = 6
 MAX_RELATIONS = 28
 MAX_FANOUT = 220
+MAX_REFERENCES = 4
+_SOURCE_TYPES = ("dual", "ja_zh", "ja_ja", "thesaurus", "etymology")
 
 _KANA_KANJI_RE = re.compile(
     r"[぀-ヿ㐀-䶿一-鿿豈-﫿々〆ヵヶ]"
@@ -68,6 +70,65 @@ def _digest(*parts: Any) -> str:
     return h.hexdigest()
 
 
+_LEARNABLE_POS = {
+    "名詞", "動詞", "形容詞", "形状詞", "副詞", "接頭辞", "接尾辞",
+}
+_PRONOUN_POS = {"代名詞", "数詞"}
+
+
+class _PosFilter:
+    """UniDic POS gate for seeds/cards; degrades to allow when unavailable."""
+
+    def __init__(self, unidic_dir, mecabrc_dir, backend):
+        self.cache: dict[str, bool] = {}
+        self.tagger = None
+        if unidic_dir and mecabrc_dir:
+            try:
+                self.tagger = tokenizer.get_tokenizer(
+                    unidic_dir, mecabrc_dir, backend=backend or "auto"
+                )
+            except Exception:
+                self.tagger = None
+
+    @staticmethod
+    def _pos(node) -> tuple[str | None, str | None]:
+        f = node.feature
+        p1 = getattr(f, "pos1", None)
+        p2 = getattr(f, "pos2", None)
+        try:
+            if p1 is None:
+                p1 = f[0] if len(f) > 0 else None
+            if p2 is None:
+                p2 = f[1] if len(f) > 1 else None
+        except (TypeError, IndexError):
+            pass
+        return (str(p1) if p1 else None, str(p2) if p2 else None)
+
+    def allowed(self, word: str) -> bool:
+        if word in self.cache:
+            return self.cache[word]
+        if self.tagger is None:
+            result = True
+        else:
+            try:
+                nodes = list(self.tagger(word))
+            except Exception:
+                nodes = []
+            if not nodes:
+                result = True
+            else:
+                pos = [self._pos(n) for n in nodes]
+                if any(p2 == "固有名詞" for _, p2 in pos):
+                    result = False
+                else:
+                    result = any(
+                        p1 in _LEARNABLE_POS and p2 not in _PRONOUN_POS
+                        for p1, p2 in pos
+                    )
+        self.cache[word] = result
+        return result
+
+
 def _usable_word(word: str, min_len: int = 2, max_len: int = 8) -> bool:
     word = (word or "").strip()
     if not word or len(word) < min_len or len(word) > max_len:
@@ -97,16 +158,49 @@ def _enabled_dicts(catalog_db: str | Path) -> list[dict]:
 
 
 def _pick_reference_dicts(dicts: Iterable[dict]) -> list[dict]:
-    preferred = {"ja_ja", "ja_zh", "dual"}
-    ranked = sorted(
-        dicts,
-        key=lambda d: (
-            0 if set(d.get("tags") or []) & preferred else 1,
-            int(d.get("priority") or 0),
-            d.get("name") or "",
-        ),
-    )
-    return ranked[:2]
+    """Up to four learning dictionaries for compounds and Anki definitions.
+
+    Japanese-Chinese/dual dictionaries win for learner definitions, then
+    Japanese dictionaries; etymology/other are fallbacks only.
+    """
+    def rank(d: dict):
+        tags = set(d.get("tags") or [])
+        if tags & {"dual", "ja_zh"}:
+            group = 0
+        elif "ja_ja" in tags:
+            group = 1
+        elif "etymology" in tags:
+            group = 2
+        else:
+            group = 3
+        return (group, int(d.get("priority") or 0), d.get("name") or "")
+
+    return sorted(dicts, key=rank)[:MAX_REFERENCES]
+
+
+def _source_type(d: dict) -> str | None:
+    tags = set(d.get("tags") or [])
+    for t in _SOURCE_TYPES:
+        if t in tags:
+            return t
+    return None
+
+
+def _pick_seed_sources(dicts: Iterable[dict]) -> list[dict]:
+    """Balanced seed sources across dictionary types (two per type max)."""
+    groups: dict[str, list[dict]] = {}
+    for d in dicts:
+        t = _source_type(d)
+        if t:
+            groups.setdefault(t, []).append(d)
+    out: list[dict] = []
+    for t in _SOURCE_TYPES:
+        group = sorted(
+            groups.get(t, []),
+            key=lambda d: (int(d.get("priority") or 0), d.get("name") or ""),
+        )
+        out.extend(group[:2])
+    return out
 
 
 def dict_signature(catalog_db: str | Path, index_dir: str | Path,
@@ -126,7 +220,7 @@ def dict_signature(catalog_db: str | Path, index_dir: str | Path,
                     parts.append(str(Path(candidate).stat().st_mtime_ns))
             except OSError:
                 pass
-    for name in ("frequency.db", "readings_cache.db"):
+    for name in ("config.json", "frequency.db", "readings_cache.db"):
         p = Path(data_dir) / name
         try:
             if p.exists():
@@ -302,6 +396,9 @@ def build_pool(
     catalog_db: str | Path,
     progress: Callable | None = None,
     cancel: Callable | None = None,
+    unidic_dir: str | None = None,
+    mecabrc_dir: str | None = None,
+    backend: str = "auto",
 ) -> dict:
     """Build ``data/recommend.db`` from enabled thesaurus dictionaries.
 
@@ -324,12 +421,18 @@ def build_pool(
     if not thesauri:
         raise ValueError("没有可用的类语词典：请导入并启用带「类语」标签的词典")
     references = _pick_reference_dicts(dicts)
+    sources = _pick_seed_sources(dicts)
+    pos_filter = _PosFilter(unidic_dir, mecabrc_dir, backend)
 
     # Make sure the indexes exist before fingerprinting the inputs; otherwise
     # the first build would immediately look stale because ensure_key_index
     # created new index files during the build.
     index_cons: dict[str, sqlite3.Connection | None] = {}
-    for d in thesauri + references:
+    indexed_ids: set[str] = set()
+    for d in thesauri + references + sources:
+        if d["id"] in indexed_ids:
+            continue
+        indexed_ids.add(d["id"])
         try:
             db = ensure_key_index(d["mdx_path"], str(index_dir))
             index_cons[d["id"]] = _open_ro(db)
@@ -350,19 +453,24 @@ def build_pool(
     candidates: list[dict] = []
     seen_candidates: set[str] = set()
     total_candidates = 0
-    for d in thesauri:
+    for d in sources:
         try:
             db = ensure_key_index(d["mdx_path"], str(index_dir))
         except Exception:
             continue
         rng = random.Random(int(_digest("seed", d.get("id"))[:12], 16))
-        keys = _sample_keys(db, SAMPLE_PER_THESAURUS, rng)
+        keys = _sample_keys(db, SAMPLE_PER_SOURCE, rng)
         for key in keys:
             kn = norm_key(key)
             if not kn or kn in seen_candidates:
                 continue
+            if not pos_filter.allowed(key):
+                continue
             seen_candidates.add(kn)
-            candidates.append({"key": key, "norm": kn, "dict": d})
+            candidates.append({
+                "key": key, "norm": kn, "dict": d,
+                "type": _source_type(d) or _dict_tag(d),
+            })
             total_candidates += 1
 
     seeds: dict[str, dict] = {}
@@ -385,61 +493,80 @@ def build_pool(
     for cand in candidates:
         check()
         processed += 1
-        d = cand["dict"]
-        con = index_cons.get(d["id"])
-        if con is None:
+        source_d = cand["dict"]
+        source_con = index_cons.get(source_d["id"])
+        if source_con is None:
             continue
-        try:
-            hits = lookup.lookup_exact(d["mdx_path"], cand["key"], str(index_dir))
-        except Exception:
-            continue
-        html = "".join(h.get("html") or "" for h in hits)
-        raw_targets = _targets_from_html(html, cand["norm"])
-        fanout = len(raw_targets)
-        if fanout < 2 or fanout > MAX_FANOUT:
-            continue
+        # The seed may come from a ja_ja/ja_zh/dual dictionary; its
+        # thesaurus relations are looked up independently, so the row keeps
+        # the source dictionary's type while cards stay semantic.
+        rel_d = None
+        rel_con = None
+        raw_targets: list[str] = []
+        fanout = 0
+        for th in thesauri:
+            if index_cons.get(th["id"]) is None:
+                continue
+            try:
+                hits = lookup.lookup_exact(
+                    th["mdx_path"], cand["key"], str(index_dir)
+                )
+            except Exception:
+                continue
+            targets = _targets_from_html(
+                "".join(h.get("html") or "" for h in hits), cand["norm"]
+            )
+            if 2 <= len(targets) <= MAX_FANOUT:
+                rel_d = th
+                rel_con = index_cons.get(th["id"])
+                raw_targets = targets
+                fanout = len(targets)
+                break
         seed_links = {norm_key(t) for t in raw_targets}
 
         relations: dict[str, dict] = {}
         strong = 0
-        for target in raw_targets:
-            if not _usable_word(target):
-                continue
-            display = _resolve_key(con, target)
-            if not display or not _usable_word(display):
-                continue
-            tnorm = norm_key(display)
-            if not tnorm or tnorm == cand["norm"] or tnorm in relations:
-                continue
-            target_links = raw_link_set(d, display)
-            overlap = len(seed_links & target_links)
-            reciprocal = cand["norm"] in target_links
-            # A target in the same thesaurus cluster shares many outgoing
-            # links; a category hub with one incidental link (e.g. a word
-            # from another list) is dropped. Leaf entries with no links are
-            # kept because there is nothing to compare.
-            if target_links and overlap < 2 and not reciprocal:
-                continue
-            quality = 1.0
-            if target_links:
-                quality += min(overlap, 20) / 10.0
-                if reciprocal:
-                    quality += 0.5
-            cov = _coverage_for(freq_con, tnorm)
-            export_dict, export_key = export_target(display)
-            relations[tnorm] = {
-                "word": display,
-                "word_norm": tnorm,
-                "kind": "thesaurus",
-                "weight": round(_weight(fanout, cov, display) * quality, 6),
-                "coverage": cov,
-                "reading": _reading_for(con, cache_con, display),
-                "dict_id": export_dict or d["id"],
-                "key": export_key or display,
-            }
-            strong += 1
-            if strong >= MAX_RELATIONS:
-                break
+        if rel_d is not None:
+            for target in raw_targets:
+                if not _usable_word(target):
+                    continue
+                display = _resolve_key(rel_con, target)
+                if not display or not _usable_word(display):
+                    continue
+                if not pos_filter.allowed(display):
+                    continue
+                tnorm = norm_key(display)
+                if not tnorm or tnorm == cand["norm"] or tnorm in relations:
+                    continue
+                target_links = raw_link_set(rel_d, display)
+                overlap = len(seed_links & target_links)
+                reciprocal = cand["norm"] in target_links
+                # A target in the same thesaurus cluster shares many outgoing
+                # links; a category hub with one incidental link (e.g. a word
+                # from another list) is dropped. Leaf entries with no links
+                # are kept because there is nothing to compare.
+                if target_links and overlap < 2 and not reciprocal:
+                    continue
+                quality = 1.0
+                if target_links:
+                    quality += min(overlap, 20) / 10.0
+                    if reciprocal:
+                        quality += 0.5
+                cov = _coverage_for(freq_con, tnorm)
+                export_dict, export_key = export_target(display)
+                relations[tnorm] = {
+                    "word": display,
+                    "word_norm": tnorm,
+                    "kind": "thesaurus",
+                    "weight": round(_weight(fanout, cov, display) * quality, 6),
+                    "coverage": cov,
+                    "reading": _reading_for(rel_con, cache_con, display),
+                    "dict_id": export_dict or rel_d["id"],
+                    "key": export_key or display,
+                }
+                strong += 1
+                if strong >= MAX_RELATIONS:
+                    break
 
         # Word-family compounds from reference dictionaries. These are cheap
         # index range queries, not body scans.
@@ -461,6 +588,8 @@ def build_pool(
                     continue
                 for key in keys:
                     if not _usable_word(key):
+                        continue
+                    if not pos_filter.allowed(key):
                         continue
                     tnorm = norm_key(key)
                     if not tnorm or tnorm == cand["norm"] or tnorm in relations:
@@ -486,11 +615,11 @@ def build_pool(
         seed = {
             "word": cand["key"],
             "word_norm": cand["norm"],
-            "dict_id": d["id"],
-            "tag": _dict_tag(d),
-            "grp": _dict_group(d),
+            "dict_id": source_d["id"],
+            "tag": cand["type"],
+            "grp": _dict_group(source_d),
             "coverage": _coverage_for(freq_con, cand["norm"]),
-            "reading": _reading_for(con, cache_con, cand["key"]),
+            "reading": _reading_for(source_con, cache_con, cand["key"]),
             "fanout": fanout,
             "relations": ordered,
         }
@@ -500,12 +629,27 @@ def build_pool(
         progress("抽取词典关系", processed, max(1, total_candidates),
                  100.0 * processed / max(1, total_candidates))
 
-    seed_rows = list(seeds.values())
-    seed_rows.sort(key=lambda s: _digest("pool", s["word_norm"]))
-    if len(seed_rows) > MAX_SEEDS:
-        seed_rows = seed_rows[:MAX_SEEDS]
+    # Balance the pool across source dictionary types so the daily rotation
+    # can actually show 类语/国语/日中/双解/… rather than a thesaurus-only list.
+    by_type: dict[str, list[dict]] = {}
+    for seed in seeds.values():
+        by_type.setdefault(seed["tag"], []).append(seed)
+    for rows in by_type.values():
+        rows.sort(key=lambda s: _digest("pool", s["word_norm"]))
+    seed_rows: list[dict] = []
+    types = [t for t in _SOURCE_TYPES if by_type.get(t)]
+    while types and len(seed_rows) < MAX_SEEDS:
+        next_types = []
+        for t in types:
+            rows = by_type[t]
+            if rows:
+                seed_rows.append(rows.pop(0))
+                if len(seed_rows) >= MAX_SEEDS:
+                    break
+                next_types.append(t)
+        types = next_types
     if not seed_rows:
-        raise ValueError("没有抽取到足够的词群关系；请确认类语词典索引可用")
+        raise ValueError("没有抽取到足够的词群关系；请确认类语词典与索引可用")
 
     # Fill the few seeds that lost a relation after de-duplication. Keep the
     # row useful without inventing a word list.
@@ -692,6 +836,22 @@ def _pick_familiar(seeds: list[dict], day: str, rotation: int,
     for word in familiar_norms:
         if word in by_norm:
             return by_norm[word]
+    # No recent match: rotate the familiar row's source type too, then take
+    # its highest-coverage word. Recents still win above, so personal
+    # familiarity is not displaced.
+    types = sorted({s["tag"] for s in seeds})
+    if types:
+        start = int(_digest(day, rotation, "familiar-type")[:8], 16) % len(types)
+        for t in types[start:] + types[:start]:
+            group = [s for s in seeds if s["tag"] == t]
+            if group:
+                return max(
+                    group,
+                    key=lambda s: (
+                        int(s.get("coverage") or 0),
+                        _rank(day, rotation, "familiar", s["word_norm"]),
+                    ),
+                )
     return max(
         seeds,
         key=lambda s: (int(s.get("coverage") or 0),
@@ -702,18 +862,32 @@ def _pick_familiar(seeds: list[dict], day: str, rotation: int,
 def _new_candidates(seeds: list[dict], fam: dict, day: str,
                     rotation: int) -> list[dict]:
     others = [s for s in seeds if s["id"] != fam["id"]]
-    different = [
-        s for s in others
-        if s["dict_id"] != fam["dict_id"] or s["grp"] != fam["grp"]
-    ]
-    pool = different or others
-    # Prefer a lower/medium coverage band for the "new" row.
-    pool.sort(key=lambda s: (
+    if not others:
+        return []
+    # Rotate the source dictionary type, not just the dictionary: a 类语 row
+    # should be followed by 国语/日中/双解/… when the pool has them.
+    types = sorted({s["tag"] for s in others if s["tag"] != fam["tag"]})
+    if types:
+        start = int(_digest(day, rotation, "type")[:8], 16) % len(types)
+        ordered_types = types[start:] + types[:start]
+        pool: list[dict] = []
+        for t in ordered_types:
+            group = [s for s in others if s["tag"] == t]
+            group.sort(key=lambda s: (
+                int(s.get("coverage") or 0) > int(fam.get("coverage") or 0),
+                int(s.get("coverage") or 0),
+                _rank(day, rotation, "new", s["word_norm"]),
+            ))
+            pool.extend(group)
+        # Same-type fallback only after every other type has been tried.
+        pool.extend(s for s in others if s["tag"] == fam["tag"])
+        return pool
+    others.sort(key=lambda s: (
         int(s.get("coverage") or 0) > int(fam.get("coverage") or 0),
         int(s.get("coverage") or 0),
         _rank(day, rotation, "new", s["word_norm"]),
     ))
-    return pool
+    return others
 
 
 def select_today(database: str | Path, day: str | None = None,

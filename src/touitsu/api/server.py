@@ -999,6 +999,9 @@ def create_app(
                 data_dir, index_dir, catalog_db,
                 progress=progress,
                 cancel=lambda: check_cancel(cancel),
+                unidic_dir=config.resolve_unidic_path(config_path),
+                mecabrc_dir=str(data_dir),
+                backend=config.resolve_unidic_backend(config_path),
             )
 
         return start_job_or_409("recommend", "准备今日词单", runner)

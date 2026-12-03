@@ -96,7 +96,10 @@ notes: UI smoke covered setup/settings/manage multi-select/dict detail/search su
 | 指标 | 目标 | 验证 |
 |---|---|---|
 | 数据来源 | 只从启用词典/键索引/读音/收录度抽取；无预置词表/主题；无类语时明确失败 | `tests/test_recommend.py::test_build_requires_thesaurus`；源码检查 |
-| 构建 | 类语 `entry://` + 前后缀词族；目标同词典可解析；出链交集过滤跨类目链接；只写 `data/recommend.db` | 合成类语词典 build 测试；本机 31 部/3 部类语：149 seeds、3144 relations、约 16s |
+| 构建 | 类语 `entry://` + 前后缀词族；目标同词典可解析；出链交集过滤跨类目链接；只写 `data/recommend.db` | 合成类语词典 build 测试；本机 31 部：174 seeds、4217 relations、约 23s（类语51/双解45/国语36/语源26/日中16） |
+| 词典类型轮换 | 种子来自类语/国语/日中/双解/语源等多类型代表词典；熟悉/新词群按日期+rotation 轮换类型；新行优先不同类型 | `_pick_seed_sources`/`_new_candidates` 单测；本机 rot 0–2 输出类型 |
+| POS 过滤 | UniDic POS 过滤功能词（接续/助词/代名词等）与固有名詞；词族/关系卡片均过滤；无 UniDic 时降级放行 | `test_pos_filter_rejects_function_words_and_proper_nouns`；本机类语行不再出现 そして/それから/此方/固有名 |
+| 学习词典范围 | 前后缀词族与 Anki 释义优先使用最多 4 部学习型词典（日中/双解优先，其次国语） | `test_seed_sources_and_references_prefer_word_dictionary_types`；本机 4 部参考 |
 | 每日选择 | 同日+rotation 稳定；2 组×5 词；两行不重复；换 rotation 变化；familiar 优先最近查询 | `test_build_pool_and_select_two_clusters` + API 测试 |
 | API | `GET /api/recommend/today`、`GET /api/recommend/status`、`POST /api/jobs/recommend`；池未就绪返回 ready=false | `test_recommend_api_status_today_and_job` |
 | 启动 | 启动默认收起控制台，词单首屏可见；不发起 `/api/lookup`；无池时自动后台构建并显示进度；不阻塞搜索 | CDP：`console-collapsed`、shelf visible、首屏 lookup=0；删除池后自动构建，进度→2 行×5 卡 |
@@ -107,7 +110,7 @@ notes: UI smoke covered setup/settings/manage multi-select/dict detail/search su
 | Anki | 今日 10 词复用 `/api/export/anki`，每卡来源 dict/key（优先学习型词典） | 实测 10 notes、CSV 6488 bytes |
 | 390px | 文档无横向溢出；两列卡片；长读音换行；展开控制台/高级设置也不溢出 | CDP 390×844：scrollWidth=clientWidth；grid 2 列；`#group-select` max-width |
 | 边界 | 不扫正文/不建全量图/不联网/不做 SRS；源文件不动；派生数据只在 data/ | 代码检查 + 构建测试 |
-| 回归 | 今日词单不改变单查/连续查词/词带/Peek/轨迹 | Node 120 passed；Python 181 passed, 1 skipped |
+| 回归 | 今日词单不改变单查/连续查词/词带/Peek/轨迹 | Node 120 passed；Python 184 passed, 1 skipped |
 
 ### 2026-11-27 补充基线
 
