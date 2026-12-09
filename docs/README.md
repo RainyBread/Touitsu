@@ -11,6 +11,7 @@
 | [operation-logic.md](operation-logic.md) | 查词主路径、匹配模式、标签多选、词典库分组、文件夹扫描、卡片高度修复的操作逻辑与验收 | 部分已实现 |
 | [design-tokens.md](design-tokens.md) | 基础/语义/组件三层 token、标签注册表、深色映射、可访问性、进度/收录度/masonry | 已落地 |
 | [search-experience.md](search-experience.md) | 候选词分区、防抖异步、内联释义、多词典并列、划词跳转、词带/Peek、连续查词、今日词单、类语探索、查词轨迹树、历史栈、频率权重、性能降级 | 部分已实现（词带/Peek/轨迹树 2026-11-30；连续查词 2026-12-01；今日词单/类语探索 2026-12-03） |
+| [pitch-accent-inflection.md](pitch-accent-inflection.md) | 划词读音的活用形音调规则：UniDic aType 与表层核的差异、五段/一段/サ変/カ変、て/た/ない/ます/たい/られる等后缀、例外与回退 | 规则草案（2026-12-09，待确认） |
 | [side-panels.md](side-panels.md) | 侧栏/抽屉/轨道/上下文面板的职责边界、书架层板次序、相关性线索、状态记忆、桌面/移动降级、键盘可达性 | 部分已实现（设置/词典/词条抽屉；常驻侧栏待实现） |
 | [mdx-hot-add.md](mdx-hot-add.md) | MDX 热添加全链路：扫描→元数据→注册→增量索引→热挂载层板→高亮；不重启/不打断、冲突处理、异常提示、索引迁移 | 已实现首版（2026-11-27） |
 | [open-questions.md](open-questions.md) | 仍需产品确认的决策项 | 待确认 |
