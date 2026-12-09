@@ -332,10 +332,10 @@
       } else if (kind === "past" || kind === "te" ||
                  kind === "tara" || kind === "tari") {
         if (accent != null && accent > 0) {
-          if (derived) {
-            /* The nucleus is already on the derived suffix; adding た/て
-             * replaces る and leaves it in place. */
-          } else if (classNow === "ichidan" && lemmaMorae >= 3) {
+          /* た/て follow the -3 rule for an accented ichidan form, even
+           * when the current nucleus sits on a derived suffix:
+           * 食べさせられる[6] -> 食べさせられた[5], not [6]. */
+          if (classNow === "ichidan" && lemmaMorae >= 3) {
             accent = Math.max(1, accent - 1);
           }
         } else if (accent === 0) {
@@ -585,7 +585,7 @@
   }
 
   /* Inflected-mode capsule: one part per pitch unit (content word plus its
-   * auxiliaries), e.g. 食べさせられた -> たべさせられた[6]. */
+   * auxiliaries), e.g. 食べさせられた -> たべさせられた[5]. */
   function labelPartsInflected(morphemes) {
     var units = buildPitchUnits(morphemes);
     var out = [];

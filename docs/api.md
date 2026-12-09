@@ -54,7 +54,7 @@
 - `GET /api/pitch?q=`
   - UniDic 读音/音调提取；返回 `available`、`word`、`morphemes[{surface,lemma,pos1,pos2,pron,kana,pron_base,kana_base,nucleus,accent,punct}]`。
   - `kana_base`/`pron_base` 为原形假名/发音；`accent` 保留 `0,5` 这类 UniDic 多值，`nucleus` 仅在可解析为纯整数时有值（供音调曲线使用）；`c_type`/`c_form` 供词带判断活用形（非终止形显示“活”）。
-  - `aType` 是**词典形**音调核；划词胶囊默认按 `c_type`/`c_form` 与后续助动词推导表层核（如 助けて[2]、食べさせられた[6]），规则见 [pitch-accent-inflection.md](pitch-accent-inflection.md)。原形模式仍直接使用 `kana_base + accent`。
+  - `aType` 是**词典形**音调核；划词胶囊默认按 `c_type`/`c_form` 与后续助动词推导表层核（如 助けて[2]、食べさせられた[5]），规则见 [pitch-accent-inflection.md](pitch-accent-inflection.md)。原形模式仍直接使用 `kana_base + accent`。
   - `punct=true` 表示 `pos1=補助記号` 的标点 token；这类 token 没有 `kana/pron`，但保留 `surface`，展开词带将其渲染为不可点击连接词。
   - 缺 fugashi/UniDic 时 `available=false`、`morphemes=[]`；不影响基础查词。
 - `GET /api/recommend/status`

@@ -344,10 +344,29 @@ test("inflected capsule walks causative/passive/tensed chains", () => {
     c_type: "助動詞-マス", c_form: "連用形-一般", kana: "マシ",
   });
   const ba = () => tok("ば", "助詞", { pos2: "接続助詞", kana: "バ" });
+  const te = () => tok("て", "助詞", { pos2: "接続助詞", kana: "テ" });
+  const tara = () => tok("たら", "助動詞", {
+    c_type: "助動詞-タ", c_form: "仮定形-一般", kana: "タラ",
+  });
 
   assert.equal(inflectedLabel([
     tabe("未然形-一般"), sase("未然形-一般"), rare("連用形-一般"), ta(),
-  ]), "たべさせられた[6]");
+  ]), "たべさせられた[5]");
+  assert.equal(inflectedLabel([
+    tabe("未然形-一般"), sase("連用形-一般"), ta(),
+  ]), "たべさせた[3]");
+  assert.equal(inflectedLabel([
+    tabe("未然形-一般"), sase("連用形-一般"), te(),
+  ]), "たべさせて[3]");
+  assert.equal(inflectedLabel([
+    tabe("未然形-一般"), sase("未然形-一般"), rare("連用形-一般"), te(),
+  ]), "たべさせられて[5]");
+  assert.equal(inflectedLabel([
+    tabe("未然形-一般"), sase("未然形-一般"), rare("連用形-一般"), tara(),
+  ]), "たべさせられたら[5]");
+  assert.equal(inflectedLabel([
+    tabe("未然形-一般"), rare("連用形-一般"), ta(),
+  ]), "たべられた[3]");
   assert.equal(inflectedLabel([
     tabe("未然形-一般"), sase("未然形-一般"), rareru(),
   ]), "たべさせられる[6]");
@@ -373,6 +392,11 @@ test("inflected capsule walks causative/passive/tensed chains", () => {
     lemma: "れる", c_type: "助動詞-レル", c_form: "連用形-一般", kana: "レ",
   });
   assert.equal(inflectedLabel([hatarakasa, re, ta()]), "はたらかされた[0]");
+  const kakasa = tok("書かさ", "動詞", {
+    lemma: "書かす", c_type: "五段-サ行", c_form: "未然形-一般",
+    kana: "カカサ", accent: 2,
+  });
+  assert.equal(inflectedLabel([kakasa, re, ta()]), "かかされた[3]");
 
   const nai = () => tok("ない", "助動詞", {
     c_type: "助動詞-ナイ", c_form: "終止形-一般", kana: "ナイ",
@@ -398,7 +422,6 @@ test("inflected capsule walks causative/passive/tensed chains", () => {
     lemma: "いる", pos2: "非自立可能", c_type: "上一段-ア行",
     c_form: c_form, kana: "イ", kana_base: "イル", accent: 0,
   });
-  const te = () => tok("て", "助詞", { pos2: "接続助詞", kana: "テ" });
   assert.equal(inflectedLabel([tabe("連用形-一般"), te(), iru("終止形-一般"), nai()]),
     "たべていない[1]");
   assert.equal(inflectedLabel([
