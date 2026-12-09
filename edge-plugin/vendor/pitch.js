@@ -96,56 +96,24 @@
     });
   }
 
-  var CONTENT_POS = ["名詞", "動詞", "形容詞", "形状詞", "副詞", "連体詞",
-    "接続詞", "感動詞", "接頭辞", "接尾辞"];
+  var CONTENT_POS = ["名詞", "代名詞", "動詞", "形容詞", "形状詞", "副詞",
+    "連体詞", "接続詞", "感動詞", "接頭辞", "接尾辞"];
   var PUNCT_POS = "補助記号";
-  var DEPENDENT_VERBS = {
-    "いる": 1, "ある": 1, "おく": 1, "しまう": 1, "みる": 1,
-    "いく": 1, "ゆく": 1, "くる": 1, "くれる": 1, "あげる": 1,
-    "もらう": 1, "さす": 1
-  };
 
   function isContent(m) {
     return !!m && CONTENT_POS.indexOf(clean(m.pos1)) >= 0;
   }
 
+  /* A unit head starts a new pitch word. Dependent verbs (いる/なる/…)
+   * are heads too, so なって + いる and ように + ならない split; a
+   * dependent adjective (ない/よい) is an ending and stays attached. */
+  function isContentHead(m) {
+    if (!isContent(m)) return false;
+    return !(clean(m.pos1) === "形容詞" && clean(m.pos2) === "非自立可能");
+  }
+
   function isPunct(m) {
     return !!m && clean(m.pos1) === PUNCT_POS;
-  }
-
-  function isAux(m) {
-    return !!m && clean(m.pos1) === "助動詞";
-  }
-
-  function isDependent(m) {
-    if (!m) return false;
-    var pos1 = clean(m.pos1);
-    var pos2 = clean(m.pos2);
-    if (pos1 === "動詞" && pos2 === "非自立可能") return true;
-    if (pos1 === "形容詞" && pos2 === "非自立可能") return true;
-    return false;
-  }
-
-  function isTeParticle(m) {
-    if (!m || clean(m.pos1) !== "助詞") return false;
-    var s = clean(m.surface);
-    return s === "て" || s === "で";
-  }
-
-  function isBaParticle(m) {
-    return !!m && clean(m.pos1) === "助詞" && clean(m.surface) === "ば";
-  }
-
-  function isNagara(m) {
-    return !!m && clean(m.pos1) === "助詞" && clean(m.surface) === "ながら";
-  }
-
-  function isUnitTail(m) {
-    if (!m || isPunct(m)) return false;
-    if (isAux(m)) return true;
-    if (isDependent(m)) return true;
-    if (isTeParticle(m) || isBaParticle(m) || isNagara(m)) return true;
-    return false;
   }
 
   /* Surface writing kana (preferred) converted to hiragana. Falls back to
@@ -254,10 +222,11 @@
     return "";
   }
 
-  /* Group content words with the auxiliaries/dependent verbs that belong
-   * to the same accent phrase. Ordinary particles stay separate
-   * connectors; て/で/ば/ながら are kept because they carry the ending's
-   * pitch. Punctuation becomes its own connector unit. */
+  /* A pitch unit is a content head plus all following non-content tokens
+   * (particles, auxiliaries, dependent adjectives) until the next content
+   * head. This splits ようにならない into ように + ならない and
+   * なっている into なって + いる, while keeping 食べさせられた together.
+   * Punctuation becomes its own connector unit. */
   function buildPitchUnits(morphemes) {
     var list = Array.isArray(morphemes) ? morphemes : [];
     var units = [];
@@ -265,7 +234,7 @@
     while (i < list.length) {
       var m = list[i];
       if (!m) { i++; continue; }
-      if (!isContent(m)) {
+      if (!isContentHead(m)) {
         units.push({ kind: isPunct(m) ? "punct" : "connector", tokens: [m], head: null });
         i++;
         continue;
@@ -274,8 +243,7 @@
       var j = i + 1;
       while (j < list.length) {
         var t = list[j];
-        if (!t || isPunct(t)) break;
-        if (!isUnitTail(t)) break;
+        if (!t || isPunct(t) || isContentHead(t)) break;
         tokens.push(t);
         j++;
       }
@@ -583,10 +551,16 @@
         u.tokens.forEach(function (m, i) {
           var reading = readings[i];
           var rel = null;
-          if (info && info.accent != null && info.accent > 0) {
-            var rg = ranges[i];
-            if (info.accent >= rg.start && info.accent <= rg.end) {
-              rel = info.accent - rg.start + 1;
+          if (info && info.accent != null) {
+            if (info.accent === 0) {
+              /* Known heiban: keep [0] on the head chip. Only an unknown
+               * accent (null) omits the number. */
+              if (i === 0) rel = 0;
+            } else if (info.accent > 0) {
+              var rg = ranges[i];
+              if (info.accent >= rg.start && info.accent <= rg.end) {
+                rel = info.accent - rg.start + 1;
+              }
             }
           }
           out.push(makeTokenSegment(m, reading, rel, false));

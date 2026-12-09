@@ -423,10 +423,10 @@ test("inflected capsule walks causative/passive/tensed chains", () => {
     c_form: c_form, kana: "イ", kana_base: "イル", accent: 0,
   });
   assert.equal(inflectedLabel([tabe("連用形-一般"), te(), iru("終止形-一般"), nai()]),
-    "たべていない[1]");
+    "たべて[1]　いない[0]");
   assert.equal(inflectedLabel([
     tabe("連用形-一般"), te(), iru("連用形-一般"), nakac(), ta(),
-  ]), "たべていなかった[1]");
+  ]), "たべて[1]　いなかった[2]");
 });
 
 test("negative forms and 連母音 te/ta follow the surface rule", () => {
@@ -518,7 +518,92 @@ test("inflected capsule uses the te-form for ている", () => {
       c_form: "終止形-一般", kana: "イル", kana_base: "イル", accent: 0,
     }),
   ];
-  assert.equal(inflectedLabel(segs), "たべている[1]");
+  assert.equal(inflectedLabel(segs), "たべて[1]　いる[0]");
+});
+
+test("pitch units split after particles and repeat identical accents", () => {
+  const you = tok("よう", "形状詞", {
+    pos2: "助動詞語幹", kana: "ヨウ", accent: 1,
+  });
+  const ni = tok("に", "助動詞", {
+    c_type: "助動詞-ダ", c_form: "連用形-ニ", kana: "ニ",
+  });
+  const nara = tok("なら", "動詞", {
+    lemma: "なる", pos2: "非自立可能", c_type: "五段-ラ行",
+    c_form: "未然形-一般", kana: "ナラ", kana_base: "ナル", accent: 1,
+  });
+  const nai = tok("ない", "助動詞", {
+    c_type: "助動詞-ナイ", c_form: "終止形-一般", kana: "ナイ",
+  });
+  const natt = tok("なっ", "動詞", {
+    lemma: "なる", pos2: "非自立可能", c_type: "五段-ラ行",
+    c_form: "連用形-促音便", kana: "ナッ", kana_base: "ナル", accent: 1,
+  });
+  const te = tok("て", "助詞", { pos2: "接続助詞", kana: "テ" });
+  const iru = tok("いる", "動詞", {
+    lemma: "いる", pos2: "非自立可能", c_type: "上一段-ア行",
+    c_form: "終止形-一般", kana: "イル", kana_base: "イル", accent: 0,
+  });
+
+  assert.equal(inflectedLabel([you, ni, nara, nai]),
+    "ように[1]　ならない[2]");
+  assert.equal(inflectedLabel([natt, te, iru]), "なって[1]　いる[0]");
+  assert.equal(inflectedLabel([you, ni, natt, te, iru]),
+    "ように[1]　なって[1]　いる[0]");
+
+  const neko = tok("猫", "名詞", {
+    pos2: "普通名詞", kana: "ネコ", accent: 1,
+  });
+  const wo = tok("を", "助詞", { pos2: "格助詞", kana: "ヲ" });
+  assert.equal(inflectedLabel([neko, wo, neko, wo]),
+    "ねこを[1]　ねこを[1]");
+  const units = P.buildPitchUnits([neko, wo, neko, wo])
+    .filter((u) => u.kind === "pitch");
+  assert.equal(units.length, 2);
+  assert.equal(units[0].tokens.map((t) => t.surface).join(""), "猫を");
+  assert.equal(units[1].tokens.map((t) => t.surface).join(""), "猫を");
+
+  const kore = tok("これ", "代名詞", { kana: "コレ", accent: 0 });
+  const wa = tok("は", "助詞", { pos2: "係助詞", kana: "ハ" });
+  const pen = tok("ペン", "名詞", { pos2: "普通名詞", kana: "ペン", accent: 1 });
+  const desu = tok("です", "助動詞", {
+    c_type: "助動詞-デス", c_form: "終止形-一般", kana: "デス",
+  });
+  assert.equal(inflectedLabel([kore, wa, pen, desu]),
+    "これは[0]　ぺんです[1]");
+});
+
+test("known heiban units show [0]; unknown accents omit the bracket", () => {
+  const gakko = tok("学校", "名詞", {
+    pos2: "普通名詞", kana: "ガッコウ", accent: 0,
+  });
+  const ni = tok("に", "助詞", { pos2: "格助詞", kana: "ニ" });
+  assert.equal(inflectedLabel([gakko, ni]), "がっこうに[0]");
+  assert.equal(P.labelText(P.labelParts([gakko])), "がっこう[0]");
+  assert.equal(
+    P.inflectedSegments([gakko, ni]).find((s) => s.content).accent,
+    "0"
+  );
+
+  const iru = tok("いる", "動詞", {
+    lemma: "いる", pos2: "非自立可能", c_type: "上一段-ア行",
+    c_form: "終止形-一般", kana: "イル", kana_base: "イル", accent: 0,
+  });
+  assert.equal(inflectedLabel([iru]), "いる[0]");
+  assert.equal(
+    P.inflectedSegments([iru]).find((s) => s.content).accent,
+    "0"
+  );
+
+  const unknown = tok("謎", "名詞", {
+    pos2: "普通名詞", kana: "ナゾ", accent: null,
+  });
+  assert.equal(inflectedLabel([unknown]), "なぞ");
+  assert.equal(P.labelText(P.labelParts([unknown])), "なぞ");
+  assert.equal(
+    P.inflectedSegments([unknown]).find((s) => s.content).accent,
+    null
+  );
 });
 
 test("punctuation is a non-clickable connector and is merged", () => {
@@ -535,7 +620,7 @@ test("punctuation is a non-clickable connector and is merged", () => {
   assert.deepEqual(punct.map((s) => s.surface), ["、", "。「"]);
   assert.equal(punct[0].content, false);
   assert.equal(punct[0].reading, "");
-  assert.equal(inflectedLabel(morphemes), "ねこ[1]　すき[2]");
+  assert.equal(inflectedLabel(morphemes), "ねこが[1]　すき[2]");
   assert.equal(P.labelText(P.labelParts(morphemes)), "ねこ[1]　すき[2]");
   const lemmaSegs = P.tokenSegments(morphemes);
   assert.deepEqual(lemmaSegs.filter((s) => s.punct).map((s) => s.surface),
