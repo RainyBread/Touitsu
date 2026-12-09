@@ -11,6 +11,7 @@
   var TAG_SELECT_MODES = ["single", "multi"];
   var MATCH_MODES = ["full", "prefix", "suffix", "content"];
   var THEME_MODES = ["light", "dark", "system"];
+  var PITCH_MODES = ["lemma", "inflected"];
 
   function defaults() {
     return {
@@ -27,6 +28,7 @@
       autoSearch: false,
       inlineSuggest: false,
       selectionReading: false,
+      pitchMode: "inflected",
       suggestExpanded: true,
       sideIndexCollapsed: false,
       recommendRotation: 0,
@@ -85,6 +87,8 @@
       autoSearch: raw.autoSearch === true,
       inlineSuggest: raw.inlineSuggest === true,
       selectionReading: raw.selectionReading === true,
+      pitchMode: PITCH_MODES.indexOf(raw.pitchMode) >= 0
+        ? raw.pitchMode : "inflected",
       suggestExpanded: raw.suggestExpanded !== false,
       sideIndexCollapsed: raw.sideIndexCollapsed === true,
       recommendRotation: Number.isInteger(raw.recommendRotation) && raw.recommendRotation >= 0

@@ -104,3 +104,10 @@ test("single tag mode normalizes persisted multi selection to one", () => {
   const s = S.normalizeState({ tagSelectMode: "single", selectedTags: ["a", "b", "c"] });
   assert.deepEqual(s.selectedTags, ["a"]);
 });
+
+test("pitch mode defaults to inflected and validates persisted values", () => {
+  assert.equal(S.defaults().pitchMode, "inflected");
+  assert.equal(S.normalizeState({}).pitchMode, "inflected");
+  assert.equal(S.normalizeState({ pitchMode: "lemma" }).pitchMode, "lemma");
+  assert.equal(S.normalizeState({ pitchMode: "garbage" }).pitchMode, "inflected");
+});

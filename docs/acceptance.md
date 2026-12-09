@@ -66,8 +66,8 @@ notes: UI smoke covered setup/settings/manage multi-select/dict detail/search su
 | 候选滚动/点击 | hover 不滚动候选；只调列表 `scrollTop`；mousedown 保留输入焦点后点击可查询 | CDP 真实鼠标事件 |
 | Wikitionary 样式 | 完整 `<style>` 保留，未闭合 style 尾部才丢弃 | `frame.test.js` + srcdoc 检查 |
 | 音调丢失 | 显式选择但缺失的 MeCab 后端回退 fugashi；pitch 卡片恢复 | `test_readings.py` fallback + `/api/pitch` 200 |
-| 选中读音胶囊 | 设置默认关；开启后白底黑字位于「查」上方；显示 UniDic 原形假名+音调（`たべる[2]`、`そうちょう[0]`）；音调核假名标红（`うわぐすり[3]`→うわ**ぐ**すり；0 不标；`3,0` 取 3；小假名同拍）；覆盖全部内容词（`人を感動させる所がある` → `ひと[0]　かんどう[0]　する[0]　ところ[3,0]　ある[1]`），空格分隔；选中文字无字数上限；小胶囊最多前50个内容词（超出`…`），展开词带显示全部；长内容换行；无内容词/无 UniDic 隐藏；点击胶囊不清选区 | `pitch.test.js`（accentSegments/labelParts）/`searchstate.test.js` + `test_pitch.py`；CDP 149字选区触发、小胶囊50 bracket、词带60 token；红=rgb(198,40,40) |
-| 词带与 Peek | 点胶囊（含边缘留白）展开；内容词 chip、助词弱化、活用“活”标记；chip 读音音调核假名标红（`うわぐすり[3]`→**ぐ**；0 不标；多值取第一个）；单击内容词原地 Peek，Peek 不写历史；打开完整词条才记录；卡内下拉切换词典即时换义；Peek 内滚动不关闭气泡；未找到→直接查询；Esc 顺序关 Peek→词带→气泡；390px 不溢出 | `pitch.test.js` + CDP 真实点击/滚动（父页）与 `.tok-reading .pitch-hit` 检查 |
+| 选中读音胶囊 | 设置默认关；开启后白底黑字位于「查」上方；默认变形：按音调单位显示表层读音+推导核（`助けて[2]`、`食べさせられた[6]`、`働かされた[0]`、`食べていなかった[1]`）；展开词带顶部「原形/变形」切换并持久化；原形模式 `kanaBase+aType`（`たべる[2]`、`そうちょう[0]`）；音调核假名标红（0 不标；`3,0` 取 3；小假名同拍）；覆盖全部内容词；选中文字无字数上限；小胶囊最多前50个音调单位（超出`…`），展开词带显示全部；长内容换行；无内容词/无 UniDic 隐藏；点击胶囊不清选区 | `pitch.test.js`（accentSegments/labelPartsInflected/inflectedSegments）/`searchstate.test.js` + `test_pitch.py`；CDP 149字选区触发、小胶囊50 bracket、词带60 token；红=rgb(198,40,40) |
+| 词带与 Peek | 点胶囊（含边缘留白）展开；内容词 chip、助词弱化、标点 `.sel-punct` 不可点击（连续合并）、活用“活”标记；chip 读音音调核假名标红（0 不标；多值取第一个）；派生核落在助动词时连接词内标红但不重复数字；单击内容词原地 Peek，Peek 不写历史；打开完整词条才记录；卡内下拉切换词典即时换义；Peek 内滚动不关闭气泡；未找到→直接查询；Esc 顺序关 Peek→词带→气泡；390px 不溢出 | `pitch.test.js` + CDP 真实点击/滚动（父页）与 `.tok-reading .pitch-hit` 检查 |
 | Peek API | 返回 `results[]` + `default_dict_id`；默认优先 ja_zh/dual→ja_ja→…→pitch；纯文本 `snippet`；未找到 `results=[]` | `test_api.py::test_peek_*`、`test_peek_rank_*` |
 | 候选新鲜度 | 输入变化后旧候选标 stale；Enter/↑↓/点击不使用旧项；Enter 搜索当前文本；提交后 pending suggest 不再弹回 | CDP 输入「猫」→改「犬」→立即 Enter；候选返回后 Enter 仍选首候选 |
 | 查词轨迹树 | 会话内父子/分支；点节点跳回；历史外的分支可重新打开；Esc/外部/滚动关闭；刷新清空 | `trail.test.js` + CDP 查询/分支/跳转 |
@@ -154,6 +154,18 @@ smart exact 猫: ~0.11s warm
 prefix/suffix index only (1.09M keys): 0.1–7ms after range/reverse index; plans verified SEARCH
 390×844: docW=clientW=390; tabs visible; advanced display:none by default
 ```
+
+## 2026-12-09 活用形音调与标点验收
+
+| 指标 | 目标 | 验证 |
+|---|---|---|
+| 规则表 | 助ける/働く 全表一致；書く/話す/食べる/起きる/浴びる/する/来る/行く 抽查一致 | `web/lib/pitch.test.js`；规则文档 [pitch-accent-inflection.md](pitch-accent-inflection.md) |
+| 助动词链 | 食べさせられた[6]、食べさせられる[6]、食べさせられない[6]、食べさせられなかった[6]、食べさせられます[7]、食べさせました[5]、働かされた[0]、書かされた[4]、食べている[1]、食べていなかった[1] | `pitch.test.js::inflected capsule walks ...`；CDP 实测 |
+| 默认模式 | 未设置时 `pitchMode=inflected`；旧 localStorage 无该键也按变形；`lemma` 可持久化 | `searchstate.test.js`；CDP localStorage |
+| 词带切换 | 展开词带顶部「原形 / 变形」分段；切换后胶囊即时变化且保持展开；原形模式 `たべる[2]`，变形模式 `たべさせられた[6]`；刷新后保留 | CDP 点击/刷新 |
+| 标点 | `/api/pitch` 保留 `補助記号`，`punct=true`、无 kana/pron；词带渲染 `.sel-punct`、不可点击、无音调；连续标点合并（`。「`）；胶囊只含内容词 | `test_pitch.py` 标点 2 项；CDP 选区「猫が、好き。「そう」と思った。」→ `、。「」。` |
+| 布局 | 390×844 胶囊/词带不横向溢出；切换控件不挤压词带；红核仍为 rgb(198,40,40) | CDP 390×844：scrollWidth=clientWidth=390；bubble rect 在视口内 |
+| Edge 同步 | `web/lib/pitch.js`、`searchstate.js` 与 `edge-plugin/vendor/` 逐字一致；扩展测试通过 | `edge-plugin`: `npm test` / `node scripts/sync-vendor.mjs --check` |
 
 ## 制作管线验收（M4 首版）
 

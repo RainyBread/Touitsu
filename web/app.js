@@ -614,6 +614,7 @@ let selRect = null;
 let selReadSeq = 0;
 let selReadAbort = null;
 let selLabel = "";
+let selMorphemes = null;
 let selPeekSeq = 0;
 let selPeekAbort = null;
 let selPeekWord = "";
@@ -669,6 +670,7 @@ function clearSelReading() {
   if (selReadAbort) { selReadAbort.abort(); selReadAbort = null; }
   clearSelPeek();
   selLabel = "";
+  selMorphemes = null;
   const el = selReadingEl();
   if (el) {
     el.textContent = "";
@@ -678,10 +680,26 @@ function clearSelReading() {
 }
 
 function makeSelSegment(seg) {
+  if (seg.punct) {
+    const p = document.createElement("span");
+    p.className = "sel-connector sel-punct";
+    p.textContent = seg.surface || "";
+    return p;
+  }
   if (!seg.content) {
     const c = document.createElement("span");
     c.className = "sel-connector";
-    c.textContent = seg.surface || seg.reading;
+    if (seg.accent != null && seg.reading) {
+      // Auxiliaries such as ます/なかっ/られる can carry the derived
+      // nucleus. Keep the dim connector style but mark the red mora; the
+      // numeric value stays in the capsule label to avoid clutter.
+      const r = document.createElement("span");
+      r.className = "tok-reading";
+      fillPitchReading(r, seg.reading, seg.accent, false);
+      c.appendChild(r);
+    } else {
+      c.textContent = seg.surface || seg.reading;
+    }
     return c;
   }
   const b = document.createElement("button");
@@ -719,11 +737,12 @@ function makeSelSegment(seg) {
 /* Render "reading[accent]" with the accented mora as a red span
  * (0 = heiban = nothing red). Used by the collapsed capsule label and by
  * each expanded ribbon chip, so both views mark the same mora. */
-function fillPitchReading(el, reading, accent) {
+function fillPitchReading(el, reading, accent, showNumber) {
   const segments = typeof TouitsuPitch.accentSegments === "function"
     ? TouitsuPitch.accentSegments(reading, accent) : [];
   if (!segments.length) {
-    el.textContent = reading + (accent != null ? "[" + accent + "]" : "");
+    el.textContent = reading +
+      (accent != null && showNumber !== false ? "[" + accent + "]" : "");
     return;
   }
   segments.forEach((seg) => {
@@ -736,7 +755,9 @@ function fillPitchReading(el, reading, accent) {
     mark.textContent = seg.text;
     el.appendChild(mark);
   });
-  if (accent != null) el.appendChild(document.createTextNode("[" + accent + "]"));
+  if (accent != null && showNumber !== false) {
+    el.appendChild(document.createTextNode("[" + accent + "]"));
+  }
 }
 
 /* Rich label parts come from lib/pitch.js; if a stale copy of that lib is
@@ -755,22 +776,37 @@ function fillSelLabelText(txt, parts, fallback) {
   });
 }
 
-function buildSelReading(morphemes) {
+function buildSelReading(morphemes, opts) {
   const el = selReadingEl();
   if (!el) return false;
-  const parts = typeof TouitsuPitch.labelParts === "function"
-    ? TouitsuPitch.labelParts(morphemes) : [];
-  const allContent = TouitsuPitch.tokenSegments(morphemes).filter(
-    (s) => s.content && s.reading
-  );
+  const options = opts || {};
+  let mode = state.ui.pitchMode === "lemma" ? "lemma" : "inflected";
+  const hasInflected = typeof TouitsuPitch.labelPartsInflected === "function" &&
+    typeof TouitsuPitch.inflectedSegments === "function";
+  if (mode === "inflected" && !hasInflected) mode = "lemma";
+  const parts = mode === "inflected"
+    ? TouitsuPitch.labelPartsInflected(morphemes)
+    : (typeof TouitsuPitch.labelParts === "function"
+      ? TouitsuPitch.labelParts(morphemes) : []);
+  const segs = mode === "inflected"
+    ? TouitsuPitch.inflectedSegments(morphemes)
+    : (typeof TouitsuPitch.tokenSegments === "function"
+      ? TouitsuPitch.tokenSegments(morphemes) : []);
+  const allContent = segs.filter((s) => s.content);
   const maxWords = TouitsuPitch.MAX_PITCH_WORDS || 50;
   const truncated = allContent.length > maxWords;
+  const labelTextFn = typeof TouitsuPitch.labelText === "function"
+    ? TouitsuPitch.labelText : () => "";
+  const lemmaLabelFn = typeof TouitsuPitch.lemmaLabel === "function"
+    ? TouitsuPitch.lemmaLabel : () => "";
   const baseLabel = parts.length
-    ? TouitsuPitch.labelText(parts)
-    : TouitsuPitch.lemmaLabel(morphemes);
+    ? labelTextFn(parts)
+    : lemmaLabelFn(morphemes);
   const label = baseLabel + (truncated ? "…" : "");
-  const segs = TouitsuPitch.tokenSegments(morphemes);
   if (!label || !segs.length) return false;
+  const wasExpanded = typeof options.expanded === "boolean"
+    ? options.expanded : el.classList.contains("expanded");
+  selMorphemes = morphemes;
   selLabel = label;
   el.textContent = "";
   el.classList.remove("expanded");
@@ -795,10 +831,58 @@ function buildSelReading(morphemes) {
   ribbon.className = "sel-ribbon hidden";
   ribbon.setAttribute("role", "toolbar");
   ribbon.setAttribute("aria-label", "句子的分词与读音");
+
+  const head = document.createElement("div");
+  head.className = "sel-ribbon-head";
+  const title = document.createElement("span");
+  title.className = "sel-ribbon-title";
+  title.textContent = "音调";
+  const modeSeg = document.createElement("div");
+  modeSeg.className = "seg sel-pitch-mode";
+  modeSeg.setAttribute("role", "group");
+  modeSeg.setAttribute("aria-label", "音调显示");
+  [["lemma", "原形"], ["inflected", "变形"]].forEach(([value, text]) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.dataset.pitchMode = value;
+    b.textContent = text;
+    b.className = mode === value ? "on" : "";
+    b.setAttribute("aria-pressed", mode === value ? "true" : "false");
+    b.onclick = (e) => { e.stopPropagation(); setPitchMode(value); };
+    modeSeg.appendChild(b);
+  });
+  head.append(title, modeSeg);
+  ribbon.appendChild(head);
   segs.forEach((s) => ribbon.appendChild(makeSelSegment(s)));
+
   el.append(btn, ribbon);
   el.classList.remove("hidden");
+  if (wasExpanded) {
+    el.classList.add("expanded");
+    ribbon.classList.remove("hidden");
+    btn.setAttribute("aria-expanded", "true");
+    if (options.focusMode) {
+      const target = ribbon.querySelector(
+        '[data-pitch-mode="' + options.focusMode + '"]'
+      );
+      if (target) {
+        try { target.focus({ preventScroll: true }); } catch {}
+      }
+    }
+    positionSelPop();
+  }
   return true;
+}
+
+function setPitchMode(mode) {
+  if (mode !== "lemma" && mode !== "inflected") return;
+  if (state.ui.pitchMode === mode) return;
+  state.ui.pitchMode = mode;
+  saveUI();
+  clearSelPeek();
+  if (selMorphemes) {
+    buildSelReading(selMorphemes, { expanded: true, focusMode: mode });
+  }
 }
 
 function toggleSelRibbon(force) {
@@ -4726,7 +4810,7 @@ function renderSettings() {
       applySuggestMode();
       updateSuggestInputState();
     }),
-    settingsCheckbox(state.ui.selectionReading, "选中文字显示日语读音（UniDic 原形假名 + 音调）", (v) => {
+    settingsCheckbox(state.ui.selectionReading, "选中文字显示日语读音（UniDic 假名 + 音调）", (v) => {
       state.ui.selectionReading = v;
       saveUI();
       if (v) {
@@ -4736,7 +4820,7 @@ function renderSettings() {
         dropSelReading();
       }
     }),
-    settingHint("开启后，划词气泡上方显示 UniDic 还原形的假名读音与音调（如 そうちょう[0]）；点击胶囊可展开分词、单击内容词就地预览。选中查词本身始终可用，缺少 UniDic/fugashi 时只隐藏读音胶囊。"),
+    settingHint("开启后，划词气泡上方显示读音与音调（如 たすけて[2]）；展开词带可在「原形 / 变形」之间切换，默认变形。变形模式覆盖常用动词活用与助动词链；标点作为不可点击连接词显示。缺少 UniDic/fugashi 时只隐藏读音胶囊，选中查词始终可用。"),
     settingsCheckbox(!!(search.unidic_lemma), "UniDic 词形还原（可选 reranker）", async (v) => {
       if (await postSetting("search.unidic_lemma", v)) toast(v ? "已启用 UniDic 词形还原" : "已关闭");
     }),
