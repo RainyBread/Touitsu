@@ -127,7 +127,7 @@ notes: UI smoke covered setup/settings/manage multi-select/dict detail/search su
 | vendor 同步 | `web/lib/pitch.js`、`searchstate.js` 与扩展副本逐字一致；生成 CSS 无漂移 | `npm test`（vendor.test.js）；`node scripts/sync-vendor.mjs --check` |
 | 网络路径 | pitch/peek 均由 Service Worker 发出；`Sec-Fetch-Site: none`、200、无 preflight；内容脚本不直连 | DevTools Network + `tests/test_api.py` 契约测试 |
 | 重 GET 守卫 | cross-site 的 `/api/pitch`、`/api/lookup` → 403；cross-site 的 `/api/peek` → 200 | `tests/test_api.py` 5 项 |
-| 浮层还原 | 气泡前 12 字截断但查全量；胶囊原形读音+红核；50 词上限；词带全量/助词弱化/活 badge；Peek 切换词典 | `edge-plugin/dev/fixture.html`、`csp.html`、`iframe-child.html` 手测 |
+| 浮层还原 | 气泡前 12 字截断但查全量；默认变形（`食べさせられた[5]`）、词带顶部「原形 / 变形」切换并持久化；标点 `.sel-punct` 不可点击、连续合并；50 音调单位上限；词带全量/助词弱化/派生核连接词标红/活 badge；Peek 切换词典 | `edge-plugin/dev/fixture.html`、`csp.html`、`iframe-child.html` 手测 + CDP 实测 |
 | 交互 | Esc 分层；滚动/外部点击/新选区关闭；快速选区只显示最后一次结果；输入框/可编辑区不触发 | `dev/editable.html` + 手测 |
 | 查词页 | 默认复用同一标签页；关闭后新建；关闭复用后每次新开；`?q=&trim=1` 自动查询；应用页无扩展浮层 | 手测 + Web 深链 |
 | 降级 | 停服务：胶囊隐藏、Peek 错误卡、popup 离线、查词离线页；无 UniDic：仅气泡；403：设置页可诊断 | 手测 + 设置页「测试连接」 |
@@ -144,6 +144,15 @@ notes: UI smoke covered setup/settings/manage multi-select/dict detail/search su
   - 设置页「测试连接」返回「连接成功；模式 off；3 ms；UniDic 音调可用」。
   - `dev/csp.html`（`style-src 'self'`）：选区「選んだ文章」触发浮层；构造样式表生效（`.sel-bubble` 背景 rgb(47,111,237)，胶囊白底黑字）。
 - 未覆盖：真实第三方站点（TLS 线上页面）、跨域 iframe 裁剪、无 UniDic/无服务降级、`reuseLookupTab=false` 分支；发布前按 `edge-plugin/docs/development.md` 第 5 节补齐。
+
+### 2026-12-09 补充记录（浮层对齐）
+
+- 自动化：`edge-plugin/npm test` 27 passed；`node scripts/sync-vendor.mjs --check` 通过；主项目 Python 194 passed / 1 skipped，`web/lib/*.test.js` 128 passed。
+- 无头 Edge 158 加 `--disable-features=DisableLoadExtensionCommandLineSwitch` 加载未打包扩展，fixture 经 `http://127.0.0.1:8800` 提供：
+  - 选区「食べさせられた」→ 默认胶囊 `たべさせられた[5]`，词带展开，顶部「音调」右侧「原形 / 变形」，当前变形；
+  - 切原形 → `たべる[2]`，保持展开；切回变形 → `[5]`；切原形后刷新页面，重新选区仍为 `たべる[2]`（持久化）；
+  - 选区「猫が、好き。「そう」と思った。」→ 词带标点 `、`、`。「`、`」`、`。`，不可点击；胶囊 `ねこ[1]　すき[2]　そう[1]　おもった[2]`；
+  - 计算样式：切换组背景 `rgb(238, 240, 243)`，活动按钮 22px/12px、白底、`rgb(23, 27, 32)`，标点 `rgb(102, 102, 102)`；与站内 token 一致。
 
 ### 2026-11-27 补充基线
 

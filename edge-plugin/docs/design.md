@@ -1,6 +1,6 @@
 # Edge 划词助手设计
 
-> 更新日期：2026-12-03 ｜ 状态：首版已实现 ｜ 版本：0.1.0
+> 更新日期：2026-12-09 ｜ 状态：已实现 ｜ 版本：0.1.1
 
 ## 1. 目标与边界
 
@@ -51,7 +51,7 @@
 
 ### 3.3 样式
 
-- `content/overlay.css` 手工移植 `web/style.css:519-617`，并补充 `.primary-btn`、`.link-btn`、`.hidden`、`box-sizing`。
+- `content/overlay.css` 手工移植 `web/style.css:519-617`，并补充 `.primary-btn`、`.link-btn`、`.hidden`、`box-sizing`；0.1.1 起同步 `.sel-ribbon-head`、`.sel-pitch-mode`、`.sel-punct`、`.sel-connector .tok-reading`。
 - `scripts/sync-vendor.mjs` 把 `web/tokens.css` 的 `:root` 改写为 `.sel-pop`，与 overlay.css 拼接生成 `content/overlay-styles.js`。
 - 内容脚本用 `new CSSStyleSheet().replaceSync()` + `adoptedStyleSheets` 注入；构造样式表绕过页面 `style-src` CSP。旧环境回退 `<style>`。
 - `.sel-pop` 先 `all: initial`，再恢复 flex/fixed、字体、颜色与 pointer-events；设计 token 作为自定义属性不受 `all` 重置。
@@ -60,8 +60,9 @@
 ### 3.4 行为一致性
 
 - 气泡文案 `查 「前 12 字」`，完整选区保存在闭包。
-- 胶囊请求 `/api/pitch`；`available:false` 或失败时静默隐藏。
-- 词带：内容词按钮（surface/读音/音调核红色/活 badge），助词与助动词为弱化 `span`；胶囊最多 50 个内容词并追加 `…`，词带不截断。
+- 胶囊请求 `/api/pitch`；`available:false` 或失败时静默隐藏。默认使用 `labelPartsInflected`/`inflectedSegments`（变形）；旧 vendor 缺少这些函数时回退原形。
+- 词带：内容词按钮（surface/表层读音/音调核红色/活 badge），助词与助动词为弱化 `span`；派生核落在助动词时连接词内标红但不重复数字；标点为不可点击 `.sel-punct`，连续标点合并；胶囊最多 50 个音调单位并追加 `…`，词带不截断。
+- 词带顶部「音调」右侧「原形 / 变形」切换：默认变形，选择写入扩展设置 `pitchMode`，刷新/重新选区后保留；原形模式用 `kanaBase + aType`。
 - 定位复刻 `positionSelPop`：水平居中、8px clamp；优先上方，空间不足翻下方；异步更新后重算。
 - Escape 分层关闭 Peek → 词带 → 气泡；页面滚动、外部 mousedown、新选区、`popstate/hashchange/pageshow`、设置关闭均会收起。
 - 气泡查词带 `trim`；Peek「打开完整词条」不带 `trim`（与 `openSelPeekFull` 一致）。

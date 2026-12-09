@@ -203,7 +203,7 @@ Touitsu/
 │   ├── tokens.css / style.css
 │   ├── lib/*.js         # frame/masonry/frequency/tags/searchstate/...（node 可测）
 │   └── app.js
-├── edge-plugin/         # Edge MV3 划词扩展（无构建、独立版本 0.1.0）
+├── edge-plugin/         # Edge MV3 划词扩展（无构建、独立版本 0.1.1）
 ├── tests/
 ├── data/                # 运行时产物（gitignore）
 └── docs/

@@ -19,6 +19,7 @@
     selectionEnabled: true,
     capsuleEnabled: true,
     reuseLookupTab: true,
+    pitchMode: "inflected",
   };
 
   function bool(value, fallback) {
@@ -34,6 +35,7 @@
       selectionEnabled: bool(input.selectionEnabled, DEFAULTS.selectionEnabled),
       capsuleEnabled: bool(input.capsuleEnabled, DEFAULTS.capsuleEnabled),
       reuseLookupTab: bool(input.reuseLookupTab, DEFAULTS.reuseLookupTab),
+      pitchMode: input.pitchMode === "lemma" ? "lemma" : "inflected",
     };
   }
 

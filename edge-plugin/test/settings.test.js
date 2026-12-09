@@ -10,7 +10,17 @@ test("defaults favor the full selection experience", () => {
   assert.equal(settings.DEFAULTS.selectionEnabled, true);
   assert.equal(settings.DEFAULTS.capsuleEnabled, true);
   assert.equal(settings.DEFAULTS.reuseLookupTab, true);
+  assert.equal(settings.DEFAULTS.pitchMode, "inflected");
   assert.equal(settings.SCHEMA_VERSION, 1);
+});
+
+test("pitch mode defaults to inflected and validates persisted values", () => {
+  assert.equal(settings.normalizeSettings({}).pitchMode, "inflected");
+  assert.equal(settings.normalizeSettings({ pitchMode: "lemma" }).pitchMode, "lemma");
+  assert.equal(
+    settings.normalizeSettings({ pitchMode: "garbage" }).pitchMode,
+    "inflected"
+  );
 });
 
 test("normalizes origins and falls back to the default", () => {
