@@ -429,6 +429,83 @@ test("inflected capsule walks causative/passive/tensed chains", () => {
   ]), "たべていなかった[1]");
 });
 
+test("negative forms and 連母音 te/ta follow the surface rule", () => {
+  const nai = () => tok("ない", "助動詞", {
+    c_type: "助動詞-ナイ", c_form: "終止形-一般", kana: "ナイ",
+  });
+  const te = () => tok("て", "助詞", { pos2: "接続助詞", kana: "テ" });
+  const ta = () => tok("た", "助動詞", {
+    c_type: "助動詞-タ", c_form: "終止形-一般", kana: "タ",
+  });
+  const tara = () => tok("たら", "助動詞", {
+    c_type: "助動詞-タ", c_form: "仮定形-一般", kana: "タラ",
+  });
+
+  const naru = tok("なら", "動詞", {
+    lemma: "なる", c_type: "五段-ラ行", c_form: "未然形-一般",
+    kana: "ナラ", kana_base: "ナル", accent: 1,
+  });
+  assert.equal(inflectedLabel([naru, nai()]), "ならない[2]");
+
+  const kaeru = tok("帰ら", "動詞", {
+    lemma: "帰る", c_type: "五段-ラ行", c_form: "未然形-一般",
+    kana: "カエラ", kana_base: "カエル", accent: 1,
+  });
+  assert.equal(inflectedLabel([kaeru, nai()]), "かえらない[3]");
+
+  const deru = tok("出", "動詞", {
+    lemma: "出る", c_type: "下一段-ダ行", c_form: "未然形-一般",
+    kana: "デ", kana_base: "デル", accent: 1,
+  });
+  assert.equal(inflectedLabel([deru, nai()]), "でない[1]");
+
+  const miru = tok("見", "動詞", {
+    lemma: "見る", c_type: "上一段-マ行", c_form: "未然形-一般",
+    kana: "ミ", kana_base: "ミル", accent: 1,
+  });
+  assert.equal(inflectedLabel([miru, nai()]), "みない[1]");
+
+  const kuru = tok("来", "動詞", {
+    lemma: "来る", c_type: "カ行変格", c_form: "未然形-一般",
+    kana: "コ", kana_base: "クル", accent: 1,
+  });
+  assert.equal(inflectedLabel([kuru, nai()]), "こない[1]");
+
+  const taisuru = tok("対し", "動詞", {
+    lemma: "対する", c_type: "サ行変格", c_form: "連用形-一般",
+    kana: "タイシ", kana_base: "タイスル", accent: 3,
+  });
+  assert.equal(inflectedLabel([taisuru]), "たいし[1]");
+  assert.equal(inflectedLabel([taisuru, te()]), "たいして[1]");
+  assert.equal(inflectedLabel([taisuru, ta()]), "たいした[1]");
+  assert.equal(inflectedLabel([taisuru, tara()]), "たいしたら[1]");
+
+  const aisuru = tok("愛し", "動詞", {
+    lemma: "愛する", c_type: "サ行変格", c_form: "連用形-一般",
+    kana: "アイシ", kana_base: "アイスル", accent: 3,
+  });
+  assert.equal(inflectedLabel([aisuru]), "あいし[1]");
+  assert.equal(inflectedLabel([aisuru, te()]), "あいして[1]");
+
+  const kaette = tok("帰っ", "動詞", {
+    lemma: "帰る", c_type: "五段-ラ行", c_form: "連用形-促音便",
+    kana: "カエッ", kana_base: "カエル", accent: 1,
+  });
+  assert.equal(inflectedLabel([kaette, te()]), "かえって[1]");
+
+  const kansuru = tok("関し", "動詞", {
+    lemma: "関する", c_type: "サ行変格", c_form: "連用形-一般",
+    kana: "カンシ", kana_base: "カンスル", accent: 3,
+  });
+  assert.equal(inflectedLabel([kansuru, te()]), "かんして[1]");
+
+  const zokusuru = tok("属し", "動詞", {
+    lemma: "属する", c_type: "サ行変格", c_form: "連用形-一般",
+    kana: "ゾクシ", kana_base: "ゾクスル", accent: 3,
+  });
+  assert.equal(inflectedLabel([zokusuru, te()]), "ぞくして[2]");
+});
+
 test("inflected capsule uses the te-form for ている", () => {
   const segs = [
     tok("食べ", "動詞", {

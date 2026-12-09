@@ -147,7 +147,7 @@ notes: UI smoke covered setup/settings/manage multi-select/dict detail/search su
 
 ### 2026-12-09 补充记录（浮层对齐）
 
-- 自动化：`edge-plugin/npm test` 27 passed；`node scripts/sync-vendor.mjs --check` 通过；主项目 Python 194 passed / 1 skipped，`web/lib/*.test.js` 128 passed。
+- 自动化：`edge-plugin/npm test` 27 passed；`node scripts/sync-vendor.mjs --check` 通过；主项目 Python 194 passed / 1 skipped，`web/lib/*.test.js` 129 passed。
 - 无头 Edge 158 加 `--disable-features=DisableLoadExtensionCommandLineSwitch` 加载未打包扩展，fixture 经 `http://127.0.0.1:8800` 提供：
   - 选区「食べさせられた」→ 默认胶囊 `たべさせられた[5]`，词带展开，顶部「音调」右侧「原形 / 变形」，当前变形；
   - 切原形 → `たべる[2]`，保持展开；切回变形 → `[5]`；切原形后刷新页面，重新选区仍为 `たべる[2]`（持久化）；
@@ -170,6 +170,7 @@ prefix/suffix index only (1.09M keys): 0.1–7ms after range/reverse index; plan
 |---|---|---|
 | 规则表 | 助ける/働く 全表一致；書く/話す/食べる/起きる/浴びる/する/来る/行く 抽查一致 | `web/lib/pitch.test.js`；规则文档 [pitch-accent-inflection.md](pitch-accent-inflection.md) |
 | 助动词链 | 食べさせられた[5]、食べさせられる[6]、食べさせられない[6]、食べさせられなかった[6]、食べさせられます[7]、食べさせました[5]、働かされた[0]、書かされた[3]、食べている[1]、食べていなかった[1] | `pitch.test.js::inflected capsule walks ...`；CDP 实测 |
+| ない形 / 连母音 | ならない[2]、帰らない[3]、出ない[1]、見ない[1]、来ない[1]；対して[1]、対し[1]、対したら[1]、愛して[1]、関して[1]、属して[2]、帰って[1] | `pitch.test.js::negative forms and 連母音 ...`；实际 UniDic token 复核 |
 | 默认模式 | 未设置时 `pitchMode=inflected`；旧 localStorage 无该键也按变形；`lemma` 可持久化 | `searchstate.test.js`；CDP localStorage |
 | 词带切换 | 展开词带顶部「原形 / 变形」分段；切换后胶囊即时变化且保持展开；原形模式 `たべる[2]`，变形模式 `たべさせられた[5]`；刷新后保留 | CDP 点击/刷新 |
 | 标点 | `/api/pitch` 保留 `補助記号`，`punct=true`、无 kana/pron；词带渲染 `.sel-punct`、不可点击、无音调；连续标点合并（`。「`）；胶囊只含内容词 | `test_pitch.py` 标点 2 项；CDP 选区「猫が、好き。「そう」と思った。」→ `、。「」。` |

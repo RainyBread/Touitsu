@@ -173,14 +173,43 @@
   }
 
   /* The te/ta rule for an underived stem: godan keeps the dictionary
-   * nucleus; ichidan with 3+ morae moves one mora earlier; 2-mora ichidan
-   * and kuru/suru stay put. Heiban stays heiban. */
+   * nucleus; ichidan/suru-compound with 3+ morae moves one mora earlier;
+   * 2-mora ichidan and kuru/suru stay put. Heiban stays heiban. */
   function teAccent(accent, cls, lemmaMorae) {
     if (accent == null) return null;
     if (accent === 0) return 0;
     if (cls === "godan") return accent;
-    if (cls === "ichidan" && lemmaMorae >= 3) return Math.max(1, accent - 1);
+    if ((cls === "ichidan" || cls === "sahen") && lemmaMorae >= 3) {
+      return Math.max(1, accent - 1);
+    }
     return accent;
+  }
+
+  var VOWEL_ONLY = "あいうえおアイウエオ";
+
+  function isVowelOnlyMora(mora) {
+    return mora.length === 1 && VOWEL_ONLY.indexOf(mora) >= 0;
+  }
+
+  function isUnaccentableMora(mora) {
+    return mora === "ん" || mora === "っ" || mora === "ー" ||
+      mora === "ン" || mora === "ッ";
+  }
+
+  /* After the te/ta shift, 連母音 and ん/っ/ー can block the nucleus:
+   * たいして 3 -> 2 (い) would sit on the second vowel, so move to た
+   * (1); かんして 3 -> 2 (ん) cannot carry the accent, so move to か. */
+  function adjustTeAccent(accent, morae) {
+    if (accent == null || accent <= 0 || !morae.length) return accent;
+    var idx = Math.min(accent, morae.length) - 1;
+    while (idx > 0 && isUnaccentableMora(morae[idx])) idx -= 1;
+    if (idx > 0 && isVowelOnlyMora(morae[idx])) {
+      var start = idx;
+      while (start > 0 && isVowelOnlyMora(morae[start - 1])) start -= 1;
+      idx = Math.max(0, start - 1);
+      while (idx > 0 && isUnaccentableMora(morae[idx])) idx -= 1;
+    }
+    return idx + 1;
   }
 
   function suffixKind(t) {
@@ -290,7 +319,10 @@
         }
       } else if (cf.indexOf("連用形") >= 0 &&
                  (pos1 === "動詞" || pos1 === "形容詞")) {
-        accent = teAccent(accent, classNow, lemmaMorae);
+        accent = adjustTeAccent(
+          teAccent(accent, classNow, lemmaMorae),
+          splitMorae(reading)
+        );
       }
       return { reading: reading, accent: accent };
     }
@@ -332,12 +364,14 @@
       } else if (kind === "past" || kind === "te" ||
                  kind === "tara" || kind === "tari") {
         if (accent != null && accent > 0) {
-          /* た/て follow the -3 rule for an accented ichidan form, even
-           * when the current nucleus sits on a derived suffix:
+          /* た/て follow the -3 rule for an accented ichidan/suru-compound
+           * form, even when the current nucleus sits on a derived suffix:
            * 食べさせられる[6] -> 食べさせられた[5], not [6]. */
-          if (classNow === "ichidan" && lemmaMorae >= 3) {
+          if ((classNow === "ichidan" || classNow === "sahen") &&
+              lemmaMorae >= 3) {
             accent = Math.max(1, accent - 1);
           }
+          accent = adjustTeAccent(accent, splitMorae(reading + s));
         } else if (accent === 0) {
           accent = (kind === "tara" || kind === "tari") ? N - 1 : 0;
         }
