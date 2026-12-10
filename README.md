@@ -1,16 +1,19 @@
 # Touitsu 統一辞書
 
-Windows 本地优先的日语词典工作站：离线 mdx/mdd 阅读器 + 词典库管理 + 诊断/修复 + 可选的 UniDic 读音/音调。查词、导入、分类、修复共享同一套本地原子操作内核。
+Windows 本地优先的日语阅读与词汇工作台：用自己的 MDX/MDD 词典查词、并置对比、听音调、划词、导出 Anki；词典库管理、诊断/修复与 Agent 接口是支撑能力。Web/Edge 与 Android Flutter 客户端提供同一套本地词典阅读能力，源文件只读。
 
 > 设计文档见 [docs/](docs/README.md)。本 README 面向运行、导入与故障排查。
+> Android 平板客户端见 [flutter-app/README.md](flutter-app/README.md)（独立构建，复用 `data/` 中的词典/索引约定）。
 
-## 30 秒启动（Windows）
+## 30 秒启动（Windows，已配置）
+
+这里的 30 秒只覆盖**已经完成首次配置**的日常启动；首次配置（安装依赖、导入词典、建立索引，以及可选的 UniDic）通常需要约 10–20 分钟。
 
 1. 安装 Python 3.11+（安装时勾选“Add Python to PATH”）。
 2. 双击仓库根目录的 **`start.bat`**。
 3. 浏览器打开 `http://127.0.0.1:8765`，按首次向导添加词典。
 
-`start.bat` 只安装基础依赖并启动服务，**不会**在冷启动时编译 fugashi/下载 UniDic；读音与音调是可选增强，缺少时基础查词不受影响。
+`start.bat` 只安装基础依赖并启动服务，**不会**在冷启动时编译 fugashi/下载 UniDic；UniDic 读音与音调是推荐增强，缺少时基础查词不受影响。
 
 手动启动：
 
@@ -40,7 +43,7 @@ python -m touitsu serve --open
 - 顶部「词典库」→「添加词典」→「选择文件夹…」。
 - 选择包含 `.mdx` 的文件夹（可含子文件夹）；服务端只读扫描。
 - 预览会显示名称、标签、**分组（词典源根目录名，如 mdicts / mdict2）**、冲突。
-- 勾选后导入；可选「加入词典源」，下次启动自动扫描该文件夹。
+- 勾选后导入；「加入词典源」默认不勾选，勾选后会把**整根目录**（包括未勾选的词典）注册为源，下次启动自动扫描。
 - 导入后可后台建立索引；首次查询也会自动补建。
 
 ### 2. 词典库
@@ -56,7 +59,7 @@ python -m touitsu serve --open
 - 勾选修复算子 →「修复并打包」：生成新 mdx 到 `data/repair/`（带时间戳，源文件只读不改），并自动校验、显示 warnings。
 - 大词典会先做词条数预检；超过上限需要显式确认。
 
-### 4. UniDic（可选）
+### 4. UniDic（推荐增强，可选安装）
 
 读音索引和音调需要：
 
@@ -147,7 +150,8 @@ node --test web/lib/commands.test.js web/lib/graph.test.js web/lib/history.test.
   web/lib/library.test.js web/lib/measure.test.js web/lib/pitch.test.js \
   web/lib/searchstate.test.js web/lib/tags.test.js web/lib/frame.test.js \
   web/lib/masonry.test.js web/lib/frequency.test.js web/lib/resultindex.test.js \
-  web/lib/compact.test.js web/lib/trail.test.js
+  web/lib/compact.test.js web/lib/trail.test.js web/lib/batch.test.js \
+  web/lib/resultpage.test.js
 ```
 
 （Windows 下请显式列出测试文件；需要 Node 20+。没有 Node 时不影响运行，只是前端纯逻辑测试不可用。）
