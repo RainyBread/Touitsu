@@ -3,18 +3,17 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart' hide SearchController;
 
+import '../../core/models/morpheme.dart';
+import '../../core/pitch/pitch_engine.dart';
 import '../../state/app_state.dart';
 import '../../state/search_controller.dart';
 import '../theme/tokens.dart';
+import 'writing_reading.dart';
 
 /// Read-only thesaurus/word-cluster explorer. Paged by seed rows, reusing the
 /// same pool as the daily shelf plus the live thesaurus fallback.
 class ExplorePage extends StatefulWidget {
-  const ExplorePage({
-    super.key,
-    required this.app,
-    required this.search,
-  });
+  const ExplorePage({super.key, required this.app, required this.search});
 
   final AppState app;
   final SearchController search;
@@ -35,18 +34,77 @@ class _ExplorePageState extends State<ExplorePage> {
   int _offset = 0;
   String _type = '';
   int _seq = 0;
+  bool _enriching = false;
+  final Map<String, List<Morpheme>> _morphemes = {};
 
   @override
   void initState() {
     super.initState();
+    widget.app.addListener(_onAppChanged);
     _load();
   }
 
   @override
   void dispose() {
+    widget.app.removeListener(_onAppChanged);
     _debounce?.cancel();
     _query.dispose();
     super.dispose();
+  }
+
+  void _onAppChanged() {
+    if (!mounted || !widget.app.mecabReady || _enriching) return;
+    if (_needsReadings()) _enrichReadings();
+  }
+
+  bool _needsReadings() {
+    for (final word in _exploreWords()) {
+      if (!_morphemes.containsKey(word)) return true;
+    }
+    return false;
+  }
+
+  Set<String> _exploreWords() {
+    final words = <String>{};
+    for (final row in (_result?['rows'] as List?) ?? const []) {
+      if (row is! Map) continue;
+      for (final word in (row['words'] as List?) ?? const []) {
+        if (word is Map) {
+          final text = '${word['word'] ?? ''}';
+          if (text.isNotEmpty) words.add(text);
+        }
+      }
+    }
+    return words;
+  }
+
+  Future<void> _enrichReadings() async {
+    if (_enriching) return;
+    final mecab = widget.app.mecab;
+    if (mecab == null) return;
+    final missing = [
+      for (final word in _exploreWords())
+        if (!_morphemes.containsKey(word)) word,
+    ];
+    if (missing.isEmpty) return;
+    _enriching = true;
+    var changed = false;
+    try {
+      for (final word in missing) {
+        try {
+          final tokens = await mecab.tokenize(word);
+          if (!mounted) return;
+          _morphemes[word] = tokens;
+          changed = true;
+        } catch (_) {
+          _morphemes[word] = const [];
+          changed = true;
+        }
+      }
+    } finally {
+      _enriching = false;
+    }
+    if (mounted && changed) setState(() {});
   }
 
   Future<void> _load() async {
@@ -71,11 +129,10 @@ class _ExplorePageState extends State<ExplorePage> {
       if (result['ready'] != true) {
         _message = result['error']?.toString() ?? '词群池尚未准备';
       } else if (((result['rows'] as List?) ?? const []).isEmpty) {
-        _message = _query.text.trim().isEmpty
-            ? '词群池中没有可展示的关系'
-            : '没有找到匹配的词群';
+        _message = _query.text.trim().isEmpty ? '词群池中没有可展示的关系' : '没有找到匹配的词群';
       }
     });
+    if (result['ready'] == true) unawaited(_enrichReadings());
   }
 
   void _scheduleLoad() {
@@ -97,8 +154,7 @@ class _ExplorePageState extends State<ExplorePage> {
     final types = <String>{
       for (final entry in _types.entries)
         if ((entry.value as num?) != null) entry.key,
-    }.toList()
-      ..sort();
+    }.toList()..sort();
     return Dialog(
       insetPadding: const EdgeInsets.all(16),
       child: ConstrainedBox(
@@ -121,7 +177,10 @@ class _ExplorePageState extends State<ExplorePage> {
                     widget.app.recommendStatus()['ready'] == true
                         ? '${widget.app.recommendStatus()['seeds'] ?? 0} 个种子'
                         : '池未准备',
-                    style: TextStyle(fontSize: 11, color: palette.textSecondary),
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: palette.textSecondary,
+                    ),
                   ),
                   const Spacer(),
                   IconButton(
@@ -169,7 +228,9 @@ class _ExplorePageState extends State<ExplorePage> {
                     onPressed: _offset <= 0
                         ? null
                         : () {
-                            setState(() => _offset = math.max(0, _offset - _limit));
+                            setState(
+                              () => _offset = math.max(0, _offset - _limit),
+                            );
                             _load();
                           },
                     child: const Text('上一页'),
@@ -184,8 +245,13 @@ class _ExplorePageState extends State<ExplorePage> {
                     child: const Text('下一页'),
                   ),
                   Text(
-                    total == 0 ? '' : '${_offset + 1}-${math.min(_offset + _limit, total)} / $total',
-                    style: TextStyle(fontSize: 11, color: palette.textSecondary),
+                    total == 0
+                        ? ''
+                        : '${_offset + 1}-${math.min(_offset + _limit, total)} / $total',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: palette.textSecondary,
+                    ),
                   ),
                   if (_result?['live'] == true)
                     Text(
@@ -271,15 +337,19 @@ class _ExplorePageState extends State<ExplorePage> {
   Widget _wordChip(Map<String, Object?> word) {
     final text = '${word['word'] ?? ''}';
     final reading = '${word['reading'] ?? ''}';
+    final tokens = _morphemes[text];
+    final parts = tokens == null ? const <WritingPart>[] : writingParts(tokens);
     return ActionChip(
       label: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(text, style: const TextStyle(fontSize: 13)),
-          if (reading.isNotEmpty)
-            Text(
-              reading,
+          if (parts.isNotEmpty || reading.isNotEmpty)
+            WritingReadingText(
+              parts: parts,
+              fallback: reading,
+              maxLines: 1,
               style: const TextStyle(fontSize: 10, color: Color(0xff5c6673)),
             ),
         ],

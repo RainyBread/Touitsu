@@ -37,7 +37,8 @@ String buildBridgeScript({required String nonce}) {
   final nonceAttr = nonce.isEmpty ? '' : ' nonce="${escapeAttr(nonce)}"';
   return '<script$nonceAttr>\n'
       '${_bridgeJs()}\n'
-      '</' 'script>';
+      '</'
+      'script>';
 }
 
 String buildFrameDocument({
@@ -57,6 +58,8 @@ String buildFrameDocument({
   final bridge = buildBridgeScript(nonce: strict ? nonce : '');
   return '<!doctype html><html lang="ja"><head>'
       '<meta charset="utf-8">'
+      '<meta name="viewport" '
+      'content="width=device-width, initial-scale=1">'
       '<meta http-equiv="Content-Security-Policy" '
       'content="${escapeAttr(csp)}">'
       '<meta name="referrer" content="no-referrer">'

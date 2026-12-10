@@ -82,7 +82,7 @@ flutter-app/
 │   └── ui/              # 搜索/结果/选词/词典库/设置/今日/主题
 ├── android/             # MainActivity + StorageBridge.kt
 ├── packages/mecab_native/  # vendored MeCab native-assets 包
-└── test/                # 72 项 Dart 测试（pitch/索引/搜索/内容/推荐/Anki/...）
+└── test/                # 76 项 Dart 测试（pitch/索引/搜索/内容/推荐/Anki/...）
 ```
 
 ## 测试

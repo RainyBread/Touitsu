@@ -114,7 +114,9 @@ class _SelectionLayerState extends State<SelectionLayer> {
       _peekLoading = false;
       final defaultId = result?.defaultDictId;
       if (defaultId != null && result != null) {
-        final index = result.results.indexWhere((entry) => entry.dictId == defaultId);
+        final index = result.results.indexWhere(
+          (entry) => entry.dictId == defaultId,
+        );
         _peekIndex = index < 0 ? 0 : index;
       }
     });
@@ -126,8 +128,10 @@ class _SelectionLayerState extends State<SelectionLayer> {
     final result = _peek;
     final word = result?.found == true
         ? (result!.results.isEmpty
-            ? result.key ?? segment.word
-            : result.results[_peekIndex.clamp(0, result.results.length - 1)].key)
+              ? result.key ?? segment.word
+              : result
+                    .results[_peekIndex.clamp(0, result.results.length - 1)]
+                    .key)
         : segment.word;
     final selection = context.read<SelectionController>();
     final search = context.read<SearchController>();
@@ -140,9 +144,9 @@ class _SelectionLayerState extends State<SelectionLayer> {
         ? segment.reading
         : '${segment.reading}[${segment.accent}]';
     Clipboard.setData(ClipboardData(text: reading));
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('已复制读音：$reading')),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text('已复制读音：$reading')));
   }
 
   @override
@@ -179,25 +183,31 @@ class _SelectionLayerState extends State<SelectionLayer> {
     }
 
     final labels = app.ui.selectionReading ? _labels() : const <LabelPart>[];
-    final segments = app.ui.selectionReading ? _segments() : const <PitchSegment>[];
+    final segments = app.ui.selectionReading
+        ? _segments()
+        : const <PitchSegment>[];
     final preview = text.length > 12 ? text.substring(0, 12) : text;
     final children = <Widget>[];
     final peek = _peek;
     final peekSegment = _peekSegment;
     if (_peekLoading) {
-      children.add(_peekCard(
-        segment: peekSegment,
-        result: null,
-        loading: true,
-        child: null,
-      ));
+      children.add(
+        _peekCard(
+          segment: peekSegment,
+          result: null,
+          loading: true,
+          child: null,
+        ),
+      );
     } else if (peek != null && peekSegment != null) {
-      children.add(_peekCard(
-        segment: peekSegment,
-        result: peek,
-        loading: false,
-        child: _peekBody(peek, peekSegment),
-      ));
+      children.add(
+        _peekCard(
+          segment: peekSegment,
+          result: peek,
+          loading: false,
+          child: _peekBody(peek, peekSegment),
+        ),
+      );
     }
     if (_expanded && segments.isNotEmpty) {
       children.add(_ribbon(segments, app));
@@ -228,15 +238,17 @@ class _SelectionLayerState extends State<SelectionLayer> {
               ),
               child: Material(
                 color: Colors.transparent,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (var i = 0; i < children.length; i++) ...[
-                      if (i > 0) const SizedBox(height: 6),
-                      children[i],
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var i = 0; i < children.length; i++) ...[
+                        if (i > 0) const SizedBox(height: 6),
+                        children[i],
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -323,6 +335,8 @@ class _SelectionLayerState extends State<SelectionLayer> {
                       ),
                       children: _labelSpans(parts, more),
                     ),
+                    maxLines: 4,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -491,8 +505,10 @@ class _SelectionLayerState extends State<SelectionLayer> {
               if (segment.inflected)
                 Container(
                   margin: const EdgeInsets.only(top: 2),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 4, vertical: 0),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 0,
+                  ),
                   decoration: BoxDecoration(
                     border: Border.all(color: _badge),
                     borderRadius: BorderRadius.circular(3),
@@ -552,103 +568,149 @@ class _SelectionLayerState extends State<SelectionLayer> {
         : TouitsuPalette.light;
     final screen = MediaQuery.sizeOf(context);
     final word = result?.key ?? segment?.word ?? '';
-    return Material(
-      color: Colors.white,
-      elevation: 12,
-      borderRadius: BorderRadius.circular(TouitsuTokens.radiusMd),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: 420,
-          maxHeight: screen.height * 0.32,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 4, 4),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      word,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: _paperText,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
+    final found = result?.found == true;
+    final dictName = found ? (result?.dictName ?? '') : '';
+    return Align(
+      alignment: Alignment.center,
+      child: Material(
+        color: Colors.white,
+        elevation: 12,
+        borderRadius: BorderRadius.circular(TouitsuTokens.radiusMd),
+        clipBehavior: Clip.antiAlias,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: 420,
+            maxHeight: screen.height * 0.42,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        word,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: _paperText,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
-                  ),
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () => setState(() {
-                      _peek = null;
-                      _peekSegment = null;
-                      _peekLoading = false;
-                    }),
-                    icon: const Icon(Icons.close, size: 18),
-                  ),
-                ],
-              ),
-            ),
-            if (segment != null && segment.reading.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
-                child: Text.rich(
-                  _readingSpan(
-                    segment.surface,
-                    segment.reading,
-                    segment.accent,
-                    showNumber: true,
-                    color: _paperText,
-                    fontSize: 12,
-                  ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      constraints: const BoxConstraints.tightFor(
+                        width: 32,
+                        height: 32,
+                      ),
+                      padding: EdgeInsets.zero,
+                      onPressed: () => setState(() {
+                        _peek = null;
+                        _peekSegment = null;
+                        _peekLoading = false;
+                      }),
+                      icon: const Icon(Icons.close, size: 18),
+                    ),
+                  ],
                 ),
               ),
-            if (loading)
-              const Padding(
-                padding: EdgeInsets.all(16),
-                child: Center(child: CircularProgressIndicator()),
-              )
-            else if (child != null)
               Flexible(
                 child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(12, 2, 12, 10),
-                  child: child,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (segment != null && segment.reading.isNotEmpty)
+                        Text.rich(
+                          _readingSpan(
+                            segment.surface,
+                            segment.reading,
+                            segment.accent,
+                            showNumber: true,
+                            color: _paperText,
+                            fontSize: 12,
+                          ),
+                        ),
+                      if (loading)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                '载入预览…',
+                                style: TextStyle(
+                                  color: palette.textSecondary,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      else if (child != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: child,
+                        )
+                      else
+                        const SizedBox.shrink(),
+                      // With several hits the body already shows a dictionary
+                      // dropdown; avoid printing the same name twice.
+                      if (dictName.isNotEmpty &&
+                          (result?.results.length ?? 0) <= 1)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text(
+                            dictName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: palette.textSecondary,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
-              )
-            else
-              const SizedBox.shrink(),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-              child: Row(
-                children: [
-                  FilledButton(
-                    onPressed: _openFullEntry,
-                    child: const Text('打开完整词条'),
-                  ),
-                  const SizedBox(width: 8),
-                  if (segment != null && segment.reading.isNotEmpty)
-                    TextButton(
-                      onPressed: () => _copyReading(segment),
-                      child: const Text('复制读音'),
-                    ),
-                  const Spacer(),
-                  Text(
-                    result?.found == true ? (result?.dictName ?? '') : '',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: palette.textSecondary,
-                      fontSize: 11,
-                    ),
-                  ),
-                ],
               ),
-            ),
-          ],
+              // Keep the actions visible on short (landscape) screens while
+              // the snippet above scrolls.
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    FilledButton(
+                      onPressed: _openFullEntry,
+                      child: Text(found ? '打开完整词条' : '直接查询'),
+                    ),
+                    if (segment != null && segment.reading.isNotEmpty)
+                      TextButton(
+                        onPressed: () => _copyReading(segment),
+                        child: const Text('复制读音'),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -656,19 +718,9 @@ class _SelectionLayerState extends State<SelectionLayer> {
 
   Widget _peekBody(PeekResult result, PitchSegment segment) {
     if (!result.found || result.results.isEmpty) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '未在已启用词典中找到「${result.query}」。',
-            style: const TextStyle(color: _paperText, fontSize: 12),
-          ),
-          const SizedBox(height: 8),
-          OutlinedButton(
-            onPressed: _openFullEntry,
-            child: const Text('直接查询'),
-          ),
-        ],
+      return Text(
+        '未在已启用词典中找到「${result.query}」。',
+        style: const TextStyle(color: _paperText, fontSize: 12),
       );
     }
     final index = _peekIndex.clamp(0, result.results.length - 1);
@@ -701,7 +753,9 @@ class _SelectionLayerState extends State<SelectionLayer> {
                 ),
             ],
             onChanged: (value) {
-              final next = result.results.indexWhere((item) => item.dictId == value);
+              final next = result.results.indexWhere(
+                (item) => item.dictId == value,
+              );
               if (next >= 0) setState(() => _peekIndex = next);
             },
           ),
@@ -726,12 +780,16 @@ class _StackLayout extends SingleChildLayoutDelegate {
 
   @override
   Offset getPositionForChild(Size size, Size childSize) {
-    final left = (rect.center.dx - childSize.width / 2)
-        .clamp(8.0, (size.width - childSize.width - 8).clamp(8.0, size.width));
+    final left = (rect.center.dx - childSize.width / 2).clamp(
+      8.0,
+      (size.width - childSize.width - 8).clamp(8.0, size.width),
+    );
     var top = rect.top - childSize.height - 8;
     if (top < 8) top = rect.bottom + 8;
-    top = top
-        .clamp(8.0, (size.height - childSize.height - 8).clamp(8.0, size.height));
+    top = top.clamp(
+      8.0,
+      (size.height - childSize.height - 8).clamp(8.0, size.height),
+    );
     return Offset(left.toDouble(), top.toDouble());
   }
 

@@ -10,6 +10,7 @@ import '../../state/app_state.dart';
 import '../../state/search_controller.dart';
 import '../theme/tokens.dart';
 import 'explore_page.dart';
+import 'writing_reading.dart';
 
 /// Daily 2×5 word shelf shown on the empty search page. Degrades explicitly
 /// when the user has no thesaurus dictionary / pool.
@@ -18,10 +19,19 @@ class TodayShelf extends StatefulWidget {
     super.key,
     required this.app,
     required this.search,
+    this.onClose,
+    this.onWordTap,
   });
 
   final AppState app;
   final SearchController search;
+
+  /// When set, the header's 关闭 button calls this instead of collapsing the
+  /// inline shelf (used by the 今日词单 dialog).
+  final VoidCallback? onClose;
+
+  /// Called after a card starts a lookup (the dialog uses it to dismiss).
+  final VoidCallback? onWordTap;
 
   @override
   State<TodayShelf> createState() => _TodayShelfState();
@@ -34,6 +44,7 @@ class _TodayShelfState extends State<TodayShelf> {
   bool _closed = false;
   bool _autoTried = false;
   bool _sawBuild = false;
+  bool _enriching = false;
   final Map<String, List<Morpheme>> _morphemes = {};
 
   @override
@@ -59,7 +70,26 @@ class _TodayShelfState extends State<TodayShelf> {
     if (_sawBuild && _today == null && !_loading && mounted) {
       _sawBuild = false;
       unawaited(_loadToday());
+      return;
     }
+    // MeCab starts asynchronously after the first frame; the shelf may load
+    // before UniDic is ready. Retry once it becomes available (and whenever a
+    // newly rotated set adds words) so every card gets its kana/pitch line.
+    if (mounted &&
+        _today != null &&
+        widget.app.mecabReady &&
+        !_enriching &&
+        _needsReadings()) {
+      unawaited(_enrichReadings());
+    }
+  }
+
+  bool _needsReadings() {
+    for (final card in _cards()) {
+      final word = '${card['word'] ?? ''}';
+      if (word.isNotEmpty && !_morphemes.containsKey(word)) return true;
+    }
+    return false;
   }
 
   String get _day => DateTime.now().toIso8601String().substring(0, 10);
@@ -89,13 +119,12 @@ class _TodayShelfState extends State<TodayShelf> {
         : app.ui.recommendRotation;
     if (next) {
       await app.updateUi(
-        app.ui.copyWith(
-          recommendRotation: rotation,
-          recommendDay: _day,
-        ),
+        app.ui.copyWith(recommendRotation: rotation, recommendDay: _day),
       );
     } else if (app.ui.recommendDay != _day) {
-      await app.updateUi(app.ui.copyWith(recommendDay: _day, recommendRotation: 0));
+      await app.updateUi(
+        app.ui.copyWith(recommendDay: _day, recommendRotation: 0),
+      );
     }
     setState(() {
       _loading = true;
@@ -113,7 +142,8 @@ class _TodayShelfState extends State<TodayShelf> {
         _today = result;
       } else {
         _today = null;
-        _message = result['error']?.toString() ??
+        _message =
+            result['error']?.toString() ??
             (app.recommendStatus()['ready'] == true
                 ? '今日词单没有足够的词群关系'
                 : '今日词单尚未准备');
@@ -125,23 +155,37 @@ class _TodayShelfState extends State<TodayShelf> {
   }
 
   Future<void> _enrichReadings() async {
+    if (_enriching) return;
     final mecab = widget.app.mecab;
     if (mecab == null) return;
     final words = <String>{
       for (final card in _cards())
         if ('${card['word'] ?? ''}'.isNotEmpty) '${card['word']}',
     };
-    for (final word in words) {
-      if (_morphemes.containsKey(word)) continue;
-      try {
-        final tokens = await mecab.tokenize(word);
-        if (!mounted) return;
-        _morphemes[word] = tokens;
-      } catch (_) {
-        // Leave the card without a reading line.
+    final missing = [
+      for (final word in words)
+        if (!_morphemes.containsKey(word)) word,
+    ];
+    if (missing.isEmpty) return;
+    _enriching = true;
+    var changed = false;
+    try {
+      for (final word in missing) {
+        try {
+          final tokens = await mecab.tokenize(word);
+          if (!mounted) return;
+          _morphemes[word] = tokens;
+          changed = true;
+        } catch (_) {
+          // Remember the failure so the listener does not retry in a loop.
+          _morphemes[word] = const [];
+          changed = true;
+        }
       }
+    } finally {
+      _enriching = false;
     }
-    if (mounted) setState(() {});
+    if (mounted && changed) setState(() {});
   }
 
   Future<void> _rebuild() async {
@@ -211,6 +255,15 @@ class _TodayShelfState extends State<TodayShelf> {
     );
   }
 
+  void _close() {
+    final close = widget.onClose;
+    if (close != null) {
+      close();
+    } else {
+      setState(() => _closed = true);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_closed) return const _ClosedShelf();
@@ -219,6 +272,9 @@ class _TodayShelfState extends State<TodayShelf> {
         : TouitsuPalette.light;
     final clusters = (_today?['clusters'] as List?) ?? const [];
     final job = widget.app.job;
+    final stale = widget.app.recommendStatus()['stale'] == true;
+    final canRebuild =
+        _today != null && stale && !_loading && job?.running != true;
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 96),
       children: [
@@ -235,26 +291,16 @@ class _TodayShelfState extends State<TodayShelf> {
               onPressed: _loading ? null : () => _loadToday(next: true),
               child: const Text('换一批'),
             ),
-            TextButton(
-              onPressed: _openExplore,
-              child: const Text('类语探索'),
-            ),
-            TextButton(
-              onPressed: _exportAnki,
-              child: const Text('导出 Anki'),
-            ),
-            TextButton(
-              onPressed: () => setState(() => _closed = true),
-              child: const Text('关闭'),
-            ),
+            TextButton(onPressed: _openExplore, child: const Text('类语探索')),
+            TextButton(onPressed: _exportAnki, child: const Text('导出 Anki')),
+            if (canRebuild)
+              TextButton(onPressed: _rebuild, child: const Text('重建')),
+            TextButton(onPressed: _close, child: const Text('关闭')),
           ],
         ),
         if (job?.running == true) ...[
           const SizedBox(height: 8),
-          LinearProgressIndicator(
-            value: job?.percent,
-            minHeight: 3,
-          ),
+          LinearProgressIndicator(value: job?.percent, minHeight: 3),
           const SizedBox(height: 4),
           Text(
             job?.percent == null
@@ -270,8 +316,11 @@ class _TodayShelfState extends State<TodayShelf> {
           )
         else if (clusters.isEmpty) ...[
           const SizedBox(height: 32),
-          Icon(Icons.auto_stories_outlined,
-              size: 52, color: palette.textPlaceholder),
+          Icon(
+            Icons.auto_stories_outlined,
+            size: 52,
+            color: palette.textPlaceholder,
+          ),
           const SizedBox(height: 12),
           Text(
             _message ?? '今日词单尚未准备',
@@ -343,8 +392,8 @@ class _TodayShelfState extends State<TodayShelf> {
               final columns = constraints.maxWidth >= 1000
                   ? 5
                   : constraints.maxWidth >= 720
-                      ? 3
-                      : 2;
+                  ? 3
+                  : 2;
               const gap = 10.0;
               final width =
                   (constraints.maxWidth - gap * (columns - 1)) / columns;
@@ -363,6 +412,7 @@ class _TodayShelfState extends State<TodayShelf> {
                             final value = '${word['word'] ?? ''}';
                             if (value.isNotEmpty) {
                               widget.search.search(value, record: true);
+                              widget.onWordTap?.call();
                             }
                           },
                         ),
@@ -378,11 +428,7 @@ class _TodayShelfState extends State<TodayShelf> {
 }
 
 class _TodayCard extends StatelessWidget {
-  const _TodayCard({
-    required this.word,
-    required this.onTap,
-    this.morphemes,
-  });
+  const _TodayCard({required this.word, required this.onTap, this.morphemes});
 
   final Map<String, Object?> word;
   final List<Morpheme>? morphemes;
@@ -419,29 +465,14 @@ class _TodayCard extends StatelessWidget {
                   fontWeight: FontWeight.w600,
                 ),
               ),
-              if (writing != null && writing.isNotEmpty) ...[
+              if ((writing != null && writing.isNotEmpty) ||
+                  reading.isNotEmpty) ...[
                 const SizedBox(height: 4),
-                Text.rich(
-                  TextSpan(
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: palette.textSecondary,
-                    ),
-                    children: _writingSpans(writing),
-                  ),
+                WritingReadingText(
+                  parts: writing ?? const [],
+                  fallback: reading,
                   maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ] else if (reading.isNotEmpty) ...[
-                const SizedBox(height: 4),
-                Text(
-                  reading,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: palette.textSecondary,
-                  ),
+                  style: TextStyle(fontSize: 12, color: palette.textSecondary),
                 ),
               ],
             ],
@@ -449,27 +480,6 @@ class _TodayCard extends StatelessWidget {
         ),
       ),
     );
-  }
-
-  List<TextSpan> _writingSpans(List<WritingPart> parts) {
-    final spans = <TextSpan>[];
-    for (final part in parts) {
-      final morae = accentSegments(part.text, part.accent);
-      for (final mora in morae) {
-        spans.add(
-          TextSpan(
-            text: mora.text,
-            style: mora.hit
-                ? const TextStyle(color: TouitsuTokens.pitchHit)
-                : null,
-          ),
-        );
-      }
-      if (part.content && part.accent != null) {
-        spans.add(TextSpan(text: '[${part.accent}]'));
-      }
-    }
-    return spans;
   }
 }
 
@@ -485,8 +495,11 @@ class _ClosedShelf extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.menu_book_outlined,
-              size: 48, color: palette.textPlaceholder),
+          Icon(
+            Icons.menu_book_outlined,
+            size: 48,
+            color: palette.textPlaceholder,
+          ),
           const SizedBox(height: 12),
           Text(
             '输入单词 / 活用形 / 假名开始查词',
