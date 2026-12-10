@@ -21,6 +21,8 @@ class DictionaryCard extends StatefulWidget {
     required this.app,
     required this.search,
     required this.selection,
+    this.collapsed = false,
+    this.foldEpoch = 0,
   });
 
   final LookupEntry entry;
@@ -28,6 +30,11 @@ class DictionaryCard extends StatefulWidget {
   final AppState app;
   final SearchController search;
   final SelectionController selection;
+
+  /// Global fold state; [foldEpoch] increments on every 全部收起/展开 press so
+  /// cards with local state can follow the toggle.
+  final bool collapsed;
+  final int foldEpoch;
 
   @override
   State<DictionaryCard> createState() => _DictionaryCardState();
@@ -37,12 +44,22 @@ class _DictionaryCardState extends State<DictionaryCard> {
   bool _expanded = true;
 
   @override
+  void didUpdateWidget(DictionaryCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.foldEpoch != widget.foldEpoch) {
+      _expanded = !widget.collapsed;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final palette = Theme.of(context).brightness == Brightness.dark
         ? TouitsuPalette.dark
         : TouitsuPalette.light;
     final dictionary = widget.dictionary;
-    final tag = dictionary?.tags.isNotEmpty == true ? dictionary!.tags.first : null;
+    final tag = dictionary?.tags.isNotEmpty == true
+        ? dictionary!.tags.first
+        : null;
     final tagDisplay = tag == null ? null : displayFor(tag);
     final maxHeight = MediaQuery.sizeOf(context).height * 0.75;
     final url = dictionary == null
@@ -86,12 +103,16 @@ class _DictionaryCardState extends State<DictionaryCard> {
                       ),
                       decoration: BoxDecoration(
                         color: Color(tagDisplay.bg),
-                        borderRadius:
-                            BorderRadius.circular(TouitsuTokens.radiusFull),
+                        borderRadius: BorderRadius.circular(
+                          TouitsuTokens.radiusFull,
+                        ),
                       ),
                       child: Text(
                         tagDisplay.label,
-                        style: TextStyle(fontSize: 11, color: Color(tagDisplay.color)),
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: Color(tagDisplay.color),
+                        ),
                       ),
                     ),
                   ],
@@ -169,9 +190,9 @@ class _DictionaryCardState extends State<DictionaryCard> {
     final text = htmlToText(payloads.join('\n'));
     await Clipboard.setData(ClipboardData(text: text));
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('已复制词条文本')),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('已复制词条文本')));
   }
 
   Future<void> _anki(BuildContext context) async {
@@ -194,17 +215,11 @@ class _DictionaryCardState extends State<DictionaryCard> {
       );
       if (!context.mounted) return;
       messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            saved == null ? '已取消保存 Anki 导出' : '已导出：$saved',
-          ),
-        ),
+        SnackBar(content: Text(saved == null ? '已取消保存 Anki 导出' : '已导出：$saved')),
       );
     } catch (error) {
       if (!context.mounted) return;
-      messenger.showSnackBar(
-        SnackBar(content: Text('Anki 导出失败：$error')),
-      );
+      messenger.showSnackBar(SnackBar(content: Text('Anki 导出失败：$error')));
     }
   }
 }

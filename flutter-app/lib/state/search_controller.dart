@@ -95,9 +95,7 @@ class SearchController extends ChangeNotifier {
       );
       if (seq != _suggestSeq || q != query.trim()) return;
       if (app.config.coverageEnabled && items.isNotEmpty) {
-        final coverage = app.coverageFor(
-          [for (final item in items) item.key],
-        );
+        final coverage = app.coverageFor([for (final item in items) item.key]);
         suggestions = [
           for (final item in items)
             SuggestItem(
@@ -274,8 +272,8 @@ class SearchController extends ChangeNotifier {
     searching = false;
     status = results.isEmpty
         ? (missing.isNotEmpty
-            ? '正文索引未建立：${missing.map((d) => d.name).join('、')}'
-            : '正文未找到「$q」')
+              ? '正文索引未建立：${missing.map((d) => d.name).join('、')}'
+              : '正文未找到「$q」')
         : '正文命中 ${results.length} 条，来自 ${results.map((r) => r.dictId).toSet().length} 部词典';
     notifyListeners();
     if (record && !auto && results.isNotEmpty) {
@@ -435,9 +433,8 @@ class SearchController extends ChangeNotifier {
 
   String? get previousWord =>
       historyIndex > 0 ? history[historyIndex - 1] : null;
-  String? get nextWord => historyIndex < history.length - 1
-      ? history[historyIndex + 1]
-      : null;
+  String? get nextWord =>
+      historyIndex < history.length - 1 ? history[historyIndex + 1] : null;
 
   Future<void> selectTag(String tag) async {
     final mode = app.ui.tagSelectMode;
@@ -466,6 +463,39 @@ class SearchController extends ChangeNotifier {
       ),
     );
   }
+
+  /// Select all known tags (the web 全选 action). Single-select mode keeps
+  /// only the first tag so the mode invariant is preserved.
+  Future<void> selectAllTags() async {
+    final all = app.allTags;
+    final tags = app.ui.tagSelectMode == 'single'
+        ? (all.isEmpty ? <String>[] : [all.first])
+        : all;
+    await app.updateUi(app.ui.copyWith(selectedTags: tags));
+    suggestions = const [];
+    if (query.trim().isNotEmpty) await search(query, record: false);
+  }
+
+  /// Invert the current tag selection (multi-select only).
+  Future<void> invertTags() async {
+    if (app.ui.tagSelectMode == 'single') return;
+    final tags = <String>[
+      for (final tag in app.allTags)
+        if (!app.ui.selectedTags.contains(tag)) tag,
+    ];
+    await app.updateUi(app.ui.copyWith(selectedTags: tags));
+    suggestions = const [];
+    if (query.trim().isNotEmpty) await search(query, record: false);
+  }
+
+  Future<void> clearTags() async {
+    if (app.ui.selectedTags.isEmpty) return;
+    await app.updateUi(app.ui.copyWith(selectedTags: <String>[]));
+    suggestions = const [];
+    if (query.trim().isNotEmpty) await search(query, record: false);
+  }
+
+  Future<void> resetMatchMode() => setMatchMode('full');
 
   Future<void> setMatchMode(String mode) async {
     await app.updateUi(app.ui.copyWith(matchMode: mode));

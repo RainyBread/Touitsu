@@ -4,11 +4,13 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart' hide SearchController;
 import 'package:provider/provider.dart';
 
+import '../../core/catalog/tags.dart';
 import '../../core/models/search_models.dart';
 import '../../state/app_state.dart';
 import '../../state/search_controller.dart';
 import '../results/results_view.dart';
 import '../theme/tokens.dart';
+import '../today/today_shelf.dart';
 import 'advanced_panel.dart';
 import 'candidate_panel.dart';
 
@@ -41,8 +43,8 @@ class _SearchScreenState extends State<SearchScreen> {
       _advancedInitialized = true;
       final app = context.read<AppState>();
       final size = MediaQuery.sizeOf(context);
-      _advancedOpen = app.ui.advancedOpen ??
-          (size.width >= 900 && size.height >= 600);
+      _advancedOpen =
+          app.ui.advancedOpen ?? (size.width >= 900 && size.height >= 600);
     }
   }
 
@@ -165,8 +167,9 @@ class _SearchScreenState extends State<SearchScreen> {
                             ),
                             const SizedBox(width: 8),
                             OutlinedButton(
-                              onPressed: () =>
-                                  setState(() => _advancedOpen = !_advancedOpen),
+                              onPressed: () => setState(
+                                () => _advancedOpen = !_advancedOpen,
+                              ),
                               child: Text(_advancedOpen ? '收起' : '高级'),
                             ),
                           ],
@@ -178,10 +181,7 @@ class _SearchScreenState extends State<SearchScreen> {
                     children: [
                       Expanded(child: input),
                       const SizedBox(width: 8),
-                      FilledButton(
-                        onPressed: _submit,
-                        child: const Text('查询'),
-                      ),
+                      FilledButton(onPressed: _submit, child: const Text('查询')),
                       const SizedBox(width: 8),
                       OutlinedButton(
                         onPressed: _showToday,
@@ -212,6 +212,42 @@ class _SearchScreenState extends State<SearchScreen> {
                         const SizedBox(height: 8),
                         const AdvancedPanel(),
                       ],
+                      if (app.ui.selectedTags.isNotEmpty &&
+                          search.suggestions.isEmpty) ...[
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          height: 34,
+                          child: ListView(
+                            scrollDirection: Axis.horizontal,
+                            children: [
+                              Center(
+                                child: Text(
+                                  '已选标签',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: palette.textSecondary,
+                                  ),
+                                ),
+                              ),
+                              for (final tag in app.ui.selectedTags) ...[
+                                const SizedBox(width: 6),
+                                ActionChip(
+                                  label: Text(
+                                    '${displayFor(tag).label} ×',
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
+                                  onPressed: () => search.selectTag(tag),
+                                ),
+                              ],
+                              const SizedBox(width: 6),
+                              TextButton(
+                                onPressed: () => search.clearTags(),
+                                child: const Text('清空'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                       if (app.ui.recents.isNotEmpty &&
                           search.suggestions.isEmpty) ...[
                         const SizedBox(height: 8),
@@ -219,6 +255,16 @@ class _SearchScreenState extends State<SearchScreen> {
                           scrollDirection: Axis.horizontal,
                           child: Row(
                             children: [
+                              Center(
+                                child: Text(
+                                  '最近查询',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: palette.textSecondary,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
                               for (final recent in app.ui.recents)
                                 Padding(
                                   padding: const EdgeInsets.only(right: 6),
@@ -244,16 +290,18 @@ class _SearchScreenState extends State<SearchScreen> {
                             separatorBuilder: (_, _) => Center(
                               child: Text(
                                 '›',
-                                style:
-                                    TextStyle(color: palette.textPlaceholder),
+                                style: TextStyle(
+                                  color: palette.textPlaceholder,
+                                ),
                               ),
                             ),
                             itemBuilder: (context, index) {
                               final current = index == search.historyIndex;
                               return TextButton(
                                 style: TextButton.styleFrom(
-                                  padding:
-                                      const EdgeInsets.symmetric(horizontal: 6),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                  ),
                                   minimumSize: const Size(32, 30),
                                   tapTargetSize:
                                       MaterialTapTargetSize.shrinkWrap,
@@ -344,27 +392,57 @@ class _SearchScreenState extends State<SearchScreen> {
             ),
           ),
         Expanded(
-          child: LayoutBuilder(
-            builder: (context, constraints) => Stack(
-              children: [
-                const ResultsView(),
-                if (search.suggestions.isNotEmpty)
-                  Positioned(
-                    top: 8,
-                    left: 16,
-                    right: 16,
-                    child: CandidatePanel(
-                      items: search.suggestions,
-                      onPick: _pickCandidate,
-                      maxHeight: math.max(
-                        80,
-                        math.min(320, constraints.maxHeight - 16),
+          child: app.ui.inlineSuggest
+              ? Column(
+                  children: [
+                    if (search.suggestions.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                        child: CandidatePanel(
+                          items: search.suggestions,
+                          onPick: _pickCandidate,
+                          expanded: app.ui.suggestExpanded,
+                          onToggle: () => app.updateUi(
+                            app.ui.copyWith(
+                              suggestExpanded: !app.ui.suggestExpanded,
+                            ),
+                          ),
+                          maxHeight: math.min(
+                            320,
+                            MediaQuery.sizeOf(context).height * 0.32,
+                          ),
+                        ),
                       ),
-                    ),
+                    const Expanded(child: ResultsView()),
+                  ],
+                )
+              : LayoutBuilder(
+                  builder: (context, constraints) => Stack(
+                    children: [
+                      const ResultsView(),
+                      if (search.suggestions.isNotEmpty)
+                        Positioned(
+                          top: 8,
+                          left: 16,
+                          right: 16,
+                          child: CandidatePanel(
+                            items: search.suggestions,
+                            onPick: _pickCandidate,
+                            expanded: app.ui.suggestExpanded,
+                            onToggle: () => app.updateUi(
+                              app.ui.copyWith(
+                                suggestExpanded: !app.ui.suggestExpanded,
+                              ),
+                            ),
+                            maxHeight: math.max(
+                              80,
+                              math.min(320, constraints.maxHeight - 16),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
-              ],
-            ),
-          ),
+                ),
         ),
         Container(
           height: 48,
@@ -413,8 +491,28 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   void _showToday() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('今日词单将在推荐池接入后显示')),
+    final app = context.read<AppState>();
+    final search = context.read<SearchController>();
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        final screen = MediaQuery.sizeOf(dialogContext);
+        return Dialog(
+          insetPadding: const EdgeInsets.all(16),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: math.min(1100, screen.width - 32),
+              maxHeight: math.min(900, screen.height - 48),
+            ),
+            child: TodayShelf(
+              app: app,
+              search: search,
+              onClose: () => Navigator.of(dialogContext).pop(),
+              onWordTap: () => Navigator.of(dialogContext).pop(),
+            ),
+          ),
+        );
+      },
     );
   }
 }

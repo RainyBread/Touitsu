@@ -20,6 +20,15 @@ class ResultsView extends StatefulWidget {
 
 class _ResultsViewState extends State<ResultsView> {
   final Map<String, GlobalKey> _clusterKeys = {};
+  bool _allCollapsed = false;
+  int _foldEpoch = 0;
+
+  void _toggleFoldAll() {
+    setState(() {
+      _allCollapsed = !_allCollapsed;
+      _foldEpoch++;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -39,6 +48,9 @@ class _ResultsViewState extends State<ResultsView> {
         app: app,
         search: search,
         selection: selection,
+        collapsed: _allCollapsed,
+        foldEpoch: _foldEpoch,
+        onToggleFold: _toggleFoldAll,
       );
     }
     final words = <String>[];
@@ -52,6 +64,32 @@ class _ResultsViewState extends State<ResultsView> {
       search: search,
       selection: selection,
       clusterKeys: _clusterKeys,
+      collapsed: _allCollapsed,
+      foldEpoch: _foldEpoch,
+      onToggleFold: _toggleFoldAll,
+    );
+  }
+}
+
+class _FoldBar extends StatelessWidget {
+  const _FoldBar({required this.collapsed, required this.onToggle});
+
+  final bool collapsed;
+  final VoidCallback onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.centerRight,
+      child: TextButton.icon(
+        style: const ButtonStyle(
+          visualDensity: VisualDensity.compact,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        onPressed: onToggle,
+        icon: Icon(collapsed ? Icons.unfold_more : Icons.unfold_less, size: 16),
+        label: Text(collapsed ? '全部展开' : '全部收起'),
+      ),
     );
   }
 }
@@ -63,6 +101,9 @@ class _ClusterView extends StatelessWidget {
     required this.search,
     required this.selection,
     required this.clusterKeys,
+    required this.collapsed,
+    required this.foldEpoch,
+    required this.onToggleFold,
   });
 
   final LookupResponse response;
@@ -70,6 +111,9 @@ class _ClusterView extends StatelessWidget {
   final SearchController search;
   final SelectionController selection;
   final Map<String, GlobalKey> clusterKeys;
+  final bool collapsed;
+  final int foldEpoch;
+  final VoidCallback onToggleFold;
 
   @override
   Widget build(BuildContext context) {
@@ -82,8 +126,10 @@ class _ClusterView extends StatelessWidget {
     final list = ListView(
       padding: EdgeInsets.fromLTRB(16, 8, showIndex ? 52 : 16, 96),
       children: [
-        if (response.results.isNotEmpty)
+        if (response.results.isNotEmpty) ...[
+          _FoldBar(collapsed: collapsed, onToggle: onToggleFold),
           PitchStrip(app: app, query: response.usedQuery),
+        ],
         for (final cluster in clusters.entries)
           KeyedSubtree(
             key: clusterKeys.putIfAbsent(cluster.key, GlobalKey.new),
@@ -105,11 +151,12 @@ class _ClusterView extends StatelessWidget {
                       final columns = constraints.maxWidth >= 1100
                           ? 3
                           : constraints.maxWidth >= 720
-                              ? 2
-                              : 1;
+                          ? 2
+                          : 1;
                       const gap = 12.0;
                       final width =
-                          (constraints.maxWidth - gap * (columns - 1)) / columns;
+                          (constraints.maxWidth - gap * (columns - 1)) /
+                          columns;
                       return Wrap(
                         spacing: gap,
                         runSpacing: gap,
@@ -124,6 +171,8 @@ class _ClusterView extends StatelessWidget {
                                 app: app,
                                 search: search,
                                 selection: selection,
+                                collapsed: collapsed,
+                                foldEpoch: foldEpoch,
                               ),
                             ),
                         ],
@@ -186,7 +235,7 @@ class _SideIndex extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
             child: Text(
-              '索引',
+              '索引 ${words.length}',
               style: TextStyle(fontSize: 11, color: palette.textSecondary),
             ),
           ),
@@ -209,7 +258,7 @@ class _SideIndex extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(10, 6, 6, 6),
                 child: Text(
-                  '索引 ×',
+                  '索引 ${words.length} ×',
                   textAlign: TextAlign.right,
                   style: TextStyle(fontSize: 11, color: palette.textSecondary),
                 ),
@@ -266,12 +315,18 @@ class _ListView extends StatelessWidget {
     required this.app,
     required this.search,
     required this.selection,
+    required this.collapsed,
+    required this.foldEpoch,
+    required this.onToggleFold,
   });
 
   final LookupResponse response;
   final AppState app;
   final SearchController search;
   final SelectionController selection;
+  final bool collapsed;
+  final int foldEpoch;
+  final VoidCallback onToggleFold;
 
   @override
   Widget build(BuildContext context) {
@@ -289,8 +344,10 @@ class _ListView extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
       children: [
-        if (response.results.isNotEmpty)
+        if (response.results.isNotEmpty) ...[
+          _FoldBar(collapsed: collapsed, onToggle: onToggleFold),
           PitchStrip(app: app, query: response.usedQuery),
+        ],
         for (final id in ids)
           Padding(
             padding: const EdgeInsets.only(bottom: 18),
@@ -314,6 +371,8 @@ class _ListView extends StatelessWidget {
                       app: app,
                       search: search,
                       selection: selection,
+                      collapsed: collapsed,
+                      foldEpoch: foldEpoch,
                     ),
                   ),
               ],
@@ -401,8 +460,7 @@ class _NoResult extends StatelessWidget {
           children: [
             if (search.app.ui.selectedTags.isNotEmpty)
               OutlinedButton(
-                onPressed: () => search
-                    .app
+                onPressed: () => search.app
                     .updateUi(search.app.ui.copyWith(selectedTags: const []))
                     .then((_) => search.search(response.query, record: false)),
                 child: const Text('清除标签过滤'),

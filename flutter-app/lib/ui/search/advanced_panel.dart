@@ -21,8 +21,7 @@ class AdvancedPanel extends StatelessWidget {
     final groups = <String>{
       for (final dictionary in app.enabledDictionaries)
         for (final group in dictionary.groups) group,
-    }.toList()
-      ..sort();
+    }.toList()..sort();
     final groupCounts = <String, int>{};
     for (final dictionary in app.enabledDictionaries) {
       for (final group in dictionary.groups) {
@@ -33,10 +32,7 @@ class AdvancedPanel extends StatelessWidget {
       const DropdownMenuItem(value: '', child: Text('全部（不限分组/单词典）')),
       for (final group in groups)
         if ((groupCounts[group] ?? 0) >= 2)
-          DropdownMenuItem(
-            value: 'group:$group',
-            child: Text('分组：$group'),
-          ),
+          DropdownMenuItem(value: 'group:$group', child: Text('分组：$group')),
       for (final dictionary in app.enabledDictionaries)
         DropdownMenuItem(
           value: 'dict:${dictionary.id}',
@@ -56,6 +52,41 @@ class AdvancedPanel extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          Wrap(
+            spacing: 10,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                '标签',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: palette.textSecondary,
+                ),
+              ),
+              TextButton(
+                style: _linkStyle,
+                onPressed: tags.isEmpty ? null : search.selectAllTags,
+                child: const Text('全选'),
+              ),
+              TextButton(
+                style: _linkStyle,
+                onPressed: app.ui.tagSelectMode == 'single' || tags.isEmpty
+                    ? null
+                    : search.invertTags,
+                child: const Text('反选'),
+              ),
+              TextButton(
+                style: _linkStyle,
+                onPressed: app.ui.selectedTags.isEmpty
+                    ? null
+                    : search.clearTags,
+                child: const Text('清空'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
           Wrap(
             spacing: 6,
             runSpacing: 6,
@@ -101,6 +132,13 @@ class AdvancedPanel extends StatelessWidget {
                 selected: {app.ui.matchMode},
                 onSelectionChanged: (value) => search.setMatchMode(value.first),
               ),
+              TextButton(
+                style: _linkStyle,
+                onPressed: app.ui.matchMode == 'full'
+                    ? null
+                    : search.resetMatchMode,
+                child: const Text('重置匹配模式'),
+              ),
               SizedBox(
                 width: 260,
                 child: DropdownButtonFormField<String>(
@@ -108,8 +146,10 @@ class AdvancedPanel extends StatelessWidget {
                   isExpanded: true,
                   decoration: const InputDecoration(
                     isDense: true,
-                    contentPadding:
-                        EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    contentPadding: EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
                   ),
                   items: scopeItems,
                   onChanged: (value) => search.setScope(value ?? ''),
@@ -120,8 +160,7 @@ class AdvancedPanel extends StatelessWidget {
                 children: [
                   Checkbox(
                     value: app.ui.useDeinflect,
-                    onChanged: (value) =>
-                        search.setUseDeinflect(value ?? true),
+                    onChanged: (value) => search.setUseDeinflect(value ?? true),
                   ),
                   const Text('活用还原'),
                 ],
@@ -132,4 +171,13 @@ class AdvancedPanel extends StatelessWidget {
       ),
     );
   }
+
+  static const ButtonStyle _linkStyle = ButtonStyle(
+    visualDensity: VisualDensity.compact,
+    padding: WidgetStatePropertyAll(
+      EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+    ),
+    minimumSize: WidgetStatePropertyAll(Size(32, 28)),
+    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+  );
 }

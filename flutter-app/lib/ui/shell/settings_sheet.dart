@@ -103,6 +103,30 @@ class _SettingsSheetState extends State<SettingsSheet> {
                         app.updateUi(app.ui.copyWith(autoSearch: value));
                       },
                     ),
+                    SwitchListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('行内候选面板'),
+                      subtitle: const Text('候选显示在结果上方，而不是覆盖结果的浮层'),
+                      value: app.ui.inlineSuggest,
+                      onChanged: (value) {
+                        app.updateUi(app.ui.copyWith(inlineSuggest: value));
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    _sectionTitle('Anki 导出', palette),
+                    SwitchListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('导出时包含音频'),
+                      subtitle: const Text(
+                        '生成 ZIP，附带 media/ 文件夹（从 MDD 或词典目录提取）',
+                      ),
+                      value: app.ui.ankiAudio,
+                      onChanged: (value) {
+                        app.updateUi(app.ui.copyWith(ankiAudio: value));
+                      },
+                    ),
                     const SizedBox(height: 8),
                     _sectionTitle('安全', palette),
                     SwitchListTile(
@@ -135,17 +159,22 @@ class _SettingsSheetState extends State<SettingsSheet> {
                       app.config.unidicPath.isEmpty
                           ? '尚未选择 UniDic（需要含 sys.dic 与 dicrc 的编译版目录）'
                           : app.config.unidicPath,
-                      style: TextStyle(fontSize: 12, color: palette.textSecondary),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: palette.textSecondary,
+                      ),
                     ),
                     const SizedBox(height: 4),
                     Text(
                       app.mecabReady
                           ? 'MeCab 0.996 已就绪'
-                              '${app.mecab?.schemaFieldCount != null ? ' · ${app.mecab!.schemaFieldCount} 字段' : ''}'
+                                '${app.mecab?.schemaFieldCount != null ? ' · ${app.mecab!.schemaFieldCount} 字段' : ''}'
                           : (app.mecabError ?? '未初始化'),
                       style: TextStyle(
                         fontSize: 12,
-                        color: app.mecabReady ? palette.success : palette.warning,
+                        color: app.mecabReady
+                            ? palette.success
+                            : palette.warning,
                       ),
                     ),
                     const SizedBox(height: 2),
@@ -153,7 +182,10 @@ class _SettingsSheetState extends State<SettingsSheet> {
                       _access
                           ? '文件访问：已授权“所有文件访问”，可原位读取'
                           : '文件访问：未授权“所有文件访问”，可使用系统选择并复制',
-                      style: TextStyle(fontSize: 12, color: palette.textSecondary),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: palette.textSecondary,
+                      ),
                     ),
                     const SizedBox(height: 8),
                     Wrap(
@@ -183,6 +215,53 @@ class _SettingsSheetState extends State<SettingsSheet> {
                       ],
                     ),
                     const SizedBox(height: 8),
+                    _sectionTitle('词典源', palette),
+                    if (app.config.sourceRoots.isEmpty)
+                      Text(
+                        '尚未添加词典源文件夹。添加后，下次启动会自动递归扫描其中的 .mdx。',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: palette.textSecondary,
+                        ),
+                      )
+                    else
+                      for (final root in app.config.sourceRoots)
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                root,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: palette.textSecondary,
+                                ),
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: _busy
+                                  ? null
+                                  : () => _removeSourceRoot(root),
+                              child: const Text('移除'),
+                            ),
+                          ],
+                        ),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        OutlinedButton(
+                          onPressed: _busy ? null : _addSourceRoot,
+                          child: const Text('添加词典源文件夹…'),
+                        ),
+                        OutlinedButton(
+                          onPressed: () => app.scanSourceRoots(),
+                          child: const Text('扫描词典源'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
                     _sectionTitle('数据维护', palette),
                     Wrap(
                       spacing: 8,
@@ -202,8 +281,8 @@ class _SettingsSheetState extends State<SettingsSheet> {
                           child: const Text('重建收录度'),
                         ),
                         OutlinedButton(
-                          onPressed: () => app.scanSourceRoots(),
-                          child: const Text('扫描词典源'),
+                          onPressed: () => app.buildRecommendPool(),
+                          child: const Text('重建今日词单/推荐池'),
                         ),
                         OutlinedButton(
                           onPressed: () => app.refreshDictionaries(),
@@ -229,7 +308,10 @@ class _SettingsSheetState extends State<SettingsSheet> {
                       const SizedBox(height: 8),
                       Text(
                         _message!,
-                        style: TextStyle(fontSize: 12, color: palette.textSecondary),
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: palette.textSecondary,
+                        ),
                       ),
                     ],
                     const SizedBox(height: 16),
@@ -266,6 +348,40 @@ class _SettingsSheetState extends State<SettingsSheet> {
         ),
       ),
     );
+  }
+
+  Future<void> _addSourceRoot() async {
+    final app = context.read<AppState>();
+    final roots = await app.importService.storageRoots();
+    if (!mounted) return;
+    final picked = await showFolderBrowser(
+      context,
+      initialPath: roots.isNotEmpty ? roots.first : '/storage/emulated/0',
+    );
+    if (picked == null || !mounted) return;
+    if (app.config.sourceRoots.contains(picked)) {
+      setState(() => _message = '该文件夹已在词典源中：$picked');
+      return;
+    }
+    await app.updateConfig(
+      app.config.copyWith(sourceRoots: [...app.config.sourceRoots, picked]),
+    );
+    if (!mounted) return;
+    setState(() => _message = '已添加词典源：$picked');
+  }
+
+  Future<void> _removeSourceRoot(String path) async {
+    final app = context.read<AppState>();
+    await app.updateConfig(
+      app.config.copyWith(
+        sourceRoots: [
+          for (final root in app.config.sourceRoots)
+            if (root != path) root,
+        ],
+      ),
+    );
+    if (!mounted) return;
+    setState(() => _message = '已移除词典源：$path');
   }
 
   Future<void> _pickUnidicDirect() async {
@@ -344,9 +460,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
     });
   }
 
-  Future<UnidicCandidate?> _chooseCandidate(
-    List<UnidicCandidate> candidates,
-  ) {
+  Future<UnidicCandidate?> _chooseCandidate(List<UnidicCandidate> candidates) {
     return showDialog<UnidicCandidate>(
       context: context,
       builder: (context) => SimpleDialog(
