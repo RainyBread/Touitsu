@@ -502,10 +502,14 @@ body.explore-open { overflow: hidden; }
 .modal-head h2 { margin: 0; font-size: var(--font-size-lg); }
 .modal-body { padding: var(--space-4); overflow: auto; display: flex; flex-direction: column; gap: var(--space-3); }
 .modal-body #add-path { flex: 1; height: var(--tap-target); padding: 0 var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-md); background: var(--bg-surface); color: var(--text-primary); }
-.modal-foot { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-3); padding: var(--space-4); border-top: 1px solid var(--border-default); }
+.modal-foot { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-3); padding: var(--space-4); border-top: 1px solid var(--border-default); flex-wrap: wrap; }
 .error-text { color: var(--state-danger); font-size: var(--font-size-sm); }
+.add-batch { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.add-batch .hint { margin-right: auto; }
+.add-batch.hidden { display: none; }
 .preview-row { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2); border-bottom: 1px solid var(--border-default); }
 .preview-row .name { flex: 1; }
+.preview-row input[type=checkbox] { width: 18px; height: 18px; flex: none; }
 .conflict-badge { font-size: var(--font-size-xs); color: var(--state-warning); border: 1px solid var(--state-warning); padding: 0 var(--space-2); border-radius: var(--radius-full); }
 
 .palette-card { background: var(--bg-surface); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); width: min(520px, 92vw); overflow: hidden; align-self: flex-start; margin-top: 12vh; }
@@ -679,6 +683,12 @@ body.selecting .dict-card.selected { border-color: var(--border-focus); box-shad
   background: var(--color-gray-800); color: var(--text-on-brand);
   padding: var(--space-2) var(--space-4); border-radius: var(--radius-md);
   font-size: var(--font-size-md); z-index: var(--z-toast); box-shadow: var(--shadow-lg);
+  display: flex; align-items: center; gap: var(--space-3);
+}
+.toast-action {
+  border: 1px solid currentColor; background: transparent; color: inherit;
+  border-radius: var(--radius-sm); padding: var(--space-1) var(--space-2);
+  font-size: var(--font-size-sm); cursor: pointer; white-space: nowrap;
 }
 /* ---- search console / inline candidates / bottom nav / side index ---- */
 :root { --header-h: 56px; }
@@ -708,6 +718,8 @@ body.console-collapsed #search-console #suggest-panel { display: none !important
 #results { scroll-margin-top: var(--header-h); }
 .cluster, .dict-section { scroll-margin-top: calc(var(--header-h) + 96px); }
 #results.results-muted { opacity: .55; transition: opacity var(--motion-duration-fast); }
+.result-more { display: flex; justify-content: center; padding: var(--space-4) 0; }
+.result-more .primary-btn { min-width: 240px; }
 
 #suggest-panel {
   margin: var(--space-2) 0 0; background: var(--bg-surface);
@@ -802,7 +814,14 @@ body.tag-single #tag-all, body.tag-single #tag-invert { display: none; }
   #result-view button { min-height: 44px; }
   .adv-row { align-items: flex-start; }
   #group-select { max-width: 100%; min-width: 0; }
-  .tag-toolbar { flex-wrap: wrap; }
+  /* The toolbar used to share the first row with the tag panel. At 390 px
+     its min-content width collapsed the panel to one chip per line. Give the
+     chips the full row and let the toolbar wrap underneath. */
+  .tag-row { flex-direction: column; align-items: stretch; gap: var(--space-2); }
+  .tag-row .tag-panel { width: 100%; flex: none; }
+  .tag-row .tag-toolbar { width: 100%; justify-content: flex-start; }
+  #tag-chips .chip { height: 44px; }
+  .tag-toolbar .link-btn, #tag-select-mode button { min-height: 44px; }
   .suggest.inline { max-height: 45vh; }
   .suggest:not(.inline) { left: 0; right: 0; }
   #side-index { right: 4px; }

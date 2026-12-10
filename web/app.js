@@ -23,10 +23,13 @@ const state = {
   },
   explore: {
     open: false, rows: [], total: 0, types: {}, offset: 0, limit: 12,
-    page: 0, type: "", q: "", loading: false, error: "", seq: 0, abort: null,
+    page: 0, type: "", q: "", loading: false, error: "", live: false,
+    seq: 0, abort: null,
     returnFocus: null, searchTimer: null, scrollTop: 0,
   },
   results: [],
+  lastResultData: null,
+  resultLimit: 40,
   lastQuery: "",
   searchAbort: null,
   suggestAbort: null,
@@ -498,7 +501,10 @@ async function exportAnki(items, dictId) {
   downloadBlob(blob, filename);
   const notes = r.headers.get("X-Touitsu-Notes");
   const audio = r.headers.get("X-Touitsu-Audio");
-  toast(`已导出 ${notes || body.items.length} 条 Anki 卡片` + (audio ? `（音频 ${audio}）` : ""));
+  const audioNote = audio && audio !== "0"
+    ? `（音频 ${audio}）`
+    : (body.include_audio ? "（所选词条没有可用音频，已按 CSV 导出）" : "");
+  toast(`已导出 ${notes || body.items.length} 条 Anki 卡片${audioNote}`);
 }
 
 function clearContentIndexNote() {
@@ -600,12 +606,27 @@ function playAudio(url) {
   audioEl.src = url;
   audioEl.play().catch(() => toast("音频播放失败"));
 }
-function toast(msg) {
+function toast(msg, action) {
   const t = $("#toast");
-  t.textContent = msg;
+  t.textContent = "";
+  const text = document.createElement("span");
+  text.textContent = msg;
+  t.appendChild(text);
+  let delay = 2200;
+  if (action && action.label && typeof action.fn === "function") {
+    delay = 4200;
+    const btn = document.createElement("button");
+    btn.className = "toast-action";
+    btn.textContent = action.label;
+    btn.onclick = () => {
+      t.classList.add("hidden");
+      action.fn();
+    };
+    t.appendChild(btn);
+  }
   t.classList.remove("hidden");
   clearTimeout(t._timer);
-  t._timer = setTimeout(() => t.classList.add("hidden"), 2200);
+  t._timer = setTimeout(() => t.classList.add("hidden"), delay);
 }
 
 let lastMouse = { x: 0, y: 0 };
@@ -1723,6 +1744,7 @@ function makeRecommendCard(w) {
   if (readingText) {
     const reading = document.createElement("span");
     reading.className = "recommend-card-reading";
+    reading.title = "UniDic 读音与音调，供参考";
     fillRecommendReading(reading, w);
     card.appendChild(reading);
   }
@@ -1788,7 +1810,11 @@ function renderRecommendShelf() {
   if (anki) anki.disabled = !ready || rec.loading || !recommendCards().length;
   if (explore) explore.disabled = !ready || rec.loading || rec.building;
   if (rebuild) {
-    rebuild.classList.toggle("hidden", !(ready && rec.stale) || rec.building);
+    // Keep the rebuild control available after a failed attempt so the user
+    // can retry instead of watching it disappear.
+    rebuild.classList.toggle(
+      "hidden", !(ready && (rec.stale || rec.error)) || rec.building
+    );
     rebuild.disabled = rec.building;
   }
 
@@ -1813,15 +1839,17 @@ function renderRecommendShelf() {
     const note = document.createElement("div");
     note.className = "recommend-note";
     note.textContent = rec.error;
-    const retry = document.createElement("button");
-    retry.className = "link-btn";
-    retry.textContent = rec.stale ? "重建词单" : "准备今日词单";
-    retry.onclick = () => {
-      state.recommend.autoTried = true;
-      startRecommendJob();
-    };
-    note.appendChild(document.createTextNode(" "));
-    note.appendChild(retry);
+    if (hasThesaurusSources()) {
+      const retry = document.createElement("button");
+      retry.className = "link-btn";
+      retry.textContent = rec.stale ? "重建词单" : "准备今日词单";
+      retry.onclick = () => {
+        state.recommend.autoTried = true;
+        startRecommendJob();
+      };
+      note.appendChild(document.createTextNode(" "));
+      note.appendChild(retry);
+    }
     body.appendChild(note);
     return;
   }
@@ -1838,6 +1866,23 @@ function renderRecommendShelf() {
     const note = document.createElement("div");
     note.className = "recommend-note";
     note.textContent = "本机词典还没有足够的词群关系。";
+    body.appendChild(note);
+  }
+  // A failed rebuild used to disappear because the error was only rendered
+  // when there was no previous shelf. Keep it visible next to the old cards.
+  if (rec.error) {
+    const note = document.createElement("div");
+    note.className = "recommend-note danger-link";
+    note.textContent = rec.error;
+    const retry = document.createElement("button");
+    retry.className = "link-btn";
+    retry.textContent = "重试重建";
+    retry.onclick = () => {
+      state.recommend.autoTried = true;
+      startRecommendJob();
+    };
+    note.appendChild(document.createTextNode(" "));
+    note.appendChild(retry);
     body.appendChild(note);
   }
 }
@@ -1867,6 +1912,12 @@ function toggleRecommendShelf(force) {
 function closeRecommendShelf() {
   state.recommendOpen = false;
   renderRecommendShelf();
+}
+
+function hasThesaurusSources() {
+  return state.dicts.some(
+    (d) => d.enabled && (d.tags || []).includes("thesaurus")
+  );
 }
 
 async function loadRecommendations() {
@@ -1916,6 +1967,11 @@ async function loadRecommendations() {
     pollRecommendJob(data.job && data.job.id);
     return;
   }
+  if (!hasThesaurusSources()) {
+    state.recommend.error = "今日词单需要至少一部带「类语」标签的词典；请先导入并启用类语词典。";
+    renderRecommendShelf();
+    return;
+  }
   if (!state.recommend.autoTried) {
     state.recommend.autoTried = true;
     startRecommendJob();
@@ -1935,13 +1991,19 @@ async function startRecommendJob() {
     const r = await fetch("/api/jobs/recommend", { method: "POST" });
     if (r.status === 409) {
       state.recommend.building = false;
-      state.recommend.error = "已有后台任务在运行，稍后再试";
+      const err = await r.json().catch(() => ({}));
+      state.recommend.error = err.detail || "后台任务队列已满，稍后再试";
       renderRecommendShelf();
       return;
     }
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const data = await r.json();
-    state.recommend.job = { id: data.job_id, state: "running", phase: "准备中", percent: 0 };
+    state.recommend.job = {
+      id: data.job_id,
+      state: data.queued ? "queued" : "running",
+      phase: data.queued ? "排队中" : "准备中",
+      percent: 0,
+    };
     renderRecommendShelf();
     pollRecommendJob(data.job_id);
   } catch {
@@ -2059,6 +2121,7 @@ function openExplore(opts = {}) {
     state.explore.page = 0;
     state.explore.scrollTop = 0;
     state.explore.error = "";
+    state.explore.live = false;
   } else if (!state.explore.returnFocus) {
     state.explore.returnFocus = document.activeElement;
   }
@@ -2125,6 +2188,7 @@ async function loadExplorePage(reset) {
     state.explore.offset = 0;
     state.explore.scrollTop = 0;
     state.explore.error = "";
+    state.explore.live = false;
   }
   renderExplore();
   const offset = state.explore.page * state.explore.limit;
@@ -2159,6 +2223,7 @@ async function loadExplorePage(reset) {
   state.explore.rows = rows;
   state.explore.total = Number(data.total) || 0;
   state.explore.types = data.types || {};
+  state.explore.live = !!data.live;
   state.explore.error = "";
   renderExplore();
   const body = $("#explore-body");
@@ -2219,9 +2284,17 @@ function renderExplore() {
   } else if (!rows.length) {
     const note = document.createElement("div");
     note.className = "recommend-note";
-    note.textContent = "没有匹配的词群。";
+    note.textContent = state.explore.type && state.explore.type !== "thesaurus"
+      ? "当前类型下没有匹配的词群。"
+      : "当前词池没有匹配的词群，实时类语查询也没有结果。";
     body.appendChild(note);
   } else {
+    if (state.explore.live) {
+      const note = document.createElement("div");
+      note.className = "recommend-note";
+      note.textContent = "当前词池没有该词，以下为已启用类语词典的实时结果。";
+      body.appendChild(note);
+    }
     rows.forEach((row) => {
       const seed = row.seed || {};
       const wrap = document.createElement("div");
@@ -2789,6 +2862,9 @@ async function doSearch(q, recordOrOpts = true, fromSelectionArg = false) {
     renderTrailPopIfOpen();
   }
   if (!batch && used !== q) $("#query").value = used;
+  // A new query starts with the first screenful; "load more" only grows the
+  // window for the same result set.
+  state.resultLimit = resultPageSize();
   renderResults(data);
   state.results = results;
   state.lastQuery = used;
@@ -2820,15 +2896,55 @@ async function doSearch(q, recordOrOpts = true, fromSelectionArg = false) {
   restoreScrollAfterRender(scrollY, seq);
 }
 
+function resultPageSize() {
+  return (window.TouitsuResultPage && TouitsuResultPage.PAGE_SIZE) || 40;
+}
+function resultPageNext(current, total) {
+  if (window.TouitsuResultPage && TouitsuResultPage.nextLimit) {
+    return TouitsuResultPage.nextLimit(current, total, resultPageSize());
+  }
+  return Math.min(total || 0, current + resultPageSize());
+}
+function visibleResults(results) {
+  const all = Array.isArray(results) ? results : [];
+  if (window.TouitsuResultPage && TouitsuResultPage.prefixByKey) {
+    return TouitsuResultPage.prefixByKey(all, state.resultLimit);
+  }
+  return all.slice(0, state.resultLimit);
+}
+function appendResultMore(all, shown) {
+  if (shown >= all.length) return;
+  const foot = document.createElement("div");
+  foot.className = "result-more";
+  const btn = document.createElement("button");
+  btn.className = "primary-btn";
+  btn.textContent = `加载更多（已显示 ${shown} / ${all.length} 条）`;
+  btn.onclick = () => {
+    // A whole shared word group can push the rendered count past the numeric
+    // limit. Grow from what is actually visible so the next click always
+    // reaches a new key instead of re-rendering the same groups.
+    state.resultLimit = resultPageNext(
+      Math.max(state.resultLimit, shown), all.length
+    );
+    renderResults(state.lastResultData);
+  };
+  foot.appendChild(btn);
+  $("#results").appendChild(foot);
+}
+
 function renderResults(data) {
+  state.lastResultData = data;
+  const allResults = data.results || [];
+  const pageResults = visibleResults(allResults);
   $("#results").innerHTML = "";
   $("#fold-all").textContent = "全部收起";
   if (state.ui.resultView === "graph") {
-    renderGraph(data);
+    renderGraph({ ...data, results: pageResults });
+    appendResultMore(allResults, pageResults.length);
     return;
   }
   if (state.ui.resultView === "cluster") {
-    TouitsuLibrary.clusterResults(data.results).forEach((cl) => {
+    TouitsuLibrary.clusterResults(pageResults).forEach((cl) => {
       const wrap = document.createElement("div");
       wrap.className = "cluster" + (cl.shared ? " shared" : "");
       wrap.dataset.key = cl.key;
@@ -2881,7 +2997,7 @@ function renderResults(data) {
     });
   } else {
     const byDict = new Map();
-    data.results.forEach((r) => {
+    pageResults.forEach((r) => {
       if (!byDict.has(r.dict_id)) byDict.set(r.dict_id, { ...r, entries: [] });
       byDict.get(r.dict_id).entries.push({
         key: r.key, html: r.html, content_snippet: r.content_snippet,
@@ -2899,6 +3015,7 @@ function renderResults(data) {
       idx++;
     });
   }
+  appendResultMore(allResults, pageResults.length);
 }
 
 /* ---- word-level side index (current results only) ---- */
@@ -3051,6 +3168,16 @@ function postEntryScroll(frame, entryId) {
 }
 
 function jumpToResultKey(key) {
+  // The side index covers the full result set. If the target word is beyond
+  // the rendered window, grow the window (and re-render) before scrolling.
+  const all = (state.lastResultData && state.lastResultData.results) || state.results || [];
+  if (all.some((r) => r.key === key) && !visibleResults(all).some((r) => r.key === key)) {
+    const index = all.findIndex((r) => r.key === key);
+    if (index >= 0) {
+      state.resultLimit = Math.max(state.resultLimit + 1, index + 1);
+      renderResults(state.lastResultData || { query: state.lastQuery, results: all });
+    }
+  }
   updateSideIndexActive(key);
   // Let the programmatic scroll settle before auto compact changes the
   // reading line; otherwise a jump can land under the console and the
@@ -3990,7 +4117,16 @@ function renderManager() {
   const wrap = $("#shelves");
   wrap.innerHTML = "";
   const filtered = TouitsuLibrary.filterDicts(state.dicts, state.libFilter);
-  const shelves = TouitsuLibrary.groupDictionaries(filtered, state.tagRegistry, true);
+  const shelves = TouitsuLibrary.groupDictionaries(filtered, state.tagRegistry, true)
+    .filter((shelf) => shelf.dicts.length > 0);
+  if (!shelves.length) {
+    const e = document.createElement("div");
+    e.className = "shelf-empty";
+    e.textContent = state.libFilter ? "没有匹配的词典" : "词典库还没有词典";
+    wrap.appendChild(e);
+    updateBatchBar();
+    return;
+  }
   shelves.forEach((shelf) => {
     const sec = document.createElement("div");
     sec.className = "shelf";
@@ -4019,17 +4155,29 @@ function renderManager() {
     sec.appendChild(head);
     const body = document.createElement("div");
     body.className = "shelf-body" + (collapsed ? " hidden" : "");
-    if (!shelf.dicts.length) {
-      const e = document.createElement("div");
-      e.className = "shelf-empty";
-      e.textContent = "空分类";
-      body.appendChild(e);
-    }
     shelf.dicts.forEach((d) => body.appendChild(makeDictCard(d)));
     sec.appendChild(body);
     wrap.appendChild(sec);
   });
   updateBatchBar();
+}
+
+async function rescanDictionaries() {
+  let r;
+  try {
+    r = await fetch("/api/rescan", { method: "POST" });
+  } catch {
+    toast("重新扫描失败：网络错误");
+    return;
+  }
+  if (!r.ok) {
+    toast("重新扫描失败");
+    return;
+  }
+  await loadDicts();
+  renderManager();
+  rerunIfQuery();
+  toast("已重新扫描词典源");
 }
 
 function makeDictCard(d) {
@@ -4121,8 +4269,26 @@ function makeDictCard(d) {
   if (!d.available) {
     const warn = document.createElement("div");
     warn.className = "card-path danger-link";
-    warn.textContent = "源文件缺失";
+    warn.textContent = "源文件缺失（源词典不会被修改）";
     card.appendChild(warn);
+    const actions = document.createElement("div");
+    actions.className = "card-path";
+    const rescan = document.createElement("button");
+    rescan.className = "link-btn";
+    rescan.textContent = "重新扫描词典源";
+    rescan.onclick = (e) => {
+      e.stopPropagation();
+      rescanDictionaries();
+    };
+    const locate = document.createElement("button");
+    locate.className = "link-btn";
+    locate.textContent = "重新定位…";
+    locate.onclick = (e) => {
+      e.stopPropagation();
+      openAddModal(d.dir || "");
+    };
+    actions.append(rescan, locate);
+    card.appendChild(actions);
   }
   if (card.draggable) {
     const grip = document.createElement("span");
@@ -4454,8 +4620,13 @@ async function batchSet(enabled) {
     body: JSON.stringify({ ids, enabled }),
   });
   if (!r.ok) { toast("批量操作失败"); return; }
-  state.libSelection.clear();
+  // Keep the selection so a disable can be followed immediately by
+  // "启用所选" without re-selecting every card. Drop ids that vanished.
   await loadDicts();
+  const alive = new Set(state.dicts.map((d) => d.id));
+  for (const id of [...state.libSelection]) {
+    if (!alive.has(id)) state.libSelection.delete(id);
+  }
   renderManager();
   rerunIfQuery();
   toast(enabled ? "已启用所选" : "已禁用所选");
@@ -4676,12 +4847,16 @@ async function runSettingsJob(path, body, label) {
     toast((await r.json().catch(() => ({}))).detail || "任务启动失败");
     return;
   }
-  const { job_id } = await r.json();
+  const { job_id, queued } = await r.json();
+  if (queued) toast(`${label}已排队，当前任务结束后自动开始`);
   const el = $("#settings-job");
   const render = (job) => {
     if (!el) return;
-    el.textContent = `${label}：${job.phase || "处理中"} ${Math.round(job.percent || 0)}%` +
-      (job.total ? `（${job.done}/${job.total}）` : "");
+    const stateText = job.state === "queued"
+      ? `排队中${job.queue_position ? `（第 ${job.queue_position} 位）` : ""}`
+      : `${job.phase || "处理中"} ${Math.round(job.percent || 0)}%`;
+    el.textContent = `${label}：${stateText}` +
+      (job.state !== "queued" && job.total ? `（${job.done}/${job.total}）` : "");
   };
   pollJob(job_id, render, (job) => {
     if (el) el.textContent = `${label}：完成`;
@@ -4810,7 +4985,7 @@ function renderSettings() {
       applySuggestMode();
       updateSuggestInputState();
     }),
-    settingsCheckbox(state.ui.selectionReading, "选中文字显示日语读音（UniDic 假名 + 音调）", (v) => {
+    settingsCheckbox(state.ui.selectionReading, "选中文字显示日语读音（UniDic 假名 + 音调；默认开启）", (v) => {
       state.ui.selectionReading = v;
       saveUI();
       if (v) {
@@ -4890,6 +5065,9 @@ function renderSettings() {
   });
   rootNodes.push(settingsButton("添加词典源文件夹…", "link-btn", () => {
     openFolderPicker(async (path) => {
+      if (!window.confirm(
+        "词典源会扫描整个文件夹：其中所有 .mdx 都会被注册并自动启用。继续？"
+      )) return;
       const roots = [...new Set([...(cfg.source_roots || []), path])];
       const r = await fetch("/api/config", {
         method: "POST",
@@ -4897,10 +5075,13 @@ function renderSettings() {
         body: JSON.stringify({ source_roots: roots }),
       });
       if (!r.ok) { toast("添加失败"); return; }
-      state.config = await r.json();
+      const next = await r.json();
+      state.config = next;
+      const added = (next.scanned && next.scanned.added) || 0;
       await loadDicts();
       renderManager();
       renderSettings();
+      toast(added ? `已添加词典源，发现 ${added} 部新词典` : "已添加词典源（没有新词典）");
     });
   }));
   body.appendChild(settingsSection("词典源", rootNodes));
@@ -4908,11 +5089,16 @@ function renderSettings() {
   const unidic = st.unidic || {};
   const deps = st.dependencies || {};
   const backendLabel = unidic.backend || "未检测到";
+  const uniStatus = !unidic.valid
+    ? "未配置或路径无效（可选）"
+    : (unidic.backend
+      ? `可用 · 实际后端：${backendLabel}`
+      : "路径有效，但没有可用的分词后端");
   const uniNodes = [
-    settingHint(`状态：${unidic.valid ? "可用" : "不可用"} · 实际路径：${unidic.path || "未配置"}`),
+    settingHint(`状态：${uniStatus} · 实际路径：${unidic.path || "未配置"}`),
     settingHint(`后端：${backendLabel} · 版本：${unidic.backend_version || "—"} · fugashi：${deps.fugashi ? "已安装" : "未安装"} · MeCab：${deps.mecab ? "已安装" : "未安装"}`),
     ...(unidic.fallback_used
-      ? [settingHint(`已选择 ${unidic.configured_backend}，当前不可用；读音/音调自动回退到 ${unidic.backend}。`)]
+      ? [settingHint(`已选择 ${unidic.configured_backend}，但该后端不可用；读音/音调已回退到 ${unidic.backend}。`)]
       : []),
     settingHint("fugashi 本身就是 MeCab 的 Python 绑定；查询热路径不会启动 mecab 命令行。缺失时基础查词仍可用，读音/音调降级。"),
     settingsLine("分词后端", settingsSelect(
@@ -4944,6 +5130,11 @@ function renderSettings() {
       await refreshSetupStatus();
       renderSettings();
     });
+  }));
+  uniActions.appendChild(settingsButton("重新检测", "link-btn", async () => {
+    await refreshSetupStatus();
+    renderSettings();
+    toast("已重新检测 UniDic 与依赖");
   }));
   uniActions.appendChild(settingsButton("构建全部读音", "link-btn", () => {
     runSettingsJob("/api/jobs/readings", {}, "读音构建");
@@ -5083,7 +5274,12 @@ async function maybeShowSetup() {
   if (st) {
     const uni = st.unidic || {};
     const deps = st.dependencies || {};
-    status.textContent = `当前词典 ${st.dictionaries.total} 部 · UniDic ${uni.valid ? "可用" : "未配置（可选）"}（${uni.backend || "无后端"}）· fugashi ${deps.fugashi ? "已安装" : "未安装（可选）"} · MeCab ${deps.mecab ? "已安装" : "未安装（可选）"}`;
+    const uniState = !uni.valid
+      ? "未配置（可选）"
+      : (uni.backend
+        ? `可用（实际后端：${uni.backend}${uni.fallback_used ? `，已从 ${uni.configured_backend} 回退` : ""}）`
+        : "路径有效，但未检测到可用后端");
+    status.textContent = `当前词典 ${st.dictionaries.total} 部 · UniDic ${uniState} · fugashi ${deps.fugashi ? "已安装" : "未安装（可选）"} · MeCab ${deps.mecab ? "已安装" : "未安装（可选）"}`;
   }
   $("#setup-modal").classList.remove("hidden");
 }
@@ -5103,8 +5299,15 @@ $("#setup-add").onclick = () => {
 /* ---- hot-add modal (single entry) ---- */
 
 /* ---- hot-add modal (single entry) ---- */
-function openAddModal() {
+function openAddModal(initialPath) {
   $("#add-modal").classList.remove("hidden");
+  // Source-root registration scans the whole folder, so it must be an
+  // explicit choice every time (the old checked default surprised users).
+  $("#add-source-root").checked = false;
+  $("#add-source-warning").classList.add("hidden");
+  if (typeof initialPath === "string" && initialPath) {
+    $("#add-path").value = initialPath;
+  }
   $("#add-path").focus();
 }
 function closeAddModal() {
@@ -5112,6 +5315,7 @@ function closeAddModal() {
   state.addPreview = null;
   state.addFolder = "";
   $("#add-preview").innerHTML = "";
+  $("#add-batch").classList.add("hidden");
   $("#add-error").classList.add("hidden");
   $("#add-import").disabled = true;
 }
@@ -5138,6 +5342,28 @@ async function scanAdd() {
   state.addFolder = data.folder;
   renderAddPreview();
 }
+function addPreviewBoxes() {
+  return [...document.querySelectorAll("#add-preview input[type=checkbox]")];
+}
+function updateAddBatch() {
+  const boxes = addPreviewBoxes();
+  const checked = boxes.filter((b) => b.checked).length;
+  const batch = $("#add-batch");
+  if (batch) batch.classList.toggle("hidden", !boxes.length);
+  const count = $("#add-selected-count");
+  if (count) count.textContent = `已选 ${checked} / ${boxes.length} 部`;
+  $("#add-import").disabled = checked === 0;
+}
+function setAddSelection(mode) {
+  addPreviewBoxes().forEach((box) => {
+    const item = state.addPreview[+box.dataset.idx] || {};
+    if (mode === "all") box.checked = true;
+    else if (mode === "none") box.checked = false;
+    else if (mode === "new") box.checked = !item.conflict;
+    else if (mode === "invert") box.checked = !box.checked;
+  });
+  updateAddBatch();
+}
 function renderAddPreview() {
   const box = $("#add-preview");
   box.innerHTML = "";
@@ -5148,6 +5374,7 @@ function renderAddPreview() {
     cb.type = "checkbox";
     cb.checked = !item.conflict;
     cb.dataset.idx = idx;
+    cb.onchange = updateAddBatch;
     row.appendChild(cb);
     const nm = document.createElement("span");
     nm.className = "name";
@@ -5176,7 +5403,7 @@ function renderAddPreview() {
     }
     box.appendChild(row);
   });
-  $("#add-import").disabled = state.addPreview.length === 0;
+  updateAddBatch();
 }
 async function importAdd() {
   const boxes = [...document.querySelectorAll("#add-preview input[type=checkbox]")];
@@ -5207,7 +5434,15 @@ async function importAdd() {
   }
   const res = await r.json();
   let sourceWarning = "";
-  if ($("#add-source-root").checked && state.addFolder) {
+  const addSourceRoot = $("#add-source-root").checked;
+  if (addSourceRoot && state.addFolder) {
+    const unselected = Math.max(0, (state.addPreview || []).length - items.length);
+    if (unselected > 0 && !window.confirm(
+      `“加入词典源”会扫描整个文件夹，未勾选的 ${unselected} 部词典也会被注册。继续？`
+    )) {
+      sourceWarning = "；已取消加入词典源";
+      return finishImport();
+    }
     const roots = [...new Set([...(state.config.source_roots || []), state.addFolder])];
     try {
       const cr = await fetch("/api/config", {
@@ -5221,45 +5456,63 @@ async function importAdd() {
       } else {
         const cfg = await cr.json();
         state.config = cfg;
+        const added = (cfg.scanned && cfg.scanned.added) || 0;
+        if (added) sourceWarning = `；词典源新增 ${added} 部`;
         if (cfg.warnings && cfg.warnings.length) {
-          sourceWarning = "；" + cfg.warnings.join("；");
+          sourceWarning += "；" + cfg.warnings.join("；");
         }
       }
     } catch {
       sourceWarning = "；未能加入词典源（网络错误）";
     }
   }
-  closeAddModal();
-  await loadDicts();
-  renderManager();
-  toast(`导入 ${res.imported} 部，跳过 ${res.skipped}，覆盖 ${res.overwritten}${sourceWarning}`);
-  if (res.ids && res.ids.length) {
-    fetch("/api/jobs/index", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ids: res.ids }),
-    }).then(async (jr) => {
-      if (!jr.ok) {
-        toast("索引启动失败，可在设置中重试");
-        return;
+  const finishImport = async () => {
+    closeAddModal();
+    await loadDicts();
+    renderManager();
+    toast(
+      `导入 ${res.imported} 部，跳过 ${res.skipped}，覆盖 ${res.overwritten}${sourceWarning}`,
+      { label: "去查词", fn: () => switchTab("search") }
+    );
+    (res.ids || []).forEach((id) => {
+      const card = document.querySelector(`.dict-card[data-id="${id}"]`);
+      if (card) {
+        card.classList.add("hot-added");
+        setTimeout(() => card.classList.remove("hot-added"), 1600);
       }
-      toast("索引任务已启动（设置中可查看进度）");
-    }).catch(() => toast("索引启动失败，可在设置中重试"));
-  }
-  (res.ids || []).forEach((id) => {
-    const c = document.querySelector(`.dict-card[data-id="${id}"]`);
-    if (c) {
-      c.classList.add("hot-added");
-      setTimeout(() => c.classList.remove("hot-added"), 1600);
+    });
+    if (res.ids && res.ids.length) {
+      fetch("/api/jobs/index", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids: res.ids }),
+      }).then(async (jr) => {
+        if (!jr.ok) {
+          toast("索引启动失败，可在设置中重试");
+          return;
+        }
+        const data = await jr.json().catch(() => ({}));
+        toast(data.queued ? "索引任务已排队（设置中可查看进度）" : "索引任务已启动（设置中可查看进度）");
+      }).catch(() => toast("索引启动失败，可在设置中重试"));
     }
-  });
+  };
+  return finishImport();
 }
 
-$("#btn-add-dict").onclick = openAddModal;
+$("#btn-add-dict").onclick = () => openAddModal();
 $("#add-close").onclick = closeAddModal;
 $("#add-browse").onclick = () => openFolderPicker((path) => { $("#add-path").value = path; }, $("#add-path").value.trim());
 $("#add-scan").onclick = scanAdd;
 $("#add-import").onclick = importAdd;
+$("#add-select-all").onclick = () => setAddSelection("all");
+$("#add-select-none").onclick = () => setAddSelection("none");
+$("#add-select-new").onclick = () => setAddSelection("new");
+$("#add-select-invert").onclick = () => setAddSelection("invert");
+$("#add-source-root").onchange = () => {
+  $("#add-source-warning").classList.toggle(
+    "hidden", !$("#add-source-root").checked
+  );
+};
 $("#add-path").addEventListener("keydown", (e) => {
   if (e.key === "Enter") scanAdd();
 });

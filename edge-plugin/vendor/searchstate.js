@@ -27,7 +27,10 @@
       consoleCollapsed: false,
       autoSearch: false,
       inlineSuggest: false,
-      selectionReading: false,
+      // Reading/pitch on selection is the product's most distinctive
+      // interaction. New users should see it without hunting through
+      // settings; it degrades to a lookup bubble when UniDic is absent.
+      selectionReading: true,
       pitchMode: "inflected",
       suggestExpanded: true,
       sideIndexCollapsed: false,
@@ -86,7 +89,8 @@
       consoleCollapsed: raw.consoleCollapsed === true,
       autoSearch: raw.autoSearch === true,
       inlineSuggest: raw.inlineSuggest === true,
-      selectionReading: raw.selectionReading === true,
+      selectionReading: typeof raw.selectionReading === "boolean"
+        ? raw.selectionReading : base.selectionReading,
       pitchMode: PITCH_MODES.indexOf(raw.pitchMode) >= 0
         ? raw.pitchMode : "inflected",
       suggestExpanded: raw.suggestExpanded !== false,
