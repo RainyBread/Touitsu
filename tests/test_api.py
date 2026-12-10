@@ -453,3 +453,49 @@ def test_peek_is_not_heavy_guarded(client):
         "/api/peek", params={"q": "猫"}, headers={"Sec-Fetch-Site": "cross-site"}
     )
     assert r.status_code == 200
+
+
+def test_suggest_orders_deinflections_by_coverage(tmp_path):
+    root = tmp_path / "dicts"
+    root.mkdir()
+    forms = ["食べた", "食べます", "食べなかった", "食べさせられなかった"]
+    for i in range(7):
+        d = root / f"D{i}"
+        d.mkdir()
+        with open(d / f"D{i}.mdx", "wb") as f:
+            MDictWriter({"食べる": "eat"}, title=f"D{i}", description="").write(f)
+    d = root / "Rare"
+    d.mkdir()
+    with open(d / "Rare.mdx", "wb") as f:
+        MDictWriter(
+            {"食べる": "eat", "食ぶ": "rare"}, title="Rare", description=""
+        ).write(f)
+    app = create_app(data_dir=tmp_path / "data", source_dirs=[str(root)])
+    client = TestClient(app, client=("127.0.0.1", 12345))
+    for query in forms:
+        items = client.get("/api/suggest", params={"q": query}).json()["items"]
+        deinflected = [item for item in items if item["kind"] == "deinflect"]
+        assert deinflected, query
+        assert deinflected[0]["key"] == "食べる", (query, deinflected[:5])
+        assert deinflected[0]["dict_count"] == 8
+    # Direct Enter (no suggestion click) must also resolve the base lemma in
+    # every dictionary, not a longer derived form that happens to exist.
+    lookup = client.get(
+        "/api/lookup", params={"q": "食べさせられなかった"}
+    ).json()
+    assert len(lookup["results"]) == 8
+    assert all(r["key"] == "食べる" for r in lookup["results"])
+
+
+def test_setup_status_auto_backend_is_not_a_fallback(client, monkeypatch):
+    from touitsu.api import server as server_mod
+
+    monkeypatch.setattr(
+        server_mod.tokenizer,
+        "available_backends",
+        lambda: {"fugashi": True, "mecab": False},
+    )
+    st = client.get("/api/setup/status").json()
+    assert st["unidic"]["backend"] == "fugashi"
+    assert st["unidic"]["configured_backend"] == "auto"
+    assert st["unidic"]["fallback_used"] is False

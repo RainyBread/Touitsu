@@ -453,6 +453,11 @@ def build_pool(
     candidates: list[dict] = []
     seen_candidates: set[str] = set()
     total_candidates = 0
+    # Prefer seeds that appear in several enabled dictionaries. The pool used
+    # to sample raw headwords uniformly, which let rare/archaic entries from a
+    # single dictionary dominate a daily shelf. The floor scales with the
+    # library size and disappears when frequency.db is absent.
+    seed_coverage_floor = max(1, round(len(dicts) * 0.2))
     for d in sources:
         try:
             db = ensure_key_index(d["mdx_path"], str(index_dir))
@@ -466,10 +471,17 @@ def build_pool(
                 continue
             if not pos_filter.allowed(key):
                 continue
+            coverage = _coverage_for(freq_con, kn)
+            # 0 also means "not present in a stale frequency.db"; only filter
+            # known sub-threshold coverage so an outdated index cannot empty
+            # the whole pool.
+            if coverage is not None and 0 < coverage < seed_coverage_floor:
+                continue
             seen_candidates.add(kn)
             candidates.append({
                 "key": key, "norm": kn, "dict": d,
                 "type": _source_type(d) or _dict_tag(d),
+                "coverage": coverage,
             })
             total_candidates += 1
 
@@ -618,7 +630,7 @@ def build_pool(
             "dict_id": source_d["id"],
             "tag": cand["type"],
             "grp": _dict_group(source_d),
-            "coverage": _coverage_for(freq_con, cand["norm"]),
+            "coverage": cand.get("coverage"),
             "reading": _reading_for(source_con, cache_con, cand["key"]),
             "fanout": fanout,
             "relations": ordered,
@@ -635,7 +647,12 @@ def build_pool(
     for seed in seeds.values():
         by_type.setdefault(seed["tag"], []).append(seed)
     for rows in by_type.values():
-        rows.sort(key=lambda s: _digest("pool", s["word_norm"]))
+        # Within a source type, surface the words shared by more dictionaries
+        # first; the digest keeps the order stable across rebuilds.
+        rows.sort(key=lambda s: (
+            -int(s.get("coverage") or 0),
+            _digest("pool", s["word_norm"]),
+        ))
     seed_rows: list[dict] = []
     types = [t for t in _SOURCE_TYPES if by_type.get(t)]
     while types and len(seed_rows) < MAX_SEEDS:

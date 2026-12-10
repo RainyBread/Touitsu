@@ -61,3 +61,62 @@ def test_jobs_list_api(tmp_path):
     app = _app(tmp_path)
     client = TestClient(app, client=("127.0.0.1", 12345))
     assert client.get("/api/jobs").json() == []
+
+
+def test_same_resource_jobs_queue_instead_of_failing():
+    import threading
+
+    mgr = JobManager(max_concurrent=2)
+    order = []
+    gate = threading.Event()
+
+    def make(tag):
+        def fn(progress, cancel):
+            order.append((tag, "start"))
+            progress(tag, 0, 1, 0.0)
+            if tag == "a":
+                gate.wait(2)
+            order.append((tag, "end"))
+            return tag
+        return fn
+
+    first = mgr.start("a", "a", make("a"), resource="r")
+    second = mgr.start("b", "b", make("b"), resource="r")
+    assert mgr.get(first)["state"] == "running"
+    assert mgr.get(second)["state"] == "queued"
+    gate.set()
+    for _ in range(100):
+        if mgr.get(first)["state"] == "done" and mgr.get(second)["state"] == "done":
+            break
+        time.sleep(0.02)
+    assert mgr.get(first)["state"] == "done"
+    assert mgr.get(second)["state"] == "done"
+    assert order == [("a", "start"), ("a", "end"), ("b", "start"), ("b", "end")]
+
+
+def test_cancelling_a_queued_job_removes_it():
+    import threading
+
+    mgr = JobManager(max_concurrent=2)
+    gate = threading.Event()
+    ran = []
+
+    def blocker(progress, cancel):
+        gate.wait(2)
+        return "a"
+
+    def queued(progress, cancel):
+        ran.append("b")
+        return "b"
+
+    first = mgr.start("a", "a", blocker, resource="r")
+    second = mgr.start("b", "b", queued, resource="r")
+    assert mgr.cancel(second)
+    assert mgr.get(second)["state"] == "cancelled"
+    gate.set()
+    for _ in range(100):
+        if mgr.get(first)["state"] == "done":
+            break
+        time.sleep(0.02)
+    assert mgr.get(first)["state"] == "done"
+    assert ran == []

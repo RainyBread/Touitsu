@@ -10,6 +10,7 @@ import secrets
 import sqlite3
 import sys
 import threading
+from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -501,6 +502,12 @@ def create_app(
             SESSION_COOKIE,
             sid,
             max_age=network.SESSION_TTL_SECONDS,
+            # Max-Age alone is enough for modern browsers, but some Edge
+            # restart/session-restore paths only keep cookies that also carry
+            # an explicit Expires attribute.
+            expires=datetime.now(timezone.utc) + timedelta(
+                seconds=network.SESSION_TTL_SECONDS
+            ),
             httponly=True,
             samesite="strict",
             path="/",
@@ -655,9 +662,19 @@ def create_app(
             )
         except ValueError as e:
             raise HTTPException(400, str(e))
+        before_ids = {d["id"] for d in get_dicts()}
         app.state.source_dirs = cfg["source_roots"]
-        catalog.scan_catalog(app.state.source_dirs, catalog_db)
-        return {**cfg, "warnings": warnings}
+        rows = catalog.scan_catalog(app.state.source_dirs, catalog_db)
+        added = [d for d in rows if d["id"] not in before_ids]
+        return {
+            **cfg,
+            "warnings": warnings,
+            "scanned": {
+                "added": len(added),
+                "total": len(rows),
+                "names": [d["name"] for d in added[:20]],
+            },
+        }
 
     @app.get("/api/info/{dict_id}")
     def api_info(dict_id: str):
@@ -769,6 +786,14 @@ def create_app(
             configured_backend if configured_backend in available
             else (available[0] if available else None)
         )
+        # "auto" is a preference, not a backend. The old comparison made
+        # auto+fugashi look like a failed fallback and the settings pane said
+        # "已选择 auto，当前不可用" while the backend was working.
+        fallback_used = (
+            bool(actual_backend)
+            and configured_backend not in (None, "", "auto")
+            and configured_backend not in available
+        )
         dicts = get_dicts()
         indexes = [_index_info(d) for d in dicts]
         roots = []
@@ -790,7 +815,7 @@ def create_app(
                 "fugashi": fugashi,
                 "backend": actual_backend,
                 "configured_backend": configured_backend,
-                "fallback_used": actual_backend != configured_backend,
+                "fallback_used": fallback_used,
                 "backend_version": tokenizer.backend_version(actual_backend),
                 "mecab_version": tokenizer.mecab_version(),
             },
@@ -854,11 +879,13 @@ def create_app(
         if cancel.is_set():
             raise jobs.JobCancelled()
 
-    def start_job_or_409(kind: str, title: str, runner):
+    def start_job(kind: str, title: str, runner, resource: str | None = None):
         try:
-            return {"job_id": app.state.jobs.start(kind, title, runner)}
+            job_id = app.state.jobs.start(kind, title, runner, resource=resource)
         except RuntimeError as exc:
             raise HTTPException(409, str(exc))
+        job = app.state.jobs.get(job_id) or {}
+        return {"job_id": job_id, "queued": job.get("state") == "queued"}
 
     @app.post("/api/jobs/repair/diagnose/{dict_id}")
     def api_job_diagnose(dict_id: str):
@@ -873,7 +900,7 @@ def create_app(
                 cancel=lambda: check_cancel(cancel),
             )
 
-        return start_job_or_409("repair-diagnose", f"诊断：{d['name']}", runner)
+        return start_job("repair-diagnose", f"诊断：{d['name']}", runner, resource="repair")
 
     @app.post("/api/jobs/repair/{dict_id}")
     def api_job_repair(dict_id: str, body: RepairJobRequest):
@@ -889,7 +916,7 @@ def create_app(
                 allow_large=body.allow_large,
             )
 
-        return start_job_or_409("repair", f"修复：{d['name']}", runner)
+        return start_job("repair", f"修复：{d['name']}", runner, resource="repair")
 
     @app.post("/api/jobs/index")
     def api_job_index(body: IndexJobRequest):
@@ -916,7 +943,7 @@ def create_app(
                 out.append({"dict_id": d["id"], "path": str(path)})
             return {"indexed": out}
 
-        return start_job_or_409("index", "建立词典索引", runner)
+        return start_job("index", "建立词典索引", runner, resource="index")
 
     @app.post("/api/jobs/readings")
     def api_job_readings(body: ReadingJobRequest):
@@ -945,7 +972,7 @@ def create_app(
             progress("完成", len(selected), len(selected), 100.0)
             return {"readings": out}
 
-        return start_job_or_409("readings", "建立读音索引", runner)
+        return start_job("readings", "建立读音索引", runner, resource="readings")
 
     @app.post("/api/jobs/frequency")
     def api_job_frequency():
@@ -958,7 +985,7 @@ def create_app(
             progress("完成", 1, 1, 100.0)
             return stats
 
-        return start_job_or_409("frequency", "重建收录度索引", runner)
+        return start_job("frequency", "重建收录度索引", runner, resource="frequency")
 
     @app.post("/api/jobs/frequency/import")
     def api_job_import_corpus(body: CorpusJobRequest):
@@ -971,7 +998,7 @@ def create_app(
             progress("完成", 1, 1, 100.0)
             return stats
 
-        return start_job_or_409("frequency-corpus", "导入语料词频", runner)
+        return start_job("frequency-corpus", "导入语料词频", runner, resource="frequency")
 
     @app.post("/api/jobs/content")
     def api_job_content(body: ContentJobRequest):
@@ -991,7 +1018,7 @@ def create_app(
                 cancel=lambda: check_cancel(cancel),
             )
 
-        return start_job_or_409("content", "建立正文索引", runner)
+        return start_job("content", "建立正文索引", runner, resource="content")
 
     @app.post("/api/jobs/recommend")
     def api_job_recommend():
@@ -1005,12 +1032,12 @@ def create_app(
                 backend=config.resolve_unidic_backend(config_path),
             )
 
-        return start_job_or_409("recommend", "准备今日词单", runner)
+        return start_job("recommend", "准备今日词单", runner, resource="recommend")
 
     def recommend_active_job():
-        active = app.state.jobs.active()
-        if active and active.get("kind") == "recommend":
-            return active
+        for job in app.state.jobs.list(active_only=True):
+            if job.get("kind") == "recommend":
+                return job
         return None
 
     @lru_cache(maxsize=64)
@@ -1155,7 +1182,7 @@ def create_app(
         # The daily pool is a sample. When a word/reading is not in it, ask
         # the enabled thesaurus dictionaries directly so kana queries
         # (e.g. せつない → 切ない) still get a real word group.
-        if (q.strip() and len(q.strip()) >= 2
+        if (q.strip()
                 and data.get("total", 0) == 0
                 and (not type or type == "thesaurus")):
             try:
@@ -1171,6 +1198,7 @@ def create_app(
             if live_rows:
                 data["total"] = len(live_rows)
                 data["rows"] = live_rows[offset:offset + limit]
+                data["live"] = True
                 types = dict(data.get("types") or {})
                 types["thesaurus"] = max(
                     types.get("thesaurus", 0), len(live_rows)
@@ -1546,7 +1574,7 @@ def create_app(
         best: dict[str, dict] = {}
         errors = []
 
-        def add(key, kind, d, trace=None):
+        def add(key, kind, d, trace=None, deinflect_rank=None):
             if not key:
                 return
             item = best.get(key)
@@ -1555,13 +1583,20 @@ def create_app(
                     "key": key, "kind": kind, "trace": trace,
                     "dict_name": d["name"], "dict_ids": {d["id"]},
                     "priority": d.get("priority", 0),
+                    "deinflect_rank": deinflect_rank,
                 }
                 return
             item["dict_ids"].add(d["id"])
+            if kind == "deinflect" and item["kind"] == "deinflect":
+                if deinflect_rank is not None:
+                    item["deinflect_rank"] = min(
+                        item.get("deinflect_rank", 10**6), deinflect_rank
+                    )
             if ranks[kind] < ranks[item["kind"]]:
                 item["kind"] = kind
                 item["trace"] = trace
                 item["dict_name"] = d["name"]
+                item["deinflect_rank"] = deinflect_rank
 
         # All deinflect candidates are resolved in one indexed query per
         # dictionary. The previous [1:6] slice missed correct forms such as
@@ -1578,8 +1613,8 @@ def create_app(
                 if all(c["word"] != lemma for c in candidates):
                     candidates.append({"word": lemma, "trace": ["UniDic 词形还原"]})
         candidate_by_norm = {}
-        for cand in candidates:
-            candidate_by_norm.setdefault(norm_key(cand["word"]), cand)
+        for rank, cand in enumerate(candidates):
+            candidate_by_norm.setdefault(norm_key(cand["word"]), (rank, cand))
         for d in targets:
             try:
                 db = ensure_key_index(d["mdx_path"], str(index_dir))
@@ -1596,9 +1631,10 @@ def create_app(
                         str(index_dir),
                         limit=max(200, len(candidates) * 8),
                     ):
-                        cand = candidate_by_norm.get(norm_key(key))
-                        if cand:
-                            add(key, "deinflect", d, cand["trace"])
+                        match = candidate_by_norm.get(norm_key(key))
+                        if match:
+                            rank, cand = match
+                            add(key, "deinflect", d, cand["trace"], rank)
                 for key in lookup.lookup_prefix(d["mdx_path"], q, str(index_dir), 8):
                     add(key, "prefix", d)
             except Exception as exc:
@@ -1610,19 +1646,40 @@ def create_app(
 
         def item_key(item):
             hit = corpus.get(norm_key(item["key"])) if corpus_sort else None
+            kind_rank = ranks[item["kind"]]
+            if item["kind"] == "deinflect":
+                # A lemma found in more enabled dictionaries is the safer
+                # reading of an ambiguous surface (食べます → 食べる, not
+                # 食ぶ). Deinflect order is the tie-breaker when coverage is
+                # equal, so the standard chain still wins.
+                coverage = -len(item["dict_ids"])
+                chain = item.get("deinflect_rank", 10**6)
+                if corpus_sort:
+                    return (
+                        kind_rank, coverage, chain,
+                        0 if hit else 1,
+                        int(hit.get("rank") or 10**9) if hit else 10**9,
+                        -int(hit.get("count") or 0) if hit else 0,
+                        len(item["key"]), item["priority"], item["key"],
+                    )
+                return (
+                    kind_rank, coverage, chain,
+                    len(item["key"]), item["priority"], item["key"],
+                )
             if corpus_sort:
                 return (
-                    ranks[item["kind"]],
+                    kind_rank,
                     0 if hit else 1,
                     int(hit.get("rank") or 10**9) if hit else 10**9,
                     -int(hit.get("count") or 0) if hit else 0,
                     len(item["key"]), item["priority"], item["key"],
                 )
-            return (ranks[item["kind"]], len(item["key"]), item["priority"], item["key"])
+            return (kind_rank, len(item["key"]), item["priority"], item["key"])
 
         items = sorted(best.values(), key=item_key)[:limit]
         for item in items:
             item["dict_count"] = len(item.pop("dict_ids"))
+            item.pop("deinflect_rank", None)
             hit = corpus.get(norm_key(item["key"])) if corpus_sort else None
             item["corpus_count"] = int(hit.get("count") or 0) if hit else 0
             item["corpus_rank"] = hit.get("rank") if hit else None

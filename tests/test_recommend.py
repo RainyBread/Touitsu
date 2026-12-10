@@ -298,3 +298,30 @@ def test_build_requires_thesaurus(tmp_path):
         assert "类语词典" in str(exc)
     else:
         raise AssertionError("build should have failed without a thesaurus dictionary")
+
+
+def test_explore_live_fallback_accepts_single_character_query(tmp_path):
+    app, client, data_dir = _make_app(tmp_path)
+    recommend.build_pool(
+        data_dir, data_dir / "index", data_dir / "catalog.db"
+    )
+    # A thesaurus added after the pool was built: the word is not in the pool,
+    # so only the live path can answer. One-character queries used to be
+    # excluded by a len >= 2 guard, which made 猫 return zero rows.
+    second = tmp_path / "dicts" / "猫類語"
+    second.mkdir(parents=True)
+    targets = ["ねこ", "小猫", "子猫", "野良猫", "飼い猫", "猫科"]
+    entries = {
+        "猫": " / ".join(f'<a href="entry://{t}">{t}</a>' for t in targets),
+    }
+    for word in targets:
+        entries[word] = word + " の説明"
+    with open(second / "猫類語.mdx", "wb") as f:
+        MDictWriter(entries, title="猫類語", description="").write(f)
+    client.post("/api/rescan")
+    live = client.get(
+        "/api/recommend/explore", params={"q": "猫", "limit": 12}
+    ).json()
+    assert live["live"] is True
+    assert live["total"] >= 1
+    assert live["rows"][0]["seed"]["word"] == "猫"

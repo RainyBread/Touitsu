@@ -260,26 +260,57 @@ _A_ROW_TO_U = {
 _E_ROW = set("けげせぜてでねへべぺめれ")
 
 
-def _causative_base(word: str) -> tuple[str, str] | None:
-    """Disambiguate させる/させられる by the stem's final kana.
+_CAUSATIVE_AUX_TAILS = (
+    "ませんでした", "ません", "ました", "ます", "なかった", "た", "て",
+    "れば", "たら", "たり",
+)
 
-    Godan causative stems end in an a-row kana (書か+せる)；ichidan stems
-    end in an e-row kana (食べ+させる). This is a small, high-value heuristic.
-    """
+
+def _causative_direct(word: str) -> tuple[str, str] | None:
+    """Match a causative/passive suffix directly at ``word``'s end."""
     for suffix in (
         "させられる", "させられた", "させる", "させた",
         "させます", "させました", "させません", "させませんでした",
         "せられる", "せられた", "せる", "せた",
         "せます", "せました", "せません",
+        # Bare stems left after stripping a tense/negative auxiliary.
+        "させられ", "させ", "せられ", "せ",
     ):
         if not word.endswith(suffix) or len(word) <= len(suffix):
             continue
         prefix = word[: -len(suffix)]
+        # A bare せ after さ is する's causative stem, not a godan-す stem
+        # (させなかった must not become す).
+        if suffix == "せ" and len(prefix) < 2:
+            continue
         last = prefix[-1]
         if last in _A_ROW_TO_U:
             return prefix[:-1] + _A_ROW_TO_U[last], suffix
         if last in _E_ROW:
             return prefix + "る", suffix
+    return None
+
+
+def _causative_base(word: str) -> tuple[str, str] | None:
+    """Disambiguate させる/させられる by the stem's final kana.
+
+    Godan causative stems end in an a-row kana (書か+せる)；ichidan stems
+    end in an e-row kana (食べ+させる). This is a small, high-value heuristic.
+
+    The auxiliary chain after the causative (なかった, ませんでした, て, …)
+    is stripped first so 食べさせられなかった resolves to 食べる as a
+    tier-0 candidate, not only the shorter 食べさせられた form.
+    """
+    direct = _causative_direct(word)
+    if direct:
+        return direct
+    for tail in _CAUSATIVE_AUX_TAILS:
+        if not word.endswith(tail) or len(word) <= len(tail):
+            continue
+        direct = _causative_direct(word[: -len(tail)])
+        if direct:
+            base, matched = direct
+            return base, matched + tail
     return None
 
 
@@ -358,6 +389,34 @@ def deinflect(word: str, max_depth: int = 4, limit: int = 60) -> list[dict]:
         key=lambda r: (
             r["_tier"], r["_depth"], -r["_suffix"], r["_priority"], len(r["word"])
         ),
-    )[: max(0, limit - 1)]
+    )
+    rest = _prefer_polite_ichidan(rest, normalized)
+    rest = rest[: max(0, limit - 1)]
     cleaned = [head] + [{"word": r["word"], "trace": r["trace"]} for r in rest]
     return cleaned
+
+
+def _prefer_polite_ichidan(candidates: list[dict], original: str) -> list[dict]:
+    """Keep ambiguous godan potential-polite forms behind ichidan polite forms.
+
+    ``食べます`` is both ichidan 食べる + ます and a godan-ぶ potential form
+    (食ぶ + べます). The suffix rules cannot know which reading is intended, but
+    the ichidan hypothesis is far more common for an e-row stem. Move only the
+    potential-form hypotheses down; ordinary godan polite forms such as
+    書きます→書く stay where their longer suffix put them.
+    """
+    polite = ("ます", "ました", "ません", "ませんでした", "ましょう")
+    if not original.endswith(polite):
+        return candidates
+
+    def is_potential(cand: dict) -> bool:
+        return any("可能" in step for step in cand.get("trace", []))
+
+    if not any(is_potential(c) for c in candidates):
+        return candidates
+    if not any(not is_potential(c) for c in candidates):
+        return candidates
+    # Stable partition: ordinary hypotheses first, potential forms last.
+    return [c for c in candidates if not is_potential(c)] + [
+        c for c in candidates if is_potential(c)
+    ]
