@@ -142,6 +142,10 @@ for _u, _a, _i, _e, _o in _GODAN:
     _add(_i + "にくい", _u, f"五段{_u}にくい", 2, 84)
 
 # ---- ichidan ----
+# Ichidan stems end in an i/e-row kana (食べ, 見, 起き); an a-row stem
+# before the same suffix is the godan negative/causative stem (書か, 話さ).
+# Remember these suffixes so deinflect() can reject that class mismatch.
+_ICHIDAN_SUFFIXES: set[str] = set()
 for _s, _r, _name, _tier, _pri in [
     ("ます", "る", "一段ます", 1, 10),
     ("ません", "る", "一段ません", 1, 11),
@@ -179,6 +183,7 @@ for _s, _r, _name, _tier, _pri in [
     ("にくい", "る", "一段にくい", 2, 84),
 ]:
     _add(_s, _r, _name, _tier, _pri)
+    _ICHIDAN_SUFFIXES.add(_s)
 
 # ---- suru ----
 for _s, _name, _pri in [
@@ -258,6 +263,25 @@ _A_ROW_TO_U = {
     "は": "ふ", "ば": "ぶ", "ま": "む", "ら": "る", "わ": "う",
 }
 _E_ROW = set("けげせぜてでねへべぺめれ")
+
+# Sound-change endings belong to a lexical verb stem. They must not be
+# applied inside an auxiliary/adjectival chain: なかった is ない + た, not a
+# godan う past, so 食べさせなかった must never yield 食べさせなかう.
+_GODAN_SOUND_CHANGE = set(_TA.values()) | set(_TE.values())
+_AUXILIARY_CHAIN_ENDINGS = (
+    "ませんでした", "ません", "ました", "ます",
+    "なかった", "なくて", "ないで",
+    "でした", "だった", "かった", "くなかった",
+    "じゃなかった", "ではなかった",
+)
+
+
+def _inside_auxiliary_chain(word: str, suffix: str) -> bool:
+    """True when ``suffix`` sits inside a longer auxiliary ending."""
+    return any(
+        len(aux) > len(suffix) and aux.endswith(suffix) and word.endswith(aux)
+        for aux in _AUXILIARY_CHAIN_ENDINGS
+    )
 
 
 _CAUSATIVE_AUX_TAILS = (
@@ -359,8 +383,30 @@ def deinflect(word: str, max_depth: int = 4, limit: int = 60) -> list[dict]:
             for suffix, repl, reason, tier, priority, min_stem in _RULES:
                 if not current.endswith(suffix):
                     continue
+                # A sound-change ending (った/いた/…/って) belongs to a verb
+                # stem, never to an auxiliary/adjectival chain. Likewise the
+                # generic ichidan た/て must not be peeled off inside なかった,
+                # なくて, でした, ….
+                if suffix in _GODAN_SOUND_CHANGE and _inside_auxiliary_chain(
+                    current, suffix
+                ):
+                    continue
+                if suffix in ("た", "て") and (
+                    _inside_auxiliary_chain(current, suffix)
+                    or any(
+                        current.endswith(other) and len(other) > len(suffix)
+                        for other in _GODAN_SOUND_CHANGE
+                    )
+                ):
+                    continue
                 stem = current[: -len(suffix)]
                 if len(stem) < min_stem:
+                    continue
+                if (
+                    suffix in _ICHIDAN_SUFFIXES
+                    and stem
+                    and stem[-1] in _A_ROW_TO_U
+                ):
                     continue
                 cand = stem + repl
                 if not cand or cand in seen:
