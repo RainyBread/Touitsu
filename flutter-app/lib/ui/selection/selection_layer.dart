@@ -1,0 +1,740 @@
+import 'package:flutter/material.dart' hide SearchController;
+import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
+
+import '../../core/models/morpheme.dart';
+import '../../core/models/search_models.dart';
+import '../../core/pitch/pitch_engine.dart';
+import '../../state/app_state.dart';
+import '../../state/search_controller.dart';
+import '../theme/tokens.dart';
+import 'selection_controller.dart';
+
+/// Native selection stack over WebView text selections:
+/// Peek (top) → pitch capsule/word band (middle) → "查…" bubble (bottom).
+/// The pitch parts are pure Dart (pitch_engine.dart); MeCab runs in the app's
+/// worker isolate and fills the morphemes asynchronously.
+class SelectionLayer extends StatefulWidget {
+  const SelectionLayer({super.key});
+
+  @override
+  State<SelectionLayer> createState() => _SelectionLayerState();
+}
+
+class _SelectionLayerState extends State<SelectionLayer> {
+  static const Color _paper = Color(0xffffffff);
+  static const Color _paperText = Color(0xff171b20);
+  static const Color _hit = Color(0xffc62828);
+  static const Color _connector = Color(0xff777777);
+  static const Color _punct = Color(0xff666666);
+  static const Color _badge = Color(0xffc77700);
+
+  String? _activeText;
+  String? _loadAttemptedFor;
+  List<Morpheme>? _morphemes;
+  bool _loadingPitch = false;
+  int _pitchSeq = 0;
+  bool _expanded = false;
+
+  PitchSegment? _peekSegment;
+  PeekResult? _peek;
+  bool _peekLoading = false;
+  int _peekIndex = 0;
+  int _peekSeq = 0;
+
+  String get _mode {
+    final app = context.read<AppState>();
+    return app.ui.pitchMode == 'lemma' ? 'lemma' : 'inflected';
+  }
+
+  Future<void> _loadPitch(String text, AppState app) async {
+    if (_activeText != text || !mounted) return;
+    final seq = ++_pitchSeq;
+    setState(() {
+      _loadingPitch = true;
+      _morphemes = null;
+    });
+    List<Morpheme> tokens = const [];
+    try {
+      final mecab = app.mecab;
+      if (mecab != null) tokens = await mecab.tokenize(text);
+    } catch (_) {
+      tokens = const [];
+    }
+    if (!mounted || seq != _pitchSeq || _activeText != text) return;
+    setState(() {
+      _morphemes = tokens;
+      _loadingPitch = false;
+    });
+  }
+
+  List<LabelPart> _labels() {
+    final tokens = _morphemes;
+    if (tokens == null || tokens.isEmpty) return const [];
+    return _mode == 'lemma' ? labelParts(tokens) : labelPartsInflected(tokens);
+  }
+
+  List<PitchSegment> _segments() {
+    final tokens = _morphemes;
+    if (tokens == null || tokens.isEmpty) return const [];
+    return _mode == 'lemma' ? tokenSegments(tokens) : inflectedSegments(tokens);
+  }
+
+  int _contentCount(List<Morpheme> tokens) {
+    if (_mode == 'lemma') {
+      return tokenSegments(tokens).where((segment) => segment.content).length;
+    }
+    return buildPitchUnits(tokens).where((unit) => unit.kind == 'pitch').length;
+  }
+
+  Future<void> _openPeek(PitchSegment segment) async {
+    if (segment.word.isEmpty) return;
+    final app = context.read<AppState>();
+    final search = context.read<SearchController>();
+    final seq = ++_peekSeq;
+    setState(() {
+      _peekSegment = segment;
+      _peek = null;
+      _peekLoading = true;
+      _peekIndex = 0;
+    });
+    PeekResult? result;
+    try {
+      result = await app.lookup.peek(
+        query: segment.word,
+        dictionaries: search.filteredDictionaries,
+        limit: 220,
+      );
+    } catch (_) {
+      result = null;
+    }
+    if (!mounted || seq != _peekSeq) return;
+    setState(() {
+      _peek = result;
+      _peekLoading = false;
+      final defaultId = result?.defaultDictId;
+      if (defaultId != null && result != null) {
+        final index = result.results.indexWhere((entry) => entry.dictId == defaultId);
+        _peekIndex = index < 0 ? 0 : index;
+      }
+    });
+  }
+
+  void _openFullEntry() {
+    final segment = _peekSegment;
+    if (segment == null) return;
+    final result = _peek;
+    final word = result?.found == true
+        ? (result!.results.isEmpty
+            ? result.key ?? segment.word
+            : result.results[_peekIndex.clamp(0, result.results.length - 1)].key)
+        : segment.word;
+    final selection = context.read<SelectionController>();
+    final search = context.read<SearchController>();
+    selection.hide();
+    search.search(word, record: true);
+  }
+
+  void _copyReading(PitchSegment segment) {
+    final reading = segment.accent == null
+        ? segment.reading
+        : '${segment.reading}[${segment.accent}]';
+    Clipboard.setData(ClipboardData(text: reading));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('已复制读音：$reading')),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final selection = context.watch<SelectionController>();
+    final app = context.watch<AppState>();
+    final text = selection.text;
+    final rect = selection.globalRect;
+    if (!selection.visible || text == null || rect == null) {
+      _activeText = null;
+      _morphemes = null;
+      _loadAttemptedFor = null;
+      _expanded = false;
+      _peek = null;
+      _peekSegment = null;
+      return const SizedBox.shrink();
+    }
+    if (_activeText != text) {
+      _activeText = text;
+      _morphemes = null;
+      _loadAttemptedFor = null;
+      _expanded = false;
+      _peek = null;
+      _peekSegment = null;
+    }
+    if (app.ui.selectionReading &&
+        _morphemes == null &&
+        !_loadingPitch &&
+        _loadAttemptedFor != text) {
+      _loadAttemptedFor = text;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _loadPitch(text, app);
+      });
+    }
+
+    final labels = app.ui.selectionReading ? _labels() : const <LabelPart>[];
+    final segments = app.ui.selectionReading ? _segments() : const <PitchSegment>[];
+    final preview = text.length > 12 ? text.substring(0, 12) : text;
+    final children = <Widget>[];
+    final peek = _peek;
+    final peekSegment = _peekSegment;
+    if (_peekLoading) {
+      children.add(_peekCard(
+        segment: peekSegment,
+        result: null,
+        loading: true,
+        child: null,
+      ));
+    } else if (peek != null && peekSegment != null) {
+      children.add(_peekCard(
+        segment: peekSegment,
+        result: peek,
+        loading: false,
+        child: _peekBody(peek, peekSegment),
+      ));
+    }
+    if (_expanded && segments.isNotEmpty) {
+      children.add(_ribbon(segments, app));
+    }
+    if (labels.isNotEmpty) {
+      final tokens = _morphemes;
+      final more = tokens != null && _contentCount(tokens) > labels.length;
+      children.add(_capsule(labels, more));
+    }
+    children.add(_bubble(preview, text));
+
+    final screen = MediaQuery.sizeOf(context);
+    return Positioned.fill(
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onTap: selection.hide,
+            ),
+          ),
+          CustomSingleChildLayout(
+            delegate: _StackLayout(rect),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: (screen.width - 16).clamp(240, 640),
+                maxHeight: screen.height - 16,
+              ),
+              child: Material(
+                color: Colors.transparent,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < children.length; i++) ...[
+                      if (i > 0) const SizedBox(height: 6),
+                      children[i],
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _bubble(String preview, String fullText) {
+    return Align(
+      alignment: Alignment.center,
+      child: Material(
+        color: TouitsuTokens.brand,
+        elevation: 8,
+        shape: const StadiumBorder(),
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: () {
+            final selection = context.read<SelectionController>();
+            final search = context.read<SearchController>();
+            selection.hide();
+            search.search(fullText, record: true, trim: true);
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.search, size: 16, color: Colors.white),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    '查 「$preview」',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _capsule(List<LabelPart> parts, bool more) {
+    return Align(
+      alignment: Alignment.center,
+      child: Material(
+        color: _paper,
+        elevation: 8,
+        shape: const StadiumBorder(),
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: () {
+            if (_expanded) {
+              setState(() => _expanded = false);
+            } else {
+              setState(() {
+                _expanded = true;
+                _peek = null;
+                _peekSegment = null;
+              });
+            }
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text.rich(
+                    TextSpan(
+                      style: const TextStyle(
+                        color: _paperText,
+                        fontSize: 14,
+                        height: 1.5,
+                      ),
+                      children: _labelSpans(parts, more),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Icon(
+                  _expanded ? Icons.expand_less : Icons.expand_more,
+                  size: 18,
+                  color: _paperText,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  List<TextSpan> _labelSpans(List<LabelPart> parts, bool more) {
+    final spans = <TextSpan>[];
+    for (var i = 0; i < parts.length; i++) {
+      if (i > 0) spans.add(const TextSpan(text: '　'));
+      final part = parts[i];
+      for (final mora in part.segments) {
+        spans.add(
+          TextSpan(
+            text: mora.text,
+            style: mora.hit ? const TextStyle(color: _hit) : null,
+          ),
+        );
+      }
+      if (part.accent != null) {
+        spans.add(TextSpan(text: '[${part.accent}]'));
+      }
+    }
+    if (more) spans.add(const TextSpan(text: '…'));
+    return spans;
+  }
+
+  Widget _ribbon(List<PitchSegment> segments, AppState app) {
+    final mode = app.ui.pitchMode == 'lemma' ? 'lemma' : 'inflected';
+    final screen = MediaQuery.sizeOf(context);
+    return Material(
+      color: _paper,
+      elevation: 10,
+      borderRadius: BorderRadius.circular(TouitsuTokens.radiusMd),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: screen.height * 0.26),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 8, 4),
+              child: Row(
+                children: [
+                  const Text(
+                    '音调',
+                    style: TextStyle(
+                      color: _paperText,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const Spacer(),
+                  SegmentedButton<String>(
+                    showSelectedIcon: false,
+                    style: const ButtonStyle(
+                      visualDensity: VisualDensity.compact,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    segments: const [
+                      ButtonSegment(value: 'lemma', label: Text('原形')),
+                      ButtonSegment(value: 'inflected', label: Text('变形')),
+                    ],
+                    selected: {mode},
+                    onSelectionChanged: (value) {
+                      app.updateUi(app.ui.copyWith(pitchMode: value.first));
+                      setState(() {
+                        _peek = null;
+                        _peekSegment = null;
+                      });
+                    },
+                  ),
+                ],
+              ),
+            ),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(10, 4, 10, 10),
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    for (final segment in segments) _segmentChip(segment),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _segmentChip(PitchSegment segment) {
+    if (segment.punct) {
+      return Text(
+        segment.surface,
+        style: const TextStyle(color: _punct, fontSize: 15),
+      );
+    }
+    if (!segment.content) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 1, vertical: 6),
+        child: Text.rich(
+          _readingSpan(
+            segment.surface,
+            segment.reading,
+            segment.accent,
+            showNumber: false,
+            color: _connector,
+            fontSize: 13,
+          ),
+        ),
+      );
+    }
+    return Material(
+      color: _paper,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(6),
+        side: BorderSide(
+          color: segment.inflected
+              ? _badge.withValues(alpha: 0.6)
+              : const Color(0xffdde1e6),
+        ),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(6),
+        onTap: () => _openPeek(segment),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (segment.surface.isNotEmpty &&
+                  segment.surface != segment.reading)
+                Text(
+                  segment.surface,
+                  style: const TextStyle(
+                    color: _paperText,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              Text.rich(
+                _readingSpan(
+                  segment.surface,
+                  segment.reading,
+                  segment.accent,
+                  showNumber: true,
+                  color: _paperText,
+                  fontSize: 13,
+                ),
+              ),
+              if (segment.inflected)
+                Container(
+                  margin: const EdgeInsets.only(top: 2),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 4, vertical: 0),
+                  decoration: BoxDecoration(
+                    border: Border.all(color: _badge),
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                  child: const Text(
+                    '活',
+                    style: TextStyle(fontSize: 9, color: _badge),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  TextSpan _readingSpan(
+    String surface,
+    String reading,
+    String? accent, {
+    required bool showNumber,
+    required Color color,
+    required double fontSize,
+  }) {
+    final text = reading.isNotEmpty ? reading : surface;
+    final morae = accentSegments(reading, accent);
+    final spans = <TextSpan>[];
+    if (reading.isNotEmpty) {
+      for (final mora in morae) {
+        spans.add(
+          TextSpan(
+            text: mora.text,
+            style: mora.hit ? const TextStyle(color: _hit) : null,
+          ),
+        );
+      }
+    } else {
+      spans.add(TextSpan(text: text));
+    }
+    if (showNumber && accent != null) {
+      spans.add(TextSpan(text: '[$accent]'));
+    }
+    return TextSpan(
+      style: TextStyle(color: color, fontSize: fontSize),
+      children: spans,
+    );
+  }
+
+  Widget _peekCard({
+    required PitchSegment? segment,
+    required PeekResult? result,
+    required bool loading,
+    required Widget? child,
+  }) {
+    final palette = Theme.of(context).brightness == Brightness.dark
+        ? TouitsuPalette.dark
+        : TouitsuPalette.light;
+    final screen = MediaQuery.sizeOf(context);
+    final word = result?.key ?? segment?.word ?? '';
+    return Material(
+      color: Colors.white,
+      elevation: 12,
+      borderRadius: BorderRadius.circular(TouitsuTokens.radiusMd),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: 420,
+          maxHeight: screen.height * 0.32,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 4, 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      word,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: _paperText,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => setState(() {
+                      _peek = null;
+                      _peekSegment = null;
+                      _peekLoading = false;
+                    }),
+                    icon: const Icon(Icons.close, size: 18),
+                  ),
+                ],
+              ),
+            ),
+            if (segment != null && segment.reading.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+                child: Text.rich(
+                  _readingSpan(
+                    segment.surface,
+                    segment.reading,
+                    segment.accent,
+                    showNumber: true,
+                    color: _paperText,
+                    fontSize: 12,
+                  ),
+                ),
+              ),
+            if (loading)
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (child != null)
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(12, 2, 12, 10),
+                  child: child,
+                ),
+              )
+            else
+              const SizedBox.shrink(),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+              child: Row(
+                children: [
+                  FilledButton(
+                    onPressed: _openFullEntry,
+                    child: const Text('打开完整词条'),
+                  ),
+                  const SizedBox(width: 8),
+                  if (segment != null && segment.reading.isNotEmpty)
+                    TextButton(
+                      onPressed: () => _copyReading(segment),
+                      child: const Text('复制读音'),
+                    ),
+                  const Spacer(),
+                  Text(
+                    result?.found == true ? (result?.dictName ?? '') : '',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: palette.textSecondary,
+                      fontSize: 11,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _peekBody(PeekResult result, PitchSegment segment) {
+    if (!result.found || result.results.isEmpty) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '未在已启用词典中找到「${result.query}」。',
+            style: const TextStyle(color: _paperText, fontSize: 12),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton(
+            onPressed: _openFullEntry,
+            child: const Text('直接查询'),
+          ),
+        ],
+      );
+    }
+    final index = _peekIndex.clamp(0, result.results.length - 1);
+    final entry = result.results[index];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          entry.snippet,
+          style: const TextStyle(
+            color: _paperText,
+            fontSize: 12.5,
+            height: 1.5,
+          ),
+        ),
+        if (result.results.length > 1) ...[
+          const SizedBox(height: 8),
+          DropdownButton<String>(
+            value: entry.dictId,
+            isExpanded: true,
+            items: [
+              for (final item in result.results)
+                DropdownMenuItem(
+                  value: item.dictId,
+                  child: Text(
+                    item.dictName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+            onChanged: (value) {
+              final next = result.results.indexWhere((item) => item.dictId == value);
+              if (next >= 0) setState(() => _peekIndex = next);
+            },
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _StackLayout extends SingleChildLayoutDelegate {
+  _StackLayout(this.rect);
+
+  final Rect rect;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
+    return BoxConstraints(
+      maxWidth: (constraints.maxWidth - 16).clamp(240, 640),
+      maxHeight: constraints.maxHeight - 16,
+    );
+  }
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) {
+    final left = (rect.center.dx - childSize.width / 2)
+        .clamp(8.0, (size.width - childSize.width - 8).clamp(8.0, size.width));
+    var top = rect.top - childSize.height - 8;
+    if (top < 8) top = rect.bottom + 8;
+    top = top
+        .clamp(8.0, (size.height - childSize.height - 8).clamp(8.0, size.height));
+    return Offset(left.toDouble(), top.toDouble());
+  }
+
+  @override
+  bool shouldRelayout(_StackLayout oldDelegate) => oldDelegate.rect != rect;
+}

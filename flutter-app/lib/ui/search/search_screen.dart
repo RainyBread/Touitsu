@@ -1,0 +1,420 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart' hide SearchController;
+import 'package:provider/provider.dart';
+
+import '../../core/models/search_models.dart';
+import '../../state/app_state.dart';
+import '../../state/search_controller.dart';
+import '../results/results_view.dart';
+import '../theme/tokens.dart';
+import 'advanced_panel.dart';
+import 'candidate_panel.dart';
+
+class SearchScreen extends StatefulWidget {
+  const SearchScreen({super.key});
+
+  @override
+  State<SearchScreen> createState() => _SearchScreenState();
+}
+
+class _SearchScreenState extends State<SearchScreen> {
+  final TextEditingController _text = TextEditingController();
+  final FocusNode _focus = FocusNode();
+  Timer? _autoTimer;
+  bool _advancedOpen = true;
+  bool _advancedInitialized = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final search = context.read<SearchController>();
+    _text.text = search.query;
+    search.addListener(_syncText);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_advancedInitialized) {
+      _advancedInitialized = true;
+      final app = context.read<AppState>();
+      final size = MediaQuery.sizeOf(context);
+      _advancedOpen = app.ui.advancedOpen ??
+          (size.width >= 900 && size.height >= 600);
+    }
+  }
+
+  void _syncText() {
+    if (!mounted) return;
+    final search = context.read<SearchController>();
+    if (_text.text == search.query) return;
+    _text.value = TextEditingValue(
+      text: search.query,
+      selection: TextSelection.collapsed(offset: search.query.length),
+    );
+  }
+
+  @override
+  void dispose() {
+    final search = context.read<SearchController>();
+    search.removeListener(_syncText);
+    _autoTimer?.cancel();
+    _text.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _onChanged(String value) {
+    final search = context.read<SearchController>();
+    final app = context.read<AppState>();
+    search.scheduleSuggest(value);
+    _autoTimer?.cancel();
+    if (value.trim().isEmpty) {
+      search.clearResults();
+      return;
+    }
+    if (app.ui.autoSearch && value.trim().length >= 2) {
+      _autoTimer = Timer(const Duration(milliseconds: 400), () {
+        search.search(value, record: false, auto: true);
+      });
+    }
+  }
+
+  void _submit() {
+    _autoTimer?.cancel();
+    final search = context.read<SearchController>();
+    final text = _text.text.trim();
+    if (text.isEmpty) return;
+    search.dismissSuggestions();
+    _focus.unfocus();
+    search.search(text, record: true);
+  }
+
+  void _pickCandidate(SuggestItem item) {
+    _autoTimer?.cancel();
+    final search = context.read<SearchController>();
+    _text.value = TextEditingValue(
+      text: item.key,
+      selection: TextSelection.collapsed(offset: item.key.length),
+    );
+    search.setQuery(item.key);
+    search.dismissSuggestions();
+    _focus.unfocus();
+    search.search(item.key, record: true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<AppState>();
+    final search = context.watch<SearchController>();
+    final palette = Theme.of(context).brightness == Brightness.dark
+        ? TouitsuPalette.dark
+        : TouitsuPalette.light;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          color: palette.page,
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final input = TextField(
+                    controller: _text,
+                    focusNode: _focus,
+                    textInputAction: TextInputAction.search,
+                    style: const TextStyle(fontSize: 16),
+                    decoration: InputDecoration(
+                      hintText: '输入单词 / 活用形 / 假名…',
+                      suffixIcon: _text.text.isEmpty
+                          ? null
+                          : IconButton(
+                              icon: const Icon(Icons.clear, size: 20),
+                              onPressed: () {
+                                _text.clear();
+                                _onChanged('');
+                                search.dismissSuggestions();
+                              },
+                            ),
+                    ),
+                    onChanged: _onChanged,
+                    onSubmitted: (_) => _submit(),
+                  );
+                  if (constraints.maxWidth < 720) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        input,
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: FilledButton(
+                                onPressed: _submit,
+                                child: const Text('查询'),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            OutlinedButton(
+                              onPressed: _showToday,
+                              child: const Text('今日词单'),
+                            ),
+                            const SizedBox(width: 8),
+                            OutlinedButton(
+                              onPressed: () =>
+                                  setState(() => _advancedOpen = !_advancedOpen),
+                              child: Text(_advancedOpen ? '收起' : '高级'),
+                            ),
+                          ],
+                        ),
+                      ],
+                    );
+                  }
+                  return Row(
+                    children: [
+                      Expanded(child: input),
+                      const SizedBox(width: 8),
+                      FilledButton(
+                        onPressed: _submit,
+                        child: const Text('查询'),
+                      ),
+                      const SizedBox(width: 8),
+                      OutlinedButton(
+                        onPressed: _showToday,
+                        child: const Text('今日词单'),
+                      ),
+                      const SizedBox(width: 8),
+                      OutlinedButton(
+                        onPressed: () =>
+                            setState(() => _advancedOpen = !_advancedOpen),
+                        child: Text(_advancedOpen ? '收起控制台' : '高级设置'),
+                      ),
+                    ],
+                  );
+                },
+              ),
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: math.min(
+                    MediaQuery.sizeOf(context).height * 0.42,
+                    360,
+                  ),
+                ),
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (_advancedOpen && search.suggestions.isEmpty) ...[
+                        const SizedBox(height: 8),
+                        const AdvancedPanel(),
+                      ],
+                      if (app.ui.recents.isNotEmpty &&
+                          search.suggestions.isEmpty) ...[
+                        const SizedBox(height: 8),
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              for (final recent in app.ui.recents)
+                                Padding(
+                                  padding: const EdgeInsets.only(right: 6),
+                                  child: ActionChip(
+                                    label: Text(recent),
+                                    onPressed: () {
+                                      _text.text = recent;
+                                      search.search(recent, record: true);
+                                    },
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                      if (search.history.isNotEmpty &&
+                          search.suggestions.isEmpty)
+                        SizedBox(
+                          height: 34,
+                          child: ListView.separated(
+                            scrollDirection: Axis.horizontal,
+                            itemCount: search.history.length,
+                            separatorBuilder: (_, _) => Center(
+                              child: Text(
+                                '›',
+                                style:
+                                    TextStyle(color: palette.textPlaceholder),
+                              ),
+                            ),
+                            itemBuilder: (context, index) {
+                              final current = index == search.historyIndex;
+                              return TextButton(
+                                style: TextButton.styleFrom(
+                                  padding:
+                                      const EdgeInsets.symmetric(horizontal: 6),
+                                  minimumSize: const Size(32, 30),
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                  foregroundColor: current
+                                      ? palette.brand
+                                      : palette.textSecondary,
+                                ),
+                                onPressed: current
+                                    ? null
+                                    : () => search.jumpToHistory(index),
+                                child: Text(
+                                  search.history[index],
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: current
+                                        ? FontWeight.w600
+                                        : FontWeight.w400,
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      const SizedBox(height: 8),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (search.searching)
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16),
+            child: LinearProgressIndicator(minHeight: 2),
+          ),
+        if (app.job?.running == true)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+            child: Row(
+              children: [
+                const SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    app.job!.percent == null
+                        ? app.job!.label
+                        : '${app.job!.label} ${(app.job!.percent! * 100).toStringAsFixed(0)}%',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: palette.textSecondary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        if (search.status != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
+            child: Text(
+              search.status!,
+              style: TextStyle(fontSize: 12, color: palette.textSecondary),
+            ),
+          ),
+        if (search.contentIndexMissing.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 2),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '正文索引未建立：${search.contentIndexMissing.map((d) => d.name).join('、')}',
+                    style: TextStyle(fontSize: 12, color: palette.warning),
+                  ),
+                ),
+                TextButton(
+                  onPressed: app.job?.running == true
+                      ? null
+                      : () => search.buildContentIndexes(),
+                  child: const Text('建立正文索引'),
+                ),
+              ],
+            ),
+          ),
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, constraints) => Stack(
+              children: [
+                const ResultsView(),
+                if (search.suggestions.isNotEmpty)
+                  Positioned(
+                    top: 8,
+                    left: 16,
+                    right: 16,
+                    child: CandidatePanel(
+                      items: search.suggestions,
+                      onPick: _pickCandidate,
+                      maxHeight: math.max(
+                        80,
+                        math.min(320, constraints.maxHeight - 16),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        Container(
+          height: 48,
+          decoration: BoxDecoration(
+            color: palette.surface,
+            border: Border(top: BorderSide(color: palette.border)),
+          ),
+          child: Row(
+            children: [
+              IconButton(
+                onPressed: search.canBack ? search.back : null,
+                tooltip: search.previousWord == null
+                    ? '上一条'
+                    : '上一条：${search.previousWord}',
+                icon: const Icon(Icons.arrow_back),
+              ),
+              IconButton(
+                onPressed: search.canForward ? search.forward : null,
+                tooltip: search.nextWord == null
+                    ? '下一条'
+                    : '下一条：${search.nextWord}',
+                icon: const Icon(Icons.arrow_forward),
+              ),
+              const Spacer(),
+              SegmentedButton<String>(
+                showSelectedIcon: false,
+                style: const ButtonStyle(
+                  visualDensity: VisualDensity.compact,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                segments: const [
+                  ButtonSegment(value: 'list', label: Text('列表')),
+                  ButtonSegment(value: 'cluster', label: Text('并置')),
+                ],
+                selected: {app.ui.resultView},
+                onSelectionChanged: (value) {
+                  app.updateUi(app.ui.copyWith(resultView: value.first));
+                },
+              ),
+              const SizedBox(width: 12),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  void _showToday() {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('今日词单将在推荐池接入后显示')),
+    );
+  }
+}
