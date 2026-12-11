@@ -400,6 +400,15 @@
       return { reading: reading, accent: accent };
     }
 
+    /* A volitional head keeps its own penultimate nucleus when a
+     * particle follows: なしとげようと[5], never the dictionary aType
+     * [4]. The loop below only sees volitional suffixes (食べさせよう);
+     * the head itself is never a suffix. */
+    if (clean(head.c_form).indexOf("意志推量形") >= 0) {
+      var headMorae = morae(reading);
+      if (headMorae > 0) accent = headMorae - 1;
+    }
+
     for (var k = 1; k < tokens.length; k++) {
       var t = tokens[k];
       var s = readings[k] || "";

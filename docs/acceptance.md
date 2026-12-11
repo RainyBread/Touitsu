@@ -184,8 +184,9 @@ notes: UI smoke covered setup/settings/manage multi-select/dict detail/search su
 - 上下文优先：`泣けない`（泣け 未然形 + ない）→ なけない[0]，`泣けて`（泣け 連用形 + て）→ なけて[0]，`働けて` → はたらけて[0]；同一单位内的后续助词/助动词使引擎走否定/て规则，不套 IMP-01。真一段 浴び[0]、食べ[1]、いれ[0] 不提升。
 - 仅规则形生效：五段词干末拍转 e 段、一段 `…る→…ろ`、`する` 的 `しろ/せよ`。`来い[1]`（有核）、`くれ[0]`、`ください[0]`、`なさい[0]`、`いらっしゃい[0]`、融合形 `泣けよ[0]` 均保持原值；`aType` 缺失时不猜。
 - 有核命令形保持 `A`：`読め[1]`、`見ろ[1]`、`起きろ[2]`、`来い[1]`、`泳げ[2]`、`喜べ[3]`。
+- 意志形 + 助词修正：意志形词头后接 `と`/`か`/`が`/`とも` 时，核仍取意志形本身 `N−1`，不随助词右移、也不用词典形 `aType`：なしとげようと[5]（修复前 [4]）、書こうと[2]、置こうと[2]、食べようと[3]、しようと[2]、働こうと[4]、浴びようと[3]、たすけましょうか[5]、食べさせようと[5]。
 - 本地来源：新明解 rule 41 表1（ナケ＼[2]、ハタラケ＼[4]、アビロ＼[3]、シロ＼[2]、セ＼ヨ[1]）。
-- 自动化：`flutter analyze` 无问题；`flutter test --concurrency=1` 94 passed / 1 skipped；`node --test web/lib/*.test.js` 144 passed；`edge-plugin npm test` 28 passed；`tests/test_pitch.py` + `tests/test_pitch_rule_audit.py` 9 passed。
+- 自动化：`flutter analyze` 无问题；`flutter test --concurrency=1` 95 passed / 1 skipped；`node --test web/lib/*.test.js` 145 passed；`edge-plugin npm test` 28 passed；`tests/test_pitch.py` + `tests/test_pitch_rule_audit.py` 9 passed。
 
 ### 2026-11-27 补充基线
 

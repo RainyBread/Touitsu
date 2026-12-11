@@ -856,3 +856,57 @@ test("volitional keeps N-1 in polite and derived chains", () => {
   });
   assert.equal(inflectedLabel([tasuke, masho]), "たすけましょー[5]");
 });
+
+test("a volitional head keeps N-1 when a particle follows", () => {
+  const vol = (surface, lemma, cType, kana, kanaBase, accent) => tok(surface, "動詞", {
+    lemma, c_type: cType, c_form: "意志推量形", kana, kana_base: kanaBase, accent,
+  });
+  const to = () => tok("と", "助詞", { pos2: "格助詞", kana: "ト" });
+  const ka = () => tok("か", "助詞", { pos2: "終助詞", kana: "カ" });
+  assert.equal(inflectedLabel([
+    vol("なしとげよう", "成し遂げる", "下一段-ガ行", "ナシトゲヨウ", "ナシトゲル", "4,0"),
+    to(),
+  ]), "なしとげようと[5]");
+  assert.equal(inflectedLabel([
+    vol("書こう", "書く", "五段-カ行", "カコウ", "カク", 1),
+    to(),
+  ]), "かこうと[2]");
+  assert.equal(inflectedLabel([
+    vol("置こう", "置く", "五段-カ行", "オコウ", "オク", 0),
+    to(),
+  ]), "おこうと[2]");
+  assert.equal(inflectedLabel([
+    vol("食べよう", "食べる", "下一段-バ行", "タベヨウ", "タベル", 2),
+    to(),
+  ]), "たべようと[3]");
+  assert.equal(inflectedLabel([
+    vol("しよう", "為る", "サ行変格", "シヨウ", "スル", 0),
+    to(),
+  ]), "しようと[2]");
+  assert.equal(inflectedLabel([
+    vol("働こう", "働く", "五段-カ行", "ハタラコウ", "ハタラク", 0),
+    to(),
+  ]), "はたらこうと[4]");
+  assert.equal(inflectedLabel([
+    vol("浴びよう", "浴びる", "上一段-バ行", "アビヨウ", "アビル", 0),
+    to(),
+  ]), "あびようと[3]");
+
+  const tasuke = tok("助け", "動詞", {
+    lemma: "助ける", c_type: "下一段-カ行", c_form: "連用形-一般",
+    kana: "タスケ", kana_base: "タスケル", accent: 3,
+  });
+  const masho = tok("ましょう", "助動詞", {
+    lemma: "ます", c_type: "助動詞-マス", c_form: "意志推量形", kana: "マショー",
+  });
+  assert.equal(inflectedLabel([tasuke, masho, ka()]), "たすけましょーか[5]");
+
+  const tabe = tok("食べ", "動詞", {
+    lemma: "食べる", c_type: "下一段-バ行", c_form: "未然形-一般",
+    kana: "タベ", kana_base: "タベル", accent: 2,
+  });
+  const saseyo = tok("させよう", "助動詞", {
+    lemma: "させる", c_type: "下一段-サ行", c_form: "意志推量形", kana: "サセヨウ",
+  });
+  assert.equal(inflectedLabel([tabe, saseyo, to()]), "たべさせようと[5]");
+});

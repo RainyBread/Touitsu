@@ -486,6 +486,15 @@ PitchResult? unitAccent(PitchUnit unit) {
     return PitchResult(reading, accent);
   }
 
+  /* A volitional head keeps its own penultimate nucleus when a
+   * particle follows: なしとげようと[5], never the dictionary aType
+   * [4]. The loop below only sees volitional suffixes (食べさせよう);
+   * the head itself is never a suffix. */
+  if (_clean(head.cForm).contains('意志推量形')) {
+    final headMorae = morae(reading);
+    if (headMorae > 0) accent = headMorae - 1;
+  }
+
   for (var k = 1; k < tokens.length; k++) {
     final t = tokens[k];
     final s = readings[k];

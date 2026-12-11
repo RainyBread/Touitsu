@@ -1193,6 +1193,99 @@ void main() {
     );
     expect(inflectedLabel([tasuke, masho]), 'たすけましょー[5]');
   });
+
+  test('a volitional head keeps N-1 when a particle follows', () {
+    Morpheme vol(
+      String surface,
+      String lemma,
+      String cType,
+      String kana,
+      String kanaBase,
+      String? accent,
+    ) => tok(
+      surface,
+      '動詞',
+      lemma: lemma,
+      cType: cType,
+      cForm: '意志推量形',
+      kana: kana,
+      kanaBase: kanaBase,
+      accent: accent,
+    );
+    final to = tok('と', '助詞', pos2: '格助詞', kana: 'ト');
+    final ka = tok('か', '助詞', pos2: '終助詞', kana: 'カ');
+    expect(
+      inflectedLabel([
+        vol('なしとげよう', '成し遂げる', '下一段-ガ行', 'ナシトゲヨウ', 'ナシトゲル', '4,0'),
+        to,
+      ]),
+      'なしとげようと[5]',
+    );
+    expect(
+      inflectedLabel([vol('書こう', '書く', '五段-カ行', 'カコウ', 'カク', '1'), to]),
+      'かこうと[2]',
+    );
+    expect(
+      inflectedLabel([vol('置こう', '置く', '五段-カ行', 'オコウ', 'オク', '0'), to]),
+      'おこうと[2]',
+    );
+    expect(
+      inflectedLabel([vol('食べよう', '食べる', '下一段-バ行', 'タベヨウ', 'タベル', '2'), to]),
+      'たべようと[3]',
+    );
+    expect(
+      inflectedLabel([vol('しよう', '為る', 'サ行変格', 'シヨウ', 'スル', '0'), to]),
+      'しようと[2]',
+    );
+    expect(
+      inflectedLabel([vol('働こう', '働く', '五段-カ行', 'ハタラコウ', 'ハタラク', '0'), to]),
+      'はたらこうと[4]',
+    );
+    expect(
+      inflectedLabel([vol('浴びよう', '浴びる', '上一段-バ行', 'アビヨウ', 'アビル', '0'), to]),
+      'あびようと[3]',
+    );
+
+    final tasuke = tok(
+      '助け',
+      '動詞',
+      lemma: '助ける',
+      cType: '下一段-カ行',
+      cForm: '連用形-一般',
+      kana: 'タスケ',
+      kanaBase: 'タスケル',
+      accent: '3',
+    );
+    final masho = tok(
+      'ましょう',
+      '助動詞',
+      lemma: 'ます',
+      cType: '助動詞-マス',
+      cForm: '意志推量形',
+      kana: 'マショー',
+    );
+    expect(inflectedLabel([tasuke, masho, ka]), 'たすけましょーか[5]');
+
+    final tabe = tok(
+      '食べ',
+      '動詞',
+      lemma: '食べる',
+      cType: '下一段-バ行',
+      cForm: '未然形-一般',
+      kana: 'タベ',
+      kanaBase: 'タベル',
+      accent: '2',
+    );
+    final saseyo = tok(
+      'させよう',
+      '助動詞',
+      lemma: 'させる',
+      cType: '下一段-サ行',
+      cForm: '意志推量形',
+      kana: 'サセヨウ',
+    );
+    expect(inflectedLabel([tabe, saseyo, to]), 'たべさせようと[5]');
+  });
 }
 
 String toHiraganaForTest(String text) {
