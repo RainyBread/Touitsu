@@ -878,6 +878,22 @@ void main() {
       ]),
       'あびよう[3]',
     );
+    // Volitional N-1 is independent of aType, including a missing accent.
+    expect(
+      inflectedLabel([
+        tok(
+          'しよう',
+          '動詞',
+          lemma: '為る',
+          cType: 'サ行変格',
+          cForm: '意志推量形',
+          kana: 'シヨウ',
+          kanaBase: 'スル',
+          accent: null,
+        ),
+      ]),
+      'しよう[2]',
+    );
     // `vol` keeps the test helper honest for accentless tokens.
     expect(vol('しよう', '為る', 'サ行変格', 'シヨウ', 'スル', null).lookup, '為る');
   });

@@ -680,6 +680,9 @@ test("volitional forms always use the penultimate mora", () => {
   assert.equal(inflectedLabel([
     vol("浴びよう", "浴びる", "上一段-バ行", "アビヨウ", "アビル", 0),
   ]), "あびよう[3]");
+  assert.equal(inflectedLabel([
+    vol("しよう", "為る", "サ行変格", "シヨウ", "スル", null),
+  ]), "しよう[2]");
 });
 
 test("volitional keeps N-1 in polite and derived chains", () => {
