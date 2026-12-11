@@ -988,6 +988,38 @@ void main() {
     );
   });
 
+  test('context selects continuative rules before rule 41', () {
+    Morpheme nake(String cForm) => tok(
+      '泣け',
+      '動詞',
+      lemma: '泣く',
+      cType: '下一段-カ行',
+      cForm: cForm,
+      kana: 'ナケ',
+      kanaBase: 'ナケル',
+      accent: '0',
+    );
+    Morpheme hatarake() => tok(
+      '働け',
+      '動詞',
+      lemma: '働く',
+      cType: '下一段-カ行',
+      cForm: '連用形-一般',
+      kana: 'ハタラケ',
+      kanaBase: 'ハタラケル',
+      accent: '0',
+    );
+    final te = tok('て', '助詞', pos2: '接続助詞', kana: 'テ');
+    final nai = tok('ない', '助動詞', cType: '助動詞-ナイ', cForm: '終止形-一般', kana: 'ナイ');
+    // 泣けない / 泣けて keep the continuation rules; only the
+    // standalone 泣け is identified as the rule 41 shape.
+    expect(inflectedLabel([nake('未然形-一般'), nai]), 'なけない[0]');
+    expect(inflectedLabel([nake('連用形-一般'), te]), 'なけて[0]');
+    expect(inflectedLabel([nake('連用形-一般')]), 'なけ[2]');
+    expect(inflectedLabel([hatarake(), te]), 'はたらけて[0]');
+    expect(inflectedLabel([hatarake()]), 'はたらけ[4]');
+  });
+
   test('true ichidan continuatives are not promoted by rule 41', () {
     Morpheme cont(
       String surface,

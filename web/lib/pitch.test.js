@@ -742,6 +742,28 @@ test("potential-shaped bare stems of heiban godan verbs use rule 41", () => {
   ]), "かえ[2]");
 });
 
+test("context selects continuative rules before rule 41", () => {
+  const nake = (cForm) => tok("泣け", "動詞", {
+    lemma: "泣く", c_type: "下一段-カ行", c_form: cForm,
+    kana: "ナケ", kana_base: "ナケル", accent: 0,
+  });
+  const hatarake = () => tok("働け", "動詞", {
+    lemma: "働く", c_type: "下一段-カ行", c_form: "連用形-一般",
+    kana: "ハタラケ", kana_base: "ハタラケル", accent: 0,
+  });
+  const te = () => tok("て", "助詞", { pos2: "接続助詞", kana: "テ" });
+  const nai = () => tok("ない", "助動詞", {
+    c_type: "助動詞-ナイ", c_form: "終止形-一般", kana: "ナイ",
+  });
+  // 泣けない / 泣けて keep the continuation rules; only the standalone
+  // 泣け is identified as the rule 41 potential/imperative shape.
+  assert.equal(inflectedLabel([nake("未然形-一般"), nai()]), "なけない[0]");
+  assert.equal(inflectedLabel([nake("連用形-一般"), te()]), "なけて[0]");
+  assert.equal(inflectedLabel([nake("連用形-一般")]), "なけ[2]");
+  assert.equal(inflectedLabel([hatarake(), te()]), "はたらけて[0]");
+  assert.equal(inflectedLabel([hatarake()]), "はたらけ[4]");
+});
+
 test("true ichidan continuatives are not promoted by rule 41", () => {
   const cont = (surface, lemma, cType, kana, kanaBase, accent) => tok(surface, "動詞", {
     lemma, c_type: cType, c_form: "連用形-一般", kana, kana_base: kanaBase, accent,

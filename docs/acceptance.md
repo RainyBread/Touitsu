@@ -180,11 +180,12 @@ notes: UI smoke covered setup/settings/manage multi-select/dict detail/search su
 
 - 审核结论：`IMP-01` / `IMP-02` / `VOL-01` approved；`CNT-01` / `KUR-01` / `ADJ-01` / `AUX-01` / `ATYPE-01` deferred；`CMP-01` / `UNK-01` omitted（`UNK-01` 并入 `VOL-01`）。
 - 规则：平板（`A=0`）规则命令形取末拍 `N`。`泣け[2]`、`働け[4]`、`置け[2]`、`笑え[3]`、`浴びろ[3]`、`並べろ[4]`、`寝ろ[2]`、`しろ[2]`、`せよ[1]`。
-- UniDic 潜在形歧义：单独的 泣け/働け/笑え 常被标成下一段潜在动词的连用形（lemma 泣く/働く/笑う，`kanaBase` ナケル…）。引擎按 `surface` 末拍=lemma 末拍 e 段、`kanaBase` 拍数=`surface`+1、lemma 非 kana+る一段 识别为命令形：泣け[2]、働け[4]、笑え[3]、買え[2]。真一段 浴び[0]、食べ[1]、いれ[0] 不提升。
+- UniDic 潜在形歧义：单独的 泣け/働け/笑え 常被标成下一段潜在动词的连用形（lemma 泣く/働く/笑う，`kanaBase` ナケル…）。引擎分开“形式识别”和“规则套用”：只有单词音调单位且 `surface` 末拍=lemma 末拍 e 段、`kanaBase` 拍数=`surface`+1、lemma 非 kana+る一段 才标为 `potential-or-imperative`；`aType=0` 套 rule 41，`aType>0` 保留连用推导。泣け[2]、働け[4]、笑え[3]、買え[2]。
+- 上下文优先：`泣けない`（泣け 未然形 + ない）→ なけない[0]，`泣けて`（泣け 連用形 + て）→ なけて[0]，`働けて` → はたらけて[0]；同一单位内的后续助词/助动词使引擎走否定/て规则，不套 IMP-01。真一段 浴び[0]、食べ[1]、いれ[0] 不提升。
 - 仅规则形生效：五段词干末拍转 e 段、一段 `…る→…ろ`、`する` 的 `しろ/せよ`。`来い[1]`（有核）、`くれ[0]`、`ください[0]`、`なさい[0]`、`いらっしゃい[0]`、融合形 `泣けよ[0]` 均保持原值；`aType` 缺失时不猜。
 - 有核命令形保持 `A`：`読め[1]`、`見ろ[1]`、`起きろ[2]`、`来い[1]`、`泳げ[2]`、`喜べ[3]`。
 - 本地来源：新明解 rule 41 表1（ナケ＼[2]、ハタラケ＼[4]、アビロ＼[3]、シロ＼[2]、セ＼ヨ[1]）。
-- 自动化：`flutter analyze` 无问题；`flutter test --concurrency=1` 93 passed / 1 skipped；`node --test web/lib/*.test.js` 143 passed；`edge-plugin npm test` 28 passed；`tests/test_pitch.py` + `tests/test_pitch_rule_audit.py` 9 passed。
+- 自动化：`flutter analyze` 无问题；`flutter test --concurrency=1` 94 passed / 1 skipped；`node --test web/lib/*.test.js` 144 passed；`edge-plugin npm test` 28 passed；`tests/test_pitch.py` + `tests/test_pitch_rule_audit.py` 9 passed。
 
 ### 2026-11-27 补充基线
 

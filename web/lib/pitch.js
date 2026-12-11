@@ -191,33 +191,56 @@
 
   /* UniDic often reads a bare 泣け/働け/笑え as the potential verb's
    * 連用形 (lemma 泣く, cType 下一段, kanaBase ナケル), not as 命令形.
-   * For a heiban godan verb that surface is also the regular imperative
-   * (rule 41), so promote it. Accept only the potential shape: the
-   * surface must be the e-row of the lemma's final kana, and kanji+kana
-   * ichidan lemmas (食べる, 入れる) are excluded. True ichidan
-   * continuatives such as 浴び therefore stay on the deferred CNT-01
-   * path and are not changed here. */
+   * Shape check only: is this standalone token the potential stem of a
+   * godan verb? Accent is deliberately not consulted here; form
+   * identification and accent application are separate steps.
+   *
+   * When ない/て/ます/ば follows, the token is in a multi-token unit
+   * and never reaches this check, so the continuation rules apply
+   * (泣けない, 泣けて). Only a standalone token is ambiguous. The
+   * surface must be the e-row of the lemma's final kana, and true
+   * ichidan stems (食べる, 浴びる, 入れる) are excluded so they stay on
+   * the deferred CNT-01 path. */
   var ICHIDAN_STEM_END = "いきぎしじちぢにひびぴみりえけげせぜてでねへべぺめれ";
 
-  function potentialImperativeAccent(head, reading, accent) {
-    if (accent !== 0) return null;
-    if (clean(head.pos1) !== "動詞") return null;
-    if (verbClass(head.c_type) !== "ichidan") return null;
+  function potentialStandalone(head, reading) {
+    if (clean(head.pos1) !== "動詞") return false;
+    if (verbClass(head.c_type) !== "ichidan") return false;
     var surface = clean(head.surface);
     var lemma = clean(head.lemma);
-    if (!surface || !lemma || surface + "る" === lemma) return null;
+    if (!surface || !lemma || surface + "る" === lemma) return false;
     var eRow = GODAN_IMPERATIVE[lemma.charAt(lemma.length - 1)];
-    if (!eRow) return null;
+    if (!eRow) return false;
     var lemmaPenult = lemma.charAt(lemma.length - 2);
     if (lemma.charAt(lemma.length - 1) === "る" &&
         ICHIDAN_STEM_END.indexOf(lemmaPenult) >= 0) {
-      return null;
+      return false;
     }
     var morae = splitMorae(reading);
-    if (!morae.length || morae[morae.length - 1] !== eRow) return null;
+    if (!morae.length || morae[morae.length - 1] !== eRow) return false;
     var base = lemmaReading(head);
-    if (!base || splitMorae(base).length !== morae.length + 1) return null;
-    return morae.length;
+    if (!base || splitMorae(base).length !== morae.length + 1) return false;
+    return true;
+  }
+
+  /* Identify the form a standalone token realizes. cForm is primary;
+   * context has already narrowed this to a token with no following
+   * auxiliary inside its pitch unit. "potential-or-imperative" marks
+   * the ambiguous 泣け/働け/笑え shape without deciding its accent or
+   * calling it a potential continuative; unitAccent() applies the
+   * matching rule. */
+  function singleTokenForm(head, reading) {
+    var cf = clean(head.c_form);
+    var pos1 = clean(head.pos1);
+    if (cf.indexOf("意志推量形") >= 0) return "volitional";
+    if (cf.indexOf("命令形") >= 0) return "imperative";
+    if (cf.indexOf("連用形") >= 0 && (pos1 === "動詞" || pos1 === "形容詞")) {
+      if (pos1 === "動詞" && potentialStandalone(head, reading)) {
+        return "potential-or-imperative";
+      }
+      return "continuative";
+    }
+    return "plain";
   }
 
   var VOWEL_ONLY = "あいうえおアイウエオ";
@@ -245,6 +268,11 @@
       while (idx > 0 && isUnaccentableMora(morae[idx])) idx -= 1;
     }
     return idx + 1;
+  }
+
+  /* The te/ta shift used for a standalone continuative. */
+  function continuativeAccent(accent, cls, lemmaMorae, reading) {
+    return adjustTeAccent(teAccent(accent, cls, lemmaMorae), splitMorae(reading));
   }
 
   function suffixKind(t) {
@@ -342,11 +370,11 @@
     function morae(text) { return splitMorae(text).length; }
 
     if (tokens.length === 1) {
-      var cf = clean(head.c_form);
+      var form = singleTokenForm(head, reading);
       var n = morae(reading);
-      if (cf.indexOf("意志推量形") >= 0) {
+      if (form === "volitional") {
         accent = n > 0 ? n - 1 : null;
-      } else if (cf.indexOf("命令形") >= 0) {
+      } else if (form === "imperative") {
         var imperativeLemma = clean(head.lemma);
         if ((imperativeLemma === "する" || imperativeLemma === "為る") &&
             (clean(head.surface) === "せよ" || reading === "せよ")) {
@@ -355,17 +383,19 @@
           var imperative = imperativeAccent(head, reading, classNow, lemmaMorae);
           if (imperative != null) accent = imperative;
         }
-      } else if (cf.indexOf("連用形") >= 0 &&
-                 (pos1 === "動詞" || pos1 === "形容詞")) {
-        var potential = potentialImperativeAccent(head, reading, accent);
-        if (potential != null) {
-          accent = potential;
+      } else if (form === "potential-or-imperative") {
+        /* A=0: the potential form is flat, so the standalone 泣け/働け/
+         * 笑え is the rule 41 imperative and takes N. A>0: aType is the
+         * potential form's accent, not the base verb's imperative
+         * accent, so keep the existing continuative derivation instead
+         * of applying IMP-02 to the wrong A. */
+        if (accent === 0) {
+          accent = n > 0 ? n : accent;
         } else {
-          accent = adjustTeAccent(
-            teAccent(accent, classNow, lemmaMorae),
-            splitMorae(reading)
-          );
+          accent = continuativeAccent(accent, classNow, lemmaMorae, reading);
         }
+      } else if (form === "continuative") {
+        accent = continuativeAccent(accent, classNow, lemmaMorae, reading);
       }
       return { reading: reading, accent: accent };
     }
