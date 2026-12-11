@@ -31,9 +31,18 @@ Future<ReadingsBuildResult> buildReadingsIndex({
   void Function()? checkCancelled,
 }) async {
   final dbPath = await ensureKeyIndex(mdxPath: mdxPath, indexDir: indexDir);
-  final db = sqlite3.open(dbPath);
+  // Write into a copy and swap it in. The previous implementation wrote the
+  // readings table into the key index in place while lookups could be reading
+  // that same SQLite file, which is not safe with journal_mode=OFF and showed
+  // up as query failures/crashes during a readings build.
+  final target = File(dbPath);
+  final tmp = File('$dbPath.${DateTime.now().microsecondsSinceEpoch}.tmp');
+  if (await tmp.exists()) await tmp.delete();
+  await target.copy(tmp.path);
+  Database? db;
   Database? cache;
   try {
+    db = sqlite3.open(tmp.path);
     db.execute('PRAGMA journal_mode=OFF');
     db.execute('PRAGMA synchronous=OFF');
     db.execute(
@@ -55,13 +64,13 @@ Future<ReadingsBuildResult> buildReadingsIndex({
       );
       cache.execute('BEGIN');
     }
-    final keys = <String>[
-      for (final row in db.select('SELECT DISTINCT key FROM keys'))
-        row['key'] as String,
-    ];
-    final insert = db.prepare(
-      'INSERT OR REPLACE INTO readings VALUES (?,?)',
-    );
+    final totalKeys =
+        (db.select('SELECT COUNT(DISTINCT key) AS n FROM keys').first['n']
+            as int?) ??
+        0;
+    final keyStatement = db.prepare('SELECT DISTINCT key FROM keys');
+    final keyCursor = keyStatement.selectCursor();
+    final insert = db.prepare('INSERT OR REPLACE INTO readings VALUES (?,?)');
     final cacheGet = cache?.prepare(
       'SELECT reading FROM readings_cache WHERE word = ?',
     );
@@ -70,34 +79,42 @@ Future<ReadingsBuildResult> buildReadingsIndex({
     );
     var added = 0;
     var scanned = 0;
-    var batch = 0;
     db.execute('BEGIN');
     try {
-      for (final key in keys) {
+      // One write transaction and one read cursor. Committing mid-cursor on
+      // the same connection can fail with "SQL statements in progress"; with
+      // journal_mode=OFF the transaction is not holding a rollback journal.
+      while (keyCursor.moveNext()) {
+        final row = keyCursor.current;
         checkCancelled?.call();
         scanned++;
-        if (done.contains(key) || !hasKanji(key)) continue;
+        final key = row['key'] as String? ?? '';
+        if (key.isEmpty || done.contains(key) || !hasKanji(key)) {
+          if (scanned % 500 == 0) onProgress?.call(scanned, totalKeys);
+          continue;
+        }
         String? reading;
         if (cacheGet != null) {
           final rows = cacheGet.select([key]);
           if (rows.isNotEmpty) reading = rows.first['reading'] as String?;
         }
         reading ??= tokenizer.readingFor(key);
-        if (reading == null || reading.isEmpty) continue;
+        if (reading == null || reading.isEmpty) {
+          if (scanned % 500 == 0) onProgress?.call(scanned, totalKeys);
+          continue;
+        }
         insert.execute([key, normKey(reading)]);
         if (cachePut != null) cachePut.execute([key, reading]);
         done.add(key);
         added++;
-        batch++;
-        if (batch >= 2000) {
-          db.execute('COMMIT');
-          db.execute('BEGIN');
-          batch = 0;
-        }
         if (onProgress != null && scanned % 500 == 0) {
-          onProgress(scanned, keys.length);
+          onProgress(scanned, totalKeys);
         }
       }
+    } finally {
+      keyStatement.close();
+    }
+    try {
       db.execute('COMMIT');
     } catch (_) {
       db.execute('ROLLBACK');
@@ -115,16 +132,44 @@ Future<ReadingsBuildResult> buildReadingsIndex({
     } catch (_) {
       // The cache is an optimization; a failed commit only loses a few rows.
     }
-    db.execute('CREATE INDEX IF NOT EXISTS idx_readings_norm ON readings(reading_norm)');
-    final total = db.select('SELECT COUNT(*) AS n FROM readings').first['n'] as int;
-    onProgress?.call(keys.length, keys.length);
+    db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_readings_norm ON readings(reading_norm)',
+    );
+    final total =
+        db.select('SELECT COUNT(*) AS n FROM readings').first['n'] as int;
+    onProgress?.call(totalKeys, totalKeys);
+    db.close();
+    db = null;
+    cache?.close();
+    cache = null;
+    await _replaceFile(tmp, target);
     return ReadingsBuildResult(
       added: added,
       totalReadings: total,
       scannedKeys: scanned,
     );
-  } finally {
+  } catch (_) {
+    db?.close();
     cache?.close();
-    db.close();
+    if (await tmp.exists()) {
+      try {
+        await tmp.delete();
+      } catch (_) {}
+    }
+    rethrow;
+  }
+}
+
+Future<void> _replaceFile(File tmp, File target) async {
+  if (Platform.isWindows) {
+    if (await target.exists()) await target.delete();
+    await tmp.rename(target.path);
+    return;
+  }
+  try {
+    await tmp.rename(target.path);
+  } on FileSystemException {
+    if (await target.exists()) await target.delete();
+    await tmp.rename(target.path);
   }
 }

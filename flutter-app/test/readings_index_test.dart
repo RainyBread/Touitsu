@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqlite3/sqlite3.dart';
 import 'package:touitsu/core/index/key_index.dart';
+import 'package:touitsu/core/japanese/normalize.dart';
 import 'package:touitsu/core/models/morpheme.dart';
 import 'package:touitsu/core/readings/readings_index.dart';
 import 'package:touitsu/core/unidic/kanji.dart';
@@ -94,4 +95,48 @@ void main() {
     expect(fromCache.added, greaterThan(0));
     expect(third.calls, 0);
   });
+
+  test(
+    'streams more than one write batch without an active-cursor commit',
+    () async {
+      if (!File(_vv).existsSync()) {
+        markTestSkipped('real asset not available');
+        return;
+      }
+      final dbPath = keyIndexPath(temp.path, _vv);
+      await buildKeyIndex(mdxPath: _vv, dbPath: dbPath);
+      final db = sqlite3.open(dbPath);
+      try {
+        final insert = db.prepare(
+          'INSERT OR REPLACE INTO keys VALUES (?,?,?,?,?,?,?)',
+        );
+        for (var i = 0; i < 2500; i++) {
+          final key = '漢字$i';
+          final norm = normKey(key);
+          insert.execute([
+            key,
+            norm,
+            i,
+            reverseKey(key),
+            reverseKey(norm),
+            0,
+            0,
+          ]);
+        }
+        insert.close();
+      } finally {
+        db.close();
+      }
+
+      final tokenizer = FakeTokenizer();
+      final result = await buildReadingsIndex(
+        mdxPath: _vv,
+        indexDir: temp.path,
+        tokenizer: tokenizer,
+        cacheDbPath: '${temp.path}/batch-cache.db',
+      );
+      expect(result.scannedKeys, greaterThan(2500));
+      expect(result.added, greaterThan(2500));
+    },
+  );
 }

@@ -44,45 +44,10 @@ Future<CoverageBuildResult> rebuildCoverage({
           dictionary.mdxPath.isNotEmpty)
         dictionary,
   ];
-  final counts = <String, int>{};
   var dictsUsed = 0;
+  var words = 0;
   final total = candidates.length;
   var done = 0;
-
-  for (final dictionary in candidates) {
-    checkCancelled?.call();
-    String keyDbPath;
-    try {
-      keyDbPath = await ensureKeyIndex(
-        mdxPath: dictionary.mdxPath,
-        indexDir: indexDir,
-      );
-    } on Exception {
-      // One broken dictionary must not abort the whole rebuild.
-      done++;
-      onProgress?.call(done, total);
-      continue;
-    }
-    Database? db;
-    try {
-      db = sqlite3.open(keyDbPath, mode: OpenMode.readOnly);
-      var scanned = 0;
-      for (final row in db.select('SELECT DISTINCT key_norm FROM keys')) {
-        scanned++;
-        if (scanned % 2000 == 0) checkCancelled?.call();
-        final keyNorm = row['key_norm'] as String? ?? '';
-        if (keyNorm.isEmpty) continue;
-        counts[keyNorm] = (counts[keyNorm] ?? 0) + 1;
-      }
-      dictsUsed++;
-    } on SqliteException {
-      // An unreadable key index is skipped like a broken dictionary.
-    } finally {
-      db?.close();
-    }
-    done++;
-    onProgress?.call(done, total);
-  }
 
   final dbPath = coverageDbPath(dataDir);
   final target = File(dbPath);
@@ -101,12 +66,53 @@ Future<CoverageBuildResult> rebuildCoverage({
     db.execute('BEGIN');
     inTx = true;
 
+    // Aggregate straight into SQLite. The old implementation accumulated a
+    // Dart Map of every normalized headword first, which could be hundreds of
+    // megabytes when several large dictionaries were enabled.
     final freqInsert = db.prepare(
-      'INSERT OR REPLACE INTO freq VALUES (?, ?)',
+      'INSERT INTO freq(word_norm, dict_count) VALUES (?, 1) '
+      'ON CONFLICT(word_norm) DO UPDATE SET dict_count = dict_count + 1',
     );
     try {
-      for (final entry in counts.entries) {
-        freqInsert.execute([entry.key, entry.value]);
+      for (final dictionary in candidates) {
+        checkCancelled?.call();
+        String keyDbPath;
+        try {
+          keyDbPath = await ensureKeyIndex(
+            mdxPath: dictionary.mdxPath,
+            indexDir: indexDir,
+          );
+        } on Exception {
+          // One broken dictionary must not abort the whole rebuild.
+          done++;
+          onProgress?.call(done, total);
+          continue;
+        }
+        Database? keyDb;
+        try {
+          keyDb = sqlite3.open(keyDbPath, mode: OpenMode.readOnly);
+          final statement = keyDb.prepare('SELECT DISTINCT key_norm FROM keys');
+          try {
+            final cursor = statement.selectCursor();
+            var scanned = 0;
+            while (cursor.moveNext()) {
+              scanned++;
+              if (scanned % 2000 == 0) checkCancelled?.call();
+              final keyNorm = cursor.current['key_norm'] as String? ?? '';
+              if (keyNorm.isEmpty) continue;
+              freqInsert.execute([keyNorm]);
+            }
+          } finally {
+            statement.close();
+          }
+          dictsUsed++;
+        } on SqliteException {
+          // An unreadable key index is skipped like a broken dictionary.
+        } finally {
+          keyDb?.close();
+        }
+        done++;
+        onProgress?.call(done, total);
       }
     } finally {
       freqInsert.close();
@@ -126,10 +132,12 @@ Future<CoverageBuildResult> rebuildCoverage({
       }
     }
 
+    words =
+        (db.select('SELECT COUNT(*) AS n FROM freq').first['n'] as int?) ?? 0;
     final meta = <String, String>{
       'built_at': '${DateTime.now().millisecondsSinceEpoch ~/ 1000}',
       'total_dicts': '$dictsUsed',
-      'words': '${counts.length}',
+      'words': '$words',
     };
     meta.addAll(preserved.meta);
     final metaInsert = db.prepare('INSERT OR REPLACE INTO meta VALUES (?, ?)');
@@ -170,7 +178,7 @@ Future<CoverageBuildResult> rebuildCoverage({
   }
   return CoverageBuildResult(
     dictsUsed: dictsUsed,
-    words: counts.length,
+    words: words,
     path: dbPath,
     corpusWords: preserved.rows.length,
   );
@@ -242,9 +250,11 @@ void _ensureTables(Database db) {
   Database? db;
   try {
     db = sqlite3.open(dbPath, mode: OpenMode.readOnly);
-    final hasCorpus = db.select(
-      "SELECT 1 FROM sqlite_master WHERE type='table' AND name='corpus'",
-    ).isNotEmpty;
+    final hasCorpus = db
+        .select(
+          "SELECT 1 FROM sqlite_master WHERE type='table' AND name='corpus'",
+        )
+        .isNotEmpty;
     if (hasCorpus) {
       for (final row in db.select(
         'SELECT word_norm, count, rank, source FROM corpus',

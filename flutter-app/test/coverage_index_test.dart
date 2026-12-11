@@ -72,12 +72,26 @@ void main() {
     final coverage = coverageFor(dataDir: dataDir, words: [sampleKey]);
     expect(coverage[normKey(sampleKey)], 1);
 
+    // A second dictionary sharing the same headword must increment, not
+    // replace, the count in the streamed SQLite aggregation.
+    final two = await rebuildCoverage(
+      dataDir: dataDir,
+      dictionaries: [
+        dictionary,
+        dictionary.copyWith(id: 'vvlexicon-2'),
+      ],
+      indexDir: indexDir,
+    );
+    expect(two.words, built.words);
+    expect(
+      coverageFor(dataDir: dataDir, words: [sampleKey])[normKey(sampleKey)],
+      2,
+    );
+
     // A corpus imported by another feature survives a coverage rebuild.
     final dbPath = coverageDbPath(dataDir);
     var db = sqlite3.open(dbPath);
-    db.execute(
-      "INSERT OR REPLACE INTO corpus VALUES ('テスト', 42, 7, 'unit')",
-    );
+    db.execute("INSERT OR REPLACE INTO corpus VALUES ('テスト', 42, 7, 'unit')");
     db.close();
 
     final rebuilt = await rebuildCoverage(

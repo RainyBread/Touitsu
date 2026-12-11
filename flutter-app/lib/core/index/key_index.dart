@@ -71,7 +71,9 @@ Future<String> buildKeyIndex({
   final tmp = File('$dbPath.${DateTime.now().microsecondsSinceEpoch}.tmp');
   if (await tmp.exists()) await tmp.delete();
   final reader = MdictReader(mdxPath);
-  await reader.open();
+  // `keySpans` is all this builder needs; skip the per-key map and the raw
+  // key list so a large MDX does not hold three copies of every headword.
+  await reader.open(buildKeyMap: false);
   Database? db;
   try {
     db = sqlite3.open(tmp.path);
@@ -168,9 +170,7 @@ void _copyReadings(Database db, String sourcePath, List<MdictKeySpan> spans) {
     db.execute(
       'CREATE TABLE IF NOT EXISTS readings(key TEXT PRIMARY KEY, reading_norm TEXT)',
     );
-    final insert = db.prepare(
-      'INSERT OR REPLACE INTO readings VALUES (?,?)',
-    );
+    final insert = db.prepare('INSERT OR REPLACE INTO readings VALUES (?,?)');
     try {
       for (final row in old.select('SELECT key, reading_norm FROM readings')) {
         final key = row['key'] as String? ?? '';
@@ -276,9 +276,11 @@ class KeyIndexReader {
 
   bool hasReadings() {
     try {
-      return _db.select(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='readings'",
-      ).isNotEmpty;
+      return _db
+          .select(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='readings'",
+          )
+          .isNotEmpty;
     } on SqliteException {
       return false;
     }
@@ -376,5 +378,34 @@ class KeyIndexReader {
   int countKeys() {
     final rows = _db.select('SELECT COUNT(*) AS n FROM keys');
     return (rows.first['n'] as int?) ?? 0;
+  }
+
+  int countDistinctKeys() {
+    final rows = _db.select('SELECT COUNT(DISTINCT key) AS n FROM keys');
+    return (rows.first['n'] as int?) ?? 0;
+  }
+
+  /// Stream key spans grouped by key (`ORDER BY key, idx`) without materializing
+  /// a `Set<String>` of every headword. Used by the content-index builder so a
+  /// multi-hundred-thousand-entry dictionary stays within Android's heap.
+  void forEachSpanOrdered(
+    void Function(String key, int recordStart, int recordEnd) onSpan,
+  ) {
+    final statement = _db.prepare(
+      'SELECT key, rec_start, rec_end FROM keys ORDER BY key, idx',
+    );
+    try {
+      final cursor = statement.selectCursor();
+      while (cursor.moveNext()) {
+        final row = cursor.current;
+        onSpan(
+          row['key'] as String? ?? '',
+          (row['rec_start'] as int?) ?? 0,
+          (row['rec_end'] as int?) ?? 0,
+        );
+      }
+    } finally {
+      statement.close();
+    }
   }
 }

@@ -12,6 +12,7 @@ import '../core/index/index_jobs.dart';
 import '../core/index/key_index.dart';
 import '../core/index/readings_job.dart';
 import '../core/index/recommend_job.dart';
+import '../core/jobs/maintenance_gate.dart';
 import '../core/recommend/recommend_service.dart';
 import '../core/models/dictionary.dart';
 import '../core/search/lookup_service.dart';
@@ -64,6 +65,16 @@ class AppState extends ChangeNotifier {
   /// Today's shelf / explore are explicit opt-in features; keep their loading
   /// state separate from the global job line when possible.
   bool recommendBuilding = false;
+  final MaintenanceGate _maintenance = MaintenanceGate();
+
+  bool get maintenanceBusy => _maintenance.busy;
+  bool get maintenanceRunning => _maintenance.running;
+
+  Future<void> _runMaintenance(Future<void> Function() task) {
+    final future = _maintenance.run(task);
+    notifyListeners();
+    return future.whenComplete(notifyListeners);
+  }
 
   ContentServer? contentServer;
   MecabWorker? _mecab;
@@ -78,10 +89,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> initialize() async {
     lookup = LookupService(indexDir: paths.indexDir);
-    importService = ImportService(
-      paths: paths,
-      catalog: catalog,
-    );
+    importService = ImportService(paths: paths, catalog: catalog);
     recommend = RecommendService(
       dataDir: paths.supportDir,
       indexDir: paths.indexDir,
@@ -141,10 +149,7 @@ class AppState extends ChangeNotifier {
       await refreshDictionaries();
       job = null;
     } catch (error) {
-      job = JobStatus(
-        label: '扫描词典源失败',
-        error: '$error',
-      );
+      job = JobStatus(label: '扫描词典源失败', error: '$error');
     }
     notifyListeners();
   }
@@ -206,7 +211,12 @@ class AppState extends ChangeNotifier {
   bool _buildRunning = false;
 
   /// Build/refresh key indexes sequentially, surfacing progress as [job].
-  Future<void> buildKeyIndexes(Iterable<Dictionary> targets) async {
+  Future<void> buildKeyIndexes(Iterable<Dictionary> targets) {
+    final list = List<Dictionary>.of(targets);
+    return _runMaintenance(() => _buildKeyIndexesNow(list));
+  }
+
+  Future<void> _buildKeyIndexesNow(Iterable<Dictionary> targets) async {
     if (_buildRunning) return;
     final pending = <Dictionary>[];
     for (final dictionary in targets) {
@@ -260,7 +270,11 @@ class AppState extends ChangeNotifier {
 
   /// Build the kanji -> kana reading table for every enabled dictionary.
   /// Runs in one MeCab isolate and shares the global reading cache.
-  Future<void> buildAllReadings() async {
+  Future<void> buildAllReadings() {
+    return _runMaintenance(_buildAllReadingsNow);
+  }
+
+  Future<void> _buildAllReadingsNow() async {
     if (_readingsRunning) return;
     if (!mecabReady || config.unidicPath.trim().isEmpty) {
       job = const JobStatus(
@@ -276,18 +290,12 @@ class AppState extends ChangeNotifier {
       if (File(indexPath).existsSync()) targets.add(dictionary);
     }
     if (targets.isEmpty) {
-      job = const JobStatus(
-        label: '没有可构建读音的词典',
-        error: '请先导入词典并建立键索引',
-      );
+      job = const JobStatus(label: '没有可构建读音的词典', error: '请先导入词典并建立键索引');
       notifyListeners();
       return;
     }
     _readingsRunning = true;
-    job = JobStatus(
-      label: '构建读音索引（${targets.length} 部）',
-      running: true,
-    );
+    job = JobStatus(label: '构建读音索引（${targets.length} 部）', running: true);
     notifyListeners();
     try {
       final task = await ReadingsJobTask.start(
@@ -330,7 +338,11 @@ class AppState extends ChangeNotifier {
 
   /// Build definition-body FTS indexes for every enabled dictionary. This is
   /// explicitly user-triggered because it reads every record and can be slow.
-  Future<void> buildAllContentIndexes({bool force = false}) async {
+  Future<void> buildAllContentIndexes({bool force = false}) {
+    return _runMaintenance(() => _buildAllContentIndexesNow(force: force));
+  }
+
+  Future<void> _buildAllContentIndexesNow({required bool force}) async {
     if (_contentRunning) return;
     final targets = enabledDictionaries;
     if (targets.isEmpty) {
@@ -338,11 +350,12 @@ class AppState extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    // The content job would otherwise call ensureKeyIndex() inside its own
+    // isolate. On Android that raced a separate key-index build and parsed the
+    // same large MDX twice; finish key indexes first under the same gate.
+    await _buildKeyIndexesNow(targets);
     _contentRunning = true;
-    job = JobStatus(
-      label: '建立正文索引（${targets.length} 部）',
-      running: true,
-    );
+    job = JobStatus(label: '建立正文索引（${targets.length} 部）', running: true);
     notifyListeners();
     try {
       final task = await ContentJobTask.start(
@@ -390,7 +403,16 @@ class AppState extends ChangeNotifier {
   Map<String, int> coverageFor(Iterable<String> words) =>
       coverage.coverageFor(dataDir: paths.supportDir, words: words);
 
-  Future<void> rebuildCoverageIndex() async {
+  Future<void> rebuildCoverageIndex() {
+    return _runMaintenance(_rebuildCoverageIndexNow);
+  }
+
+  Future<void> _rebuildCoverageIndexNow() async {
+    // Coverage reads the key indexes in the UI isolate. Build any missing or
+    // stale ones in the usual background isolate first; otherwise
+    // ensureKeyIndex() inside the coverage loop would parse a large MDX on the
+    // UI isolate.
+    await _buildKeyIndexesNow(enabledDictionaries);
     job = const JobStatus(label: '重建收录度索引', running: true);
     notifyListeners();
     try {
@@ -424,16 +446,17 @@ class AppState extends ChangeNotifier {
     return recommend.poolStatus(signature: signature);
   }
 
-  Future<void> buildRecommendPool() async {
+  Future<void> buildRecommendPool() {
+    return _runMaintenance(_buildRecommendPoolNow);
+  }
+
+  Future<void> _buildRecommendPoolNow() async {
     if (recommendBuilding) return;
     final hasThesaurus = enabledDictionaries.any(
       (dictionary) => dictionary.tags.contains('thesaurus'),
     );
     if (!hasThesaurus) {
-      job = const JobStatus(
-        label: '今日词单需要类语词典',
-        error: '请导入并启用带「类语」标签的词典',
-      );
+      job = const JobStatus(label: '今日词单需要类语词典', error: '请导入并启用带「类语」标签的词典');
       notifyListeners();
       return;
     }
@@ -558,9 +581,9 @@ class AppState extends ChangeNotifier {
   }
 
   List<Dictionary> get enabledDictionaries => [
-        for (final dictionary in dictionaries)
-          if (dictionary.enabled && dictionary.available) dictionary,
-      ];
+    for (final dictionary in dictionaries)
+      if (dictionary.enabled && dictionary.available) dictionary,
+  ];
 
   @override
   void dispose() {

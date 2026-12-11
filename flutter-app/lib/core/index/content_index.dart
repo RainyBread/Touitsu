@@ -120,10 +120,7 @@ Future<ContentIndexBuildResult> buildContentIndex({
     }
   }
 
-  final keyDbPath = await ensureKeyIndex(
-    mdxPath: mdxPath,
-    indexDir: indexDir,
-  );
+  final keyDbPath = await ensureKeyIndex(mdxPath: mdxPath, indexDir: indexDir);
   final target = File(dbPath);
   await target.parent.create(recursive: true);
   final tmp = File('$dbPath.${DateTime.now().microsecondsSinceEpoch}.tmp');
@@ -139,13 +136,12 @@ Future<ContentIndexBuildResult> buildContentIndex({
   var skippedRedirects = 0;
   var totalKeys = 0;
   try {
-    await reader.open(readKeys: true);
-    final seen = <String>{};
-    final keys = <String>[];
-    for (final span in reader.keySpans) {
-      if (seen.add(span.key)) keys.add(span.key);
-    }
-    totalKeys = keys.length;
+    // The content builder only needs record offsets, which are already in the
+    // key index. Opening the MDX with `readKeys: true` here made it retain the
+    // complete key list and key map again (in a second isolate if started from
+    // the UI), a major source of Android memory pressure.
+    await reader.open(readKeys: false);
+    totalKeys = keyReader.countDistinctKeys();
 
     db = sqlite3.open(tmp.path);
     db.execute('PRAGMA journal_mode=OFF');
@@ -172,45 +168,55 @@ Future<ContentIndexBuildResult> buildContentIndex({
       batch.clear();
     }
 
-    for (final key in keys) {
-      checkCancelled?.call();
-      List<String> payloads;
-      try {
-        final spans = keyReader.spansForKey(key);
-        payloads = [
-          for (final span in spans)
-            reader.header.encoding
-                .decode(reader.readRecord(span.recordStart, span.recordEnd))
-                .replaceAll('\x00', ''),
-        ];
-      } catch (_) {
-        // One unreadable entry must not abort the whole index build.
-        skippedErrors++;
-        payloads = const [];
-      }
+    var currentKey = '';
+    var haveKey = false;
+    final payloads = <String>[];
+    void flushKey() {
+      if (!haveKey) return;
       if (payloads.isNotEmpty &&
           payloads.first.trimLeft().startsWith('@@@LINK=')) {
         // Redirects have no searchable definition of their own.
         skippedRedirects++;
       } else {
         final body = htmlToText(payloads.join('<hr>'));
-        if (body.isNotEmpty) batch.add((key, body));
+        if (body.isNotEmpty) batch.add((currentKey, body));
       }
       if (batch.length >= 1000) {
         flush();
-        db.execute('COMMIT');
+        db!.execute('COMMIT');
         db.execute('BEGIN');
       }
       done++;
       if (done % 500 == 0 || done == totalKeys) {
         onProgress?.call(done, totalKeys);
       }
+      haveKey = false;
+      payloads.clear();
     }
-    flush();
 
-    entries = (db.select(
-          'SELECT COUNT(*) AS n FROM $_ftsTable',
-        ).first['n'] as int?) ??
+    keyReader.forEachSpanOrdered((key, recordStart, recordEnd) {
+      checkCancelled?.call();
+      if (!haveKey || key != currentKey) {
+        flushKey();
+        currentKey = key;
+        haveKey = true;
+      }
+      try {
+        payloads.add(
+          reader.header.encoding
+              .decode(reader.readRecord(recordStart, recordEnd))
+              .replaceAll('\x00', ''),
+        );
+      } catch (_) {
+        // One unreadable entry must not abort the whole index build.
+        skippedErrors++;
+      }
+    });
+    flushKey();
+
+    entries =
+        (db.select('SELECT COUNT(*) AS n FROM $_ftsTable').first['n']
+            as int?) ??
         0;
     final stat = await File(mdxPath).stat();
     final meta = <String, String>{
@@ -221,9 +227,7 @@ Future<ContentIndexBuildResult> buildContentIndex({
       'built_at': DateTime.now().toIso8601String(),
       'num_entries': '$entries',
     };
-    final metaInsert = db.prepare(
-      'INSERT OR REPLACE INTO meta VALUES (?, ?)',
-    );
+    final metaInsert = db.prepare('INSERT OR REPLACE INTO meta VALUES (?, ?)');
     try {
       for (final entry in meta.entries) {
         metaInsert.execute([entry.key, entry.value]);
@@ -291,14 +295,16 @@ ContentIndexStatus contentStatus({
   Database? db;
   try {
     db = sqlite3.open(path, mode: OpenMode.readOnly);
-    final hasFts = db.select(
-      "SELECT 1 FROM sqlite_master WHERE type='table' AND name='$_ftsTable'",
-    ).isNotEmpty;
+    final hasFts = db
+        .select(
+          "SELECT 1 FROM sqlite_master WHERE type='table' AND name='$_ftsTable'",
+        )
+        .isNotEmpty;
     var entries = 0;
     if (hasFts) {
-      entries = (db.select(
-            'SELECT COUNT(*) AS n FROM $_ftsTable',
-          ).first['n'] as int?) ??
+      entries =
+          (db.select('SELECT COUNT(*) AS n FROM $_ftsTable').first['n']
+              as int?) ??
           0;
     }
     final meta = <String, String>{};
@@ -397,9 +403,9 @@ Future<ContentSearchResult> searchContentIndex({
           ),
       ];
     }
-    final total = (db.select(
-          'SELECT COUNT(*) AS n FROM $_ftsTable',
-        ).first['n'] as int?) ??
+    final total =
+        (db.select('SELECT COUNT(*) AS n FROM $_ftsTable').first['n']
+            as int?) ??
         0;
     return ContentSearchResult(
       query: q,
@@ -420,8 +426,7 @@ bool _metaMatchesSource(Map<String, String> meta, String mdxPath) {
     return false;
   }
   return meta['source_path'] == File(mdxPath).absolute.path &&
-      meta['source_mtime'] ==
-          stat.modified.microsecondsSinceEpoch.toString() &&
+      meta['source_mtime'] == stat.modified.microsecondsSinceEpoch.toString() &&
       meta['source_size'] == stat.size.toString() &&
       meta['schema_version'] == '$kContentSchemaVersion';
 }

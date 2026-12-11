@@ -78,7 +78,7 @@ class MdictReader {
     return keys;
   }
 
-  Future<void> open({bool readKeys = true}) async {
+  Future<void> open({bool readKeys = true, bool buildKeyMap = true}) async {
     if (_raf != null) return;
     final file = File(path);
     if (!await file.exists()) {
@@ -100,7 +100,7 @@ class MdictReader {
         _readKeySectionV1V2(raf, readKeys: readKeys);
       }
       _buildRecordBlockTable(raf);
-      if (readKeys) _finalizeKeys();
+      if (readKeys) _finalizeKeys(buildKeyMap: buildKeyMap);
     } catch (_) {
       await raf.close();
       _raf = null;
@@ -219,9 +219,7 @@ class MdictReader {
         case 0x02000000 || 0x04000000:
           break;
         default:
-          throw MdictFormatException(
-            '未知 v3 块类型 0x${type.toRadixString(16)}',
-          );
+          throw MdictFormatException('未知 v3 块类型 0x${type.toRadixString(16)}');
       }
       raf.setPositionSync(blockOffset + size);
     }
@@ -248,12 +246,22 @@ class MdictReader {
     _rawKeys = keys;
   }
 
-  void _finalizeKeys() {
+  void _finalizeKeys({bool buildKeyMap = true}) {
     final raw = _rawKeys;
     if (raw == null) return;
     _keys = _withRecordEnds(raw);
-    _keyMap = _buildKeyMap(_keys!);
-    if (isMdd) _resourceMap = _buildResourceMap(_keys!);
+    // The raw list is only needed to compute record ends; retaining both the
+    // raw and finalized key lists doubled memory for no runtime benefit.
+    _rawKeys = null;
+    // Key-index builds only iterate `keySpans`. Building the per-key map on
+    // top of that copies every key a third time.
+    if (isMdd) {
+      // MDD lookups use the resource map; the MDX key map is dead weight and
+      // can be very large for audio dictionaries.
+      _resourceMap = _buildResourceMap(_keys!);
+    } else if (buildKeyMap) {
+      _keyMap = _buildKeyMap(_keys!);
+    }
   }
 
   List<(int, int)> _parseKeyBlockInfo(Uint8List data, int expectedBlocks) {
@@ -459,7 +467,10 @@ class MdictReader {
     if (compressed.length < block.compressedSize) {
       throw MdictFormatException('记录块被截断');
     }
-    final decompressed = _codec!.decodeBlock(compressed, block.decompressedSize);
+    final decompressed = _codec!.decodeBlock(
+      compressed,
+      block.decompressedSize,
+    );
     _blockCache[index] = decompressed;
     if (_blockCache.length > _blockCacheSize) {
       _blockCache.remove(_blockCache.keys.first);
@@ -509,7 +520,9 @@ class MdictReader {
   List<Uint8List> getRaw(String key) {
     final spans = _keyMap?[key];
     if (spans == null || spans.isEmpty) return const [];
-    return [for (final span in spans) readRecord(span.recordStart, span.recordEnd)];
+    return [
+      for (final span in spans) readRecord(span.recordStart, span.recordEnd),
+    ];
   }
 
   /// Decoded HTML/text payloads for an MDX key.
