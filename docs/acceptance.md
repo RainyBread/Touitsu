@@ -161,6 +161,13 @@ notes: UI smoke covered setup/settings/manage multi-select/dict detail/search su
 - 规模：结果首屏默认渲染 40 条（按整词群截断），「加载更多」按页扩展；侧边索引点击可自动扩展窗口。
 - 移动：390 px 高级标签改为整行换行 + 44 px 触控目标；iframe 选区桥接增加 `selectionchange`/`touchend`。
 
+### 2026-12-11 Android 移植回归记录
+
+- 自动化：`flutter analyze` 无问题；`flutter test --concurrency=1` 85 passed / 1 skipped（MeCab 宿主 native 跳过）；新增维护队列顺序/异常释放、桥接脚本静态检查、2500+ key 读音流式写入、双词典收录度累加、自定义标签显示、开关关闭态对比度测试。
+- 无头 Edge（Chromium 触控模拟）：词条内横向拖动产生自绘选区（原生 `getSelection` 为空），松手立即上报 `selection` 文本/矩形；双指触控不产生选区；`__touitsuClearSelection` 清除覆盖层。
+- 代码级修复：键索引/正文/读音/收录度/今日词单串行维护；正文构建改为从 key 索引流式读取 span，不再二次加载整本 key 段；读音索引用临时库原子替换；收录度改为 SQLite 流式聚合；`auto` 查询时高级控制台可展开；标签切换按卡片 key 重建并 reload WebView；侧边索引按键后多次校正异步 WebView 高度。
+- 未验收：真机 Android WebView 的多指/IME/音频与 APK 构建（本轮 `flutter build apk --debug` 在 Gradle 阶段超时，未拿到新 APK）。
+
 ### 2026-11-27 补充基线
 
 ```
