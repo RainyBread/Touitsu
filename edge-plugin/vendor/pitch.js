@@ -153,6 +153,73 @@
     return accent;
   }
 
+  /* Rule 41 (新明解アクセント辞典): the regular imperative of a heiban
+   * (A=0) verb takes the final mora: ナケ＼[2], ハタラケ＼[4],
+   * アビロ＼[3]. する is シロ＼[2], literary セ＼ヨ[1]. Derive only the
+   * regular shape so irregular imperatives (来い, くれ, ください,
+   * なさい) and fused forms such as 泣けよ keep their current value. */
+  var GODAN_IMPERATIVE = {
+    "う": "え", "く": "け", "ぐ": "げ", "す": "せ", "つ": "て",
+    "ぬ": "ね", "ぶ": "べ", "む": "め", "る": "れ"
+  };
+
+  function imperativeAccent(head, reading, cls, lemmaMorae) {
+    var n = splitMorae(reading).length;
+    if (!n || n > lemmaMorae) return null;
+    var lemma = clean(head.lemma);
+    if (cls === "sahen") {
+      if (lemma !== "する" && lemma !== "為る") return null;
+      if (reading === "しろ") return n;
+      if (reading === "せよ") return Math.max(1, n - 1);
+      return null;
+    }
+    if (cls !== "godan" && cls !== "ichidan") return null;
+    var base = lemmaReading(head);
+    if (!base || n !== lemmaMorae) return null;
+    var regular;
+    if (cls === "ichidan") {
+      if (base.charAt(base.length - 1) !== "る") return null;
+      regular = base.slice(0, -1) + "ろ";
+    } else {
+      var tail = base.charAt(base.length - 1);
+      var eRow = GODAN_IMPERATIVE[tail];
+      if (!eRow) return null;
+      regular = base.slice(0, -1) + eRow;
+    }
+    return reading === regular ? n : null;
+  }
+
+  /* UniDic often reads a bare 泣け/働け/笑え as the potential verb's
+   * 連用形 (lemma 泣く, cType 下一段, kanaBase ナケル), not as 命令形.
+   * For a heiban godan verb that surface is also the regular imperative
+   * (rule 41), so promote it. Accept only the potential shape: the
+   * surface must be the e-row of the lemma's final kana, and kanji+kana
+   * ichidan lemmas (食べる, 入れる) are excluded. True ichidan
+   * continuatives such as 浴び therefore stay on the deferred CNT-01
+   * path and are not changed here. */
+  var ICHIDAN_STEM_END = "いきぎしじちぢにひびぴみりえけげせぜてでねへべぺめれ";
+
+  function potentialImperativeAccent(head, reading, accent) {
+    if (accent !== 0) return null;
+    if (clean(head.pos1) !== "動詞") return null;
+    if (verbClass(head.c_type) !== "ichidan") return null;
+    var surface = clean(head.surface);
+    var lemma = clean(head.lemma);
+    if (!surface || !lemma || surface + "る" === lemma) return null;
+    var eRow = GODAN_IMPERATIVE[lemma.charAt(lemma.length - 1)];
+    if (!eRow) return null;
+    var lemmaPenult = lemma.charAt(lemma.length - 2);
+    if (lemma.charAt(lemma.length - 1) === "る" &&
+        ICHIDAN_STEM_END.indexOf(lemmaPenult) >= 0) {
+      return null;
+    }
+    var morae = splitMorae(reading);
+    if (!morae.length || morae[morae.length - 1] !== eRow) return null;
+    var base = lemmaReading(head);
+    if (!base || splitMorae(base).length !== morae.length + 1) return null;
+    return morae.length;
+  }
+
   var VOWEL_ONLY = "あいうえおアイウエオ";
 
   function isVowelOnlyMora(mora) {
@@ -282,15 +349,23 @@
       } else if (cf.indexOf("命令形") >= 0) {
         var imperativeLemma = clean(head.lemma);
         if ((imperativeLemma === "する" || imperativeLemma === "為る") &&
-            clean(head.surface) === "せよ") {
+            (clean(head.surface) === "せよ" || reading === "せよ")) {
           accent = n > 0 ? n - 1 : accent;
+        } else if (accent === 0) {
+          var imperative = imperativeAccent(head, reading, classNow, lemmaMorae);
+          if (imperative != null) accent = imperative;
         }
       } else if (cf.indexOf("連用形") >= 0 &&
                  (pos1 === "動詞" || pos1 === "形容詞")) {
-        accent = adjustTeAccent(
-          teAccent(accent, classNow, lemmaMorae),
-          splitMorae(reading)
-        );
+        var potential = potentialImperativeAccent(head, reading, accent);
+        if (potential != null) {
+          accent = potential;
+        } else {
+          accent = adjustTeAccent(
+            teAccent(accent, classNow, lemmaMorae),
+            splitMorae(reading)
+          );
+        }
       }
       return { reading: reading, accent: accent };
     }

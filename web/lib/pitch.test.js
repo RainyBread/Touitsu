@@ -685,6 +685,130 @@ test("volitional forms always use the penultimate mora", () => {
   ]), "しよう[2]");
 });
 
+test("heiban imperatives take the final mora", () => {
+  const imp = (surface, lemma, cType, kana, kanaBase, accent) => tok(surface, "動詞", {
+    lemma, c_type: cType, c_form: "命令形", kana, kana_base: kanaBase, accent,
+  });
+  assert.equal(inflectedLabel([
+    imp("泣け", "泣く", "五段-カ行", "ナケ", "ナク", 0),
+  ]), "なけ[2]");
+  assert.equal(inflectedLabel([
+    imp("働け", "働く", "五段-カ行", "ハタラケ", "ハタラク", 0),
+  ]), "はたらけ[4]");
+  assert.equal(inflectedLabel([
+    imp("置け", "置く", "五段-カ行", "オケ", "オク", 0),
+  ]), "おけ[2]");
+  assert.equal(inflectedLabel([
+    imp("笑え", "笑う", "五段-ワア行", "ワラエ", "ワラウ", 0),
+  ]), "わらえ[3]");
+  assert.equal(inflectedLabel([
+    imp("浴びろ", "浴びる", "上一段-バ行", "アビロ", "アビル", 0),
+  ]), "あびろ[3]");
+  assert.equal(inflectedLabel([
+    imp("並べろ", "並べる", "下一段-バ行", "ナラベロ", "ナラベル", 0),
+  ]), "ならべろ[4]");
+  assert.equal(inflectedLabel([
+    imp("寝ろ", "寝る", "下一段-ナ行", "ネロ", "ネル", 0),
+  ]), "ねろ[2]");
+  assert.equal(inflectedLabel([
+    imp("しろ", "為る", "サ行変格", "シロ", "スル", 0),
+  ]), "しろ[2]");
+  assert.equal(inflectedLabel([
+    imp("せよ", "為る", "サ行変格", "セヨ", "スル", 0),
+  ]), "せよ[1]");
+  // Missing aType stays unmarked: the rule only promotes a known heiban.
+  assert.equal(inflectedLabel([
+    imp("泣け", "泣く", "五段-カ行", "ナケ", "ナク", null),
+  ]), "なけ");
+});
+
+test("potential-shaped bare stems of heiban godan verbs use rule 41", () => {
+  // UniDic tags these as the potential verb's 連用形 (lemma 泣く,
+  // cType 下一段, kanaBase ナケル), but standalone they are imperatives.
+  const pot = (surface, lemma, cType, kana, kanaBase, accent) => tok(surface, "動詞", {
+    lemma, c_type: cType, c_form: "連用形-一般", kana, kana_base: kanaBase, accent,
+  });
+  assert.equal(inflectedLabel([
+    pot("泣け", "泣く", "下一段-カ行", "ナケ", "ナケル", 0),
+  ]), "なけ[2]");
+  assert.equal(inflectedLabel([
+    pot("働け", "働く", "下一段-カ行", "ハタラケ", "ハタラケル", 0),
+  ]), "はたらけ[4]");
+  assert.equal(inflectedLabel([
+    pot("笑え", "笑う", "下一段-ア行", "ワラエ", "ワラエル", 0),
+  ]), "わらえ[3]");
+  assert.equal(inflectedLabel([
+    pot("買え", "買う", "下一段-ア行", "カエ", "カエル", 0),
+  ]), "かえ[2]");
+});
+
+test("true ichidan continuatives are not promoted by rule 41", () => {
+  const cont = (surface, lemma, cType, kana, kanaBase, accent) => tok(surface, "動詞", {
+    lemma, c_type: cType, c_form: "連用形-一般", kana, kana_base: kanaBase, accent,
+  });
+  assert.equal(inflectedLabel([
+    cont("浴び", "浴びる", "上一段-バ行", "アビ", "アビル", 0),
+  ]), "あび[0]");
+  assert.equal(inflectedLabel([
+    cont("食べ", "食べる", "下一段-バ行", "タベ", "タベル", 2),
+  ]), "たべ[1]");
+  assert.equal(inflectedLabel([
+    cont("いれ", "入れる", "下一段-ラ行", "イレ", "イレル", 0),
+  ]), "いれ[0]");
+});
+
+test("accented imperatives keep their dictionary nucleus", () => {
+  const imp = (surface, lemma, cType, kana, kanaBase, accent) => tok(surface, "動詞", {
+    lemma, c_type: cType, c_form: "命令形", kana, kana_base: kanaBase, accent,
+  });
+  assert.equal(inflectedLabel([
+    imp("読め", "読む", "五段-マ行", "ヨメ", "ヨム", 1),
+  ]), "よめ[1]");
+  assert.equal(inflectedLabel([
+    imp("見ろ", "見る", "上一段-マ行", "ミロ", "ミル", 1),
+  ]), "みろ[1]");
+  assert.equal(inflectedLabel([
+    imp("起きろ", "起きる", "上一段-カ行", "オキロ", "オキル", 2),
+  ]), "おきろ[2]");
+  assert.equal(inflectedLabel([
+    imp("来い", "来る", "カ行変格", "コイ", "クル", 1),
+  ]), "こい[1]");
+  assert.equal(inflectedLabel([
+    imp("泳げ", "泳ぐ", "五段-ガ行", "オヨゲ", "オヨグ", 2),
+  ]), "およげ[2]");
+  assert.equal(inflectedLabel([
+    imp("喜べ", "喜ぶ", "五段-バ行", "ヨロコベ", "ヨロコブ", 3),
+  ]), "よろこべ[3]");
+});
+
+test("irregular and fused imperatives are left untouched", () => {
+  const imp = (surface, lemma, cType, kana, kanaBase, accent) => tok(surface, "動詞", {
+    lemma, c_type: cType, c_form: "命令形", kana, kana_base: kanaBase, accent,
+  });
+  // くれる/くださる/なさる/いらっしゃる have irregular くれ/ください/…
+  assert.equal(inflectedLabel([
+    imp("くれ", "呉れる", "下一段-カ行", "クレ", "クレル", 0),
+  ]), "くれ[0]");
+  assert.equal(inflectedLabel([
+    imp("ください", "下さる", "五段-ラ行", "クダサイ", "クダサル", 0),
+  ]), "ください[0]");
+  assert.equal(inflectedLabel([
+    imp("なさい", "為さる", "五段-ラ行", "ナサイ", "ナサル", 0),
+  ]), "なさい[0]");
+  assert.equal(inflectedLabel([
+    imp("いらっしゃい", "いらっしゃる", "五段-ラ行",
+      "イラッシャイ", "イラッシャル", 0),
+  ]), "いらっしゃい[0]");
+  // カ変 is not part of the regular e-row/ろ derivation.
+  assert.equal(inflectedLabel([
+    imp("来い", "来る", "カ行変格", "コイ", "クル", 0),
+  ]), "こい[0]");
+  // A fused imperative longer than the lemma is not a bare command.
+  assert.equal(inflectedLabel([
+    imp("泣けよ", "泣く", "五段-カ行", "ナケヨ", "ナク", 0),
+  ]), "なけよ[0]");
+});
+
 test("volitional keeps N-1 in polite and derived chains", () => {
   const tabe = () => tok("食べ", "動詞", {
     lemma: "食べる", c_type: "下一段-バ行", c_form: "未然形-一般",

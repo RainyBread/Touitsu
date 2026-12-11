@@ -219,6 +219,86 @@ int? _teAccent(int? accent, String cls, int lemmaMorae) {
   return accent;
 }
 
+/* Rule 41 (新明解アクセント辞典): the regular imperative of a heiban
+ * (A=0) verb takes the final mora: ナケ＼[2], ハタラケ＼[4],
+ * アビロ＼[3]. する is シロ＼[2], literary セ＼ヨ[1]. Derive only the
+ * regular shape so irregular imperatives (来い, くれ, ください,
+ * なさい) and fused forms such as 泣けよ keep their current value. */
+const _godanImperative = <String, String>{
+  'う': 'え',
+  'く': 'け',
+  'ぐ': 'げ',
+  'す': 'せ',
+  'つ': 'て',
+  'ぬ': 'ね',
+  'ぶ': 'べ',
+  'む': 'め',
+  'る': 'れ',
+};
+
+int? _imperativeAccent(
+  Morpheme head,
+  String reading,
+  String cls,
+  int lemmaMorae,
+) {
+  final n = splitMorae(reading).length;
+  if (n == 0 || n > lemmaMorae) return null;
+  final lemma = _clean(head.lemma);
+  if (cls == 'sahen') {
+    if (lemma != 'する' && lemma != '為る') return null;
+    if (reading == 'しろ') return n;
+    if (reading == 'せよ') return n - 1 < 1 ? 1 : n - 1;
+    return null;
+  }
+  if (cls != 'godan' && cls != 'ichidan') return null;
+  final base = lemmaReading(head);
+  if (base.isEmpty || n != lemmaMorae) return null;
+  String regular;
+  if (cls == 'ichidan') {
+    if (!base.endsWith('る')) return null;
+    regular = '${base.substring(0, base.length - 1)}ろ';
+  } else {
+    final tail = base.substring(base.length - 1);
+    final eRow = _godanImperative[tail];
+    if (eRow == null) return null;
+    regular = '${base.substring(0, base.length - 1)}$eRow';
+  }
+  return reading == regular ? n : null;
+}
+
+/* UniDic often reads a bare 泣け/働け/笑え as the potential verb's
+ * 連用形 (lemma 泣く, cType 下一段, kanaBase ナケル), not as 命令形.
+ * For a heiban godan verb that surface is also the regular imperative
+ * (rule 41), so promote it. Accept only the potential shape: the
+ * surface must be the e-row of the lemma's final kana, and kanji+kana
+ * ichidan lemmas (食べる, 入れる) are excluded. True ichidan
+ * continuatives such as 浴び therefore stay on the deferred CNT-01
+ * path and are not changed here. */
+const _ichidanStemEnd = 'いきぎしじちぢにひびぴみりえけげせぜてでねへべぺめれ';
+
+int? _potentialImperativeAccent(Morpheme head, String reading, int? accent) {
+  if (accent != 0) return null;
+  if (_clean(head.pos1) != '動詞') return null;
+  if (_verbClass(head.cType) != 'ichidan') return null;
+  final surface = _clean(head.surface);
+  final lemma = _clean(head.lemma);
+  if (surface.isEmpty || lemma.isEmpty || '$surfaceる' == lemma) return null;
+  final eRow = _godanImperative[lemma.substring(lemma.length - 1)];
+  if (eRow == null) return null;
+  final lemmaPenult = lemma.length >= 2
+      ? lemma.substring(lemma.length - 2, lemma.length - 1)
+      : '';
+  if (lemma.endsWith('る') && _ichidanStemEnd.contains(lemmaPenult)) {
+    return null;
+  }
+  final morae = splitMorae(reading);
+  if (morae.isEmpty || morae.last != eRow) return null;
+  final base = lemmaReading(head);
+  if (base.isEmpty || splitMorae(base).length != morae.length + 1) return null;
+  return morae.length;
+}
+
 bool _isVowelOnlyMora(String mora) =>
     mora.length == 1 && _vowelOnly.contains(mora);
 
@@ -340,14 +420,27 @@ PitchResult? unitAccent(PitchUnit unit) {
     } else if (cf.contains('命令形')) {
       final imperativeLemma = _clean(head.lemma);
       if ((imperativeLemma == 'する' || imperativeLemma == '為る') &&
-          _clean(head.surface) == 'せよ') {
+          (_clean(head.surface) == 'せよ' || reading == 'せよ')) {
         accent = n > 0 ? n - 1 : accent;
+      } else if (accent == 0) {
+        final imperative = _imperativeAccent(
+          head,
+          reading,
+          classNow,
+          lemmaMorae,
+        );
+        if (imperative != null) accent = imperative;
       }
     } else if (cf.contains('連用形') && (pos1 == '動詞' || pos1 == '形容詞')) {
-      accent = _adjustTeAccent(
-        _teAccent(accent, classNow, lemmaMorae),
-        splitMorae(reading),
-      );
+      final potential = _potentialImperativeAccent(head, reading, accent);
+      if (potential != null) {
+        accent = potential;
+      } else {
+        accent = _adjustTeAccent(
+          _teAccent(accent, classNow, lemmaMorae),
+          splitMorae(reading),
+        );
+      }
     }
     return PitchResult(reading, accent);
   }

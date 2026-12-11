@@ -11,8 +11,8 @@
 | [operation-logic.md](operation-logic.md) | 查词主路径、匹配模式、标签多选、词典库分组、文件夹扫描、卡片高度修复的操作逻辑与验收 | 部分已实现 |
 | [design-tokens.md](design-tokens.md) | 基础/语义/组件三层 token、标签注册表、深色映射、可访问性、进度/收录度/masonry | 已落地 |
 | [search-experience.md](search-experience.md) | 候选词分区、防抖异步、内联释义、多词典并列、划词跳转、词带/Peek、连续查词、今日词单、类语探索、查词轨迹树、历史栈、频率权重、性能降级、划词变形音调 | 部分已实现（词带/Peek/轨迹树 2026-11-30；连续查词 2026-12-01；今日词单/类语探索 2026-12-03；变形音调/标点 2026-12-09） |
-| [pitch-accent-inflection.md](pitch-accent-inflection.md) | 划词读音的活用形音调规则：UniDic aType 与表层核的差异、五段/一段/サ変/カ変、て/た/ない/ます/たい/られる等后缀、助动词链、例外与回退 | 已实现（2026-12-09） |
-| [pitch-inflection-rule-candidates.md](pitch-inflection-rule-candidates.md) | 待审核的活用形音调候选规则：命令形、意志形、连用形、カ変音便、形容词、助动词、复合动词、aType 多值/缺失；含新明解 rule 41/83/89 来源、UniDic 证据与风险 | 待人工审核，未写入引擎（2026-12-11） |
+| [pitch-accent-inflection.md](pitch-accent-inflection.md) | 划词读音的活用形音调规则：UniDic aType 与表层核的差异、五段/一段/サ変/カ変、命令形、て/た/ない/ます/たい/られる等后缀、助动词链、例外与回退 | 已实现（2026-12-11） |
+| [pitch-inflection-rule-candidates.md](pitch-inflection-rule-candidates.md) | 活用形音调候选规则审核表：命令形、意志形、连用形、カ変音便、形容词、助动词、复合动词、aType 多值/缺失；含新明解 rule 41/83/89 来源、UniDic 证据与风险 | IMP-01/02、VOL-01 已批准落地；其余 deferred/omitted（2026-12-11） |
 | [side-panels.md](side-panels.md) | 侧栏/抽屉/轨道/上下文面板的职责边界、书架层板次序、相关性线索、状态记忆、桌面/移动降级、键盘可达性 | 部分已实现（设置/词典/词条抽屉；常驻侧栏待实现） |
 | [mdx-hot-add.md](mdx-hot-add.md) | MDX 热添加全链路：扫描→元数据→注册→增量索引→热挂载层板→高亮；不重启/不打断、冲突处理、异常提示、索引迁移 | 已实现首版（2026-11-27） |
 | [open-questions.md](open-questions.md) | 仍需产品确认的决策项 | 待确认 |
@@ -66,7 +66,7 @@
 - **2026-12-10 新人模拟修复**：活用候选按启用词典覆盖度排序（多候选不再把输入自动改成生僻 lemma）；Anki 导出跟随 `@@@LINK` 别名并导出全部音频；同资源后台任务改为 FIFO 排队，正文进度按整体词典数/词条重算；UniDic「auto」不再被误报为回退；导入预览增加全选/全不选/仅未导入/反选，词典源默认不勾选并提示整根目录语义；结果首屏 40 条窗口化 + 加载更多；移动端标签换行与 44px 触控目标，iframe 选区补 `selectionchange`/`touchend`；今日词单按覆盖度抽样并标注 UniDic 读音来源；类语探索单字查询实时回退。回归见 [acceptance.md](acceptance.md) 2026-12-10 记录。
 - **2026-12-11 Android 移植回归**：词条内按住约 100ms 进入自绘划词，锁定页面滚动、实时显示跨行闭区间选区（包含首尾端点字），松手立即显示查词与音调气泡；快速滑动仍是滚动，多指取消。真机首版失效的根因是 Flutter PlatformView 在 gesture arena 未决出胜者前缓存指针序列；现由 100ms `LongPressGestureRecognizer` accept 后调用 `__touitsuBeginAt`，host 模式不再依赖 JS 二次等待。侧边索引按键后逐视口滚动到目标 GlobalKey，再以 `ScrollMetricsNotification` 在 WebView 异步测量/展开期间持续钉住目标，避免结果过多时跳转后漂移。长词条提供“展开完整词条”，展开后由外层列表滚动；标签切换时按词典+词条 key 重建卡片并显式 reload WebView；自定义标签保留原标签名并修复对话框控制器生命周期；词典上移/下移改为在可见标签层板内重排；自动查询时高级控制台仍可展开；选中读音默认开启（v3 迁移旧默认值）；设置开关关闭态提高对比度。索引/正文/读音/收录度/今日词单共用维护队列串行执行，正文构建不再二次解析完整 key 段，读音改为临时库原子替换，收录度改为 SQLite 流式聚合，降低安卓并行建索引+查词时的内存峰值。三端统一使用 `IconDesign.jpg`：Web/Windows favicon 与 manifest、Edge 扩展图标、Android legacy/adaptive launcher icons。
 
-- **2026-12-11 Peek/意志形与规则审核**：变形模式 Peek 新增 segment `lookup`，假名变形词按 `kanaBase` 查原形（たべ→たべる、いっ→いう、し→する、こ→くる），未命中回退表层；web/Edge/Flutter 同源。意志形确认已是倒数第二拍 `N−1`，补全多类动词回归测试，不重写算法。以本机新明解 rule 41/83/89 与 UniDic 建立候选规则审查表（`pitch-inflection-rule-candidates.md`）和只读审计脚本，**规则经人工批准前不入引擎**。
+- **2026-12-11 Peek/意志形与规则审核**：变形模式 Peek 新增 segment `lookup`，假名变形词按 `kanaBase` 查原形（たべ→たべる、いっ→いう、し→する、こ→くる），未命中回退表层；web/Edge/Flutter 同源。意志形确认已是倒数第二拍 `N−1`，补全多类动词回归测试，不重写算法。以本机新明解 rule 41/83/89 与 UniDic 建立候选规则审查表（`pitch-inflection-rule-candidates.md`）和只读审计脚本；审核后实现平板规则命令形取末拍（`IMP-01`，含 UniDic 潜在形歧义的 泣け/働け/笑え），`IMP-02`/`VOL-01` 补回归测试，其余规则 deferred/omitted。
 
 ## 历史快照（2026-11-26）
 

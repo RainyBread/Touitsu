@@ -898,6 +898,212 @@ void main() {
     expect(vol('しよう', '為る', 'サ行変格', 'シヨウ', 'スル', null).lookup, '為る');
   });
 
+  test('heiban imperatives take the final mora', () {
+    Morpheme imp(
+      String surface,
+      String lemma,
+      String cType,
+      String kana,
+      String kanaBase,
+      String? accent,
+    ) => tok(
+      surface,
+      '動詞',
+      lemma: lemma,
+      cType: cType,
+      cForm: '命令形',
+      kana: kana,
+      kanaBase: kanaBase,
+      accent: accent,
+    );
+    expect(
+      inflectedLabel([imp('泣け', '泣く', '五段-カ行', 'ナケ', 'ナク', '0')]),
+      'なけ[2]',
+    );
+    expect(
+      inflectedLabel([imp('働け', '働く', '五段-カ行', 'ハタラケ', 'ハタラク', '0')]),
+      'はたらけ[4]',
+    );
+    expect(
+      inflectedLabel([imp('置け', '置く', '五段-カ行', 'オケ', 'オク', '0')]),
+      'おけ[2]',
+    );
+    expect(
+      inflectedLabel([imp('笑え', '笑う', '五段-ワア行', 'ワラエ', 'ワラウ', '0')]),
+      'わらえ[3]',
+    );
+    expect(
+      inflectedLabel([imp('浴びろ', '浴びる', '上一段-バ行', 'アビロ', 'アビル', '0')]),
+      'あびろ[3]',
+    );
+    expect(
+      inflectedLabel([imp('並べろ', '並べる', '下一段-バ行', 'ナラベロ', 'ナラベル', '0')]),
+      'ならべろ[4]',
+    );
+    expect(
+      inflectedLabel([imp('寝ろ', '寝る', '下一段-ナ行', 'ネロ', 'ネル', '0')]),
+      'ねろ[2]',
+    );
+    expect(inflectedLabel([imp('しろ', '為る', 'サ行変格', 'シロ', 'スル', '0')]), 'しろ[2]');
+    expect(inflectedLabel([imp('せよ', '為る', 'サ行変格', 'セヨ', 'スル', '0')]), 'せよ[1]');
+    // Missing aType stays unmarked: only a known heiban is promoted.
+    expect(inflectedLabel([imp('泣け', '泣く', '五段-カ行', 'ナケ', 'ナク', null)]), 'なけ');
+  });
+
+  test('potential-shaped bare stems of heiban godan verbs use rule 41', () {
+    // UniDic tags these as the potential verb's 連用形 (lemma 泣く,
+    // cType 下一段, kanaBase ナケル), but standalone they are imperatives.
+    Morpheme pot(
+      String surface,
+      String lemma,
+      String cType,
+      String kana,
+      String kanaBase,
+      String? accent,
+    ) => tok(
+      surface,
+      '動詞',
+      lemma: lemma,
+      cType: cType,
+      cForm: '連用形-一般',
+      kana: kana,
+      kanaBase: kanaBase,
+      accent: accent,
+    );
+    expect(
+      inflectedLabel([pot('泣け', '泣く', '下一段-カ行', 'ナケ', 'ナケル', '0')]),
+      'なけ[2]',
+    );
+    expect(
+      inflectedLabel([pot('働け', '働く', '下一段-カ行', 'ハタラケ', 'ハタラケル', '0')]),
+      'はたらけ[4]',
+    );
+    expect(
+      inflectedLabel([pot('笑え', '笑う', '下一段-ア行', 'ワラエ', 'ワラエル', '0')]),
+      'わらえ[3]',
+    );
+    expect(
+      inflectedLabel([pot('買え', '買う', '下一段-ア行', 'カエ', 'カエル', '0')]),
+      'かえ[2]',
+    );
+  });
+
+  test('true ichidan continuatives are not promoted by rule 41', () {
+    Morpheme cont(
+      String surface,
+      String lemma,
+      String cType,
+      String kana,
+      String kanaBase,
+      String? accent,
+    ) => tok(
+      surface,
+      '動詞',
+      lemma: lemma,
+      cType: cType,
+      cForm: '連用形-一般',
+      kana: kana,
+      kanaBase: kanaBase,
+      accent: accent,
+    );
+    expect(
+      inflectedLabel([cont('浴び', '浴びる', '上一段-バ行', 'アビ', 'アビル', '0')]),
+      'あび[0]',
+    );
+    expect(
+      inflectedLabel([cont('食べ', '食べる', '下一段-バ行', 'タベ', 'タベル', '2')]),
+      'たべ[1]',
+    );
+    expect(
+      inflectedLabel([cont('いれ', '入れる', '下一段-ラ行', 'イレ', 'イレル', '0')]),
+      'いれ[0]',
+    );
+  });
+
+  test('accented imperatives keep their dictionary nucleus', () {
+    Morpheme imp(
+      String surface,
+      String lemma,
+      String cType,
+      String kana,
+      String kanaBase,
+      String? accent,
+    ) => tok(
+      surface,
+      '動詞',
+      lemma: lemma,
+      cType: cType,
+      cForm: '命令形',
+      kana: kana,
+      kanaBase: kanaBase,
+      accent: accent,
+    );
+    expect(
+      inflectedLabel([imp('読め', '読む', '五段-マ行', 'ヨメ', 'ヨム', '1')]),
+      'よめ[1]',
+    );
+    expect(
+      inflectedLabel([imp('見ろ', '見る', '上一段-マ行', 'ミロ', 'ミル', '1')]),
+      'みろ[1]',
+    );
+    expect(
+      inflectedLabel([imp('起きろ', '起きる', '上一段-カ行', 'オキロ', 'オキル', '2')]),
+      'おきろ[2]',
+    );
+    expect(inflectedLabel([imp('来い', '来る', 'カ行変格', 'コイ', 'クル', '1')]), 'こい[1]');
+    expect(
+      inflectedLabel([imp('泳げ', '泳ぐ', '五段-ガ行', 'オヨゲ', 'オヨグ', '2')]),
+      'およげ[2]',
+    );
+    expect(
+      inflectedLabel([imp('喜べ', '喜ぶ', '五段-バ行', 'ヨロコベ', 'ヨロコブ', '3')]),
+      'よろこべ[3]',
+    );
+  });
+
+  test('irregular and fused imperatives are left untouched', () {
+    Morpheme imp(
+      String surface,
+      String lemma,
+      String cType,
+      String kana,
+      String kanaBase,
+      String? accent,
+    ) => tok(
+      surface,
+      '動詞',
+      lemma: lemma,
+      cType: cType,
+      cForm: '命令形',
+      kana: kana,
+      kanaBase: kanaBase,
+      accent: accent,
+    );
+    expect(
+      inflectedLabel([imp('くれ', '呉れる', '下一段-カ行', 'クレ', 'クレル', '0')]),
+      'くれ[0]',
+    );
+    expect(
+      inflectedLabel([imp('ください', '下さる', '五段-ラ行', 'クダサイ', 'クダサル', '0')]),
+      'ください[0]',
+    );
+    expect(
+      inflectedLabel([imp('なさい', '為さる', '五段-ラ行', 'ナサイ', 'ナサル', '0')]),
+      'なさい[0]',
+    );
+    expect(
+      inflectedLabel([
+        imp('いらっしゃい', 'いらっしゃる', '五段-ラ行', 'イラッシャイ', 'イラッシャル', '0'),
+      ]),
+      'いらっしゃい[0]',
+    );
+    expect(inflectedLabel([imp('来い', '来る', 'カ行変格', 'コイ', 'クル', '0')]), 'こい[0]');
+    expect(
+      inflectedLabel([imp('泣けよ', '泣く', '五段-カ行', 'ナケヨ', 'ナク', '0')]),
+      'なけよ[0]',
+    );
+  });
+
   test('volitional stays N-1 through polite and derived chains', () {
     final tabe = tok(
       '食べ',

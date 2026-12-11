@@ -176,6 +176,16 @@ notes: UI smoke covered setup/settings/manage multi-select/dict detail/search su
 - Task 2：确认意志形 `N−1` 已正确（なしとげよう[5]、書こう[2]、食べよう[3]、しよう[2]、働こう[4]、浴びよう[3]），补 web/Flutter 回归测试；未改算法。
 - Task 3：新增 [pitch-inflection-rule-candidates.md](pitch-inflection-rule-candidates.md) 候选规则审查表（含 rule 41/83/89 本地来源、UniDic 证据、外部佐证）；**未审核前未写入新规则**。新增只读审计脚本 `scripts/pitch_rule_audit.py` 与 2 个解析测试；本地输出在 ignored `data/pitch-audit/`。
 
+### 2026-12-11 命令形音调规则（审核后落地）
+
+- 审核结论：`IMP-01` / `IMP-02` / `VOL-01` approved；`CNT-01` / `KUR-01` / `ADJ-01` / `AUX-01` / `ATYPE-01` deferred；`CMP-01` / `UNK-01` omitted（`UNK-01` 并入 `VOL-01`）。
+- 规则：平板（`A=0`）规则命令形取末拍 `N`。`泣け[2]`、`働け[4]`、`置け[2]`、`笑え[3]`、`浴びろ[3]`、`並べろ[4]`、`寝ろ[2]`、`しろ[2]`、`せよ[1]`。
+- UniDic 潜在形歧义：单独的 泣け/働け/笑え 常被标成下一段潜在动词的连用形（lemma 泣く/働く/笑う，`kanaBase` ナケル…）。引擎按 `surface` 末拍=lemma 末拍 e 段、`kanaBase` 拍数=`surface`+1、lemma 非 kana+る一段 识别为命令形：泣け[2]、働け[4]、笑え[3]、買え[2]。真一段 浴び[0]、食べ[1]、いれ[0] 不提升。
+- 仅规则形生效：五段词干末拍转 e 段、一段 `…る→…ろ`、`する` 的 `しろ/せよ`。`来い[1]`（有核）、`くれ[0]`、`ください[0]`、`なさい[0]`、`いらっしゃい[0]`、融合形 `泣けよ[0]` 均保持原值；`aType` 缺失时不猜。
+- 有核命令形保持 `A`：`読め[1]`、`見ろ[1]`、`起きろ[2]`、`来い[1]`、`泳げ[2]`、`喜べ[3]`。
+- 本地来源：新明解 rule 41 表1（ナケ＼[2]、ハタラケ＼[4]、アビロ＼[3]、シロ＼[2]、セ＼ヨ[1]）。
+- 自动化：`flutter analyze` 无问题；`flutter test --concurrency=1` 93 passed / 1 skipped；`node --test web/lib/*.test.js` 143 passed；`edge-plugin npm test` 28 passed；`tests/test_pitch.py` + `tests/test_pitch_rule_audit.py` 9 passed。
+
 ### 2026-11-27 补充基线
 
 ```
