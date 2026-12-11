@@ -36,6 +36,15 @@ python -m touitsu serve --open
 
 扩展不内置词典/UniDic，必须配合本地服务；权限只覆盖 `127.0.0.1`/`localhost`，选区不会上传。安装、设计、测试与限制详见 [edge-plugin/README.md](edge-plugin/README.md)。
 
+## 图标资源
+
+`IconDesign.jpg` 是三端共用图标源：Windows/Web 使用 `web/favicon.ico`、`web/icons/` 与 `web/site.webmanifest`；Edge 扩展使用 `edge-plugin/icons/`；Android 使用 `flutter-app/assets/icon/` 与 `flutter_launcher_icons` 生成的 mipmap。修改源图后运行：
+
+```bash
+python scripts/generate_icons.py
+cd flutter-app && dart run flutter_launcher_icons
+```
+
 ## 首次使用
 
 ### 1. 添加词典
