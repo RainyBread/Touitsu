@@ -88,7 +88,8 @@ class _SelectionLayerState extends State<SelectionLayer> {
   }
 
   Future<void> _openPeek(PitchSegment segment) async {
-    if (segment.word.isEmpty) return;
+    final queries = peekQueries(segment);
+    if (queries.isEmpty) return;
     final app = context.read<AppState>();
     final search = context.read<SearchController>();
     final seq = ++_peekSeq;
@@ -99,14 +100,20 @@ class _SelectionLayerState extends State<SelectionLayer> {
       _peekIndex = 0;
     });
     PeekResult? result;
-    try {
-      result = await app.lookup.peek(
-        query: segment.word,
-        dictionaries: search.filteredDictionaries,
-        limit: 220,
-      );
-    } catch (_) {
-      result = null;
+    for (final query in queries) {
+      try {
+        result = await app.lookup.peek(
+          query: query,
+          dictionaries: search.filteredDictionaries,
+          limit: 220,
+        );
+      } catch (_) {
+        result = null;
+      }
+      if (!mounted || seq != _peekSeq) return;
+      // A transport/error result stops here; only a successful miss falls
+      // through to the surface-matched query.
+      if (result == null || result.found) break;
     }
     if (!mounted || seq != _peekSeq) return;
     setState(() {
@@ -132,7 +139,7 @@ class _SelectionLayerState extends State<SelectionLayer> {
               : result
                     .results[_peekIndex.clamp(0, result.results.length - 1)]
                     .key)
-        : segment.word;
+        : (segment.lookup.isNotEmpty ? segment.lookup : segment.word);
     final selection = context.read<SelectionController>();
     final search = context.read<SearchController>();
     selection.hide();
@@ -718,8 +725,9 @@ class _SelectionLayerState extends State<SelectionLayer> {
 
   Widget _peekBody(PeekResult result, PitchSegment segment) {
     if (!result.found || result.results.isEmpty) {
+      final shown = segment.word.isNotEmpty ? segment.word : result.query;
       return Text(
-        '未在已启用词典中找到「${result.query}」。',
+        '未在已启用词典中找到「$shown」。',
         style: const TextStyle(color: _paperText, fontSize: 12),
       );
     }

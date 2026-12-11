@@ -119,5 +119,22 @@ test("vendored pitch module keeps the selection rendering contract", () => {
   assert.equal(tokens[0].content, true);
   assert.equal(tokens[0].inflected, true);
   assert.equal(tokens[0].word, "食べる");
+  assert.equal(tokens[0].lookup, "食べる");
   assert.equal(tokens[1].content, false);
+
+  assert.equal(typeof pitch.peekQueries, "function");
+  const kana = pitch.inflectedSegments([
+    {
+      surface: "たべ",
+      lemma: "食べる",
+      pos1: "動詞",
+      c_type: "下一段-バ行",
+      c_form: "連用形-一般",
+      kana: "タベ",
+      kana_base: "タベル",
+      accent: "2",
+    },
+  ])[0];
+  assert.equal(kana.lookup, "たべる");
+  assert.deepEqual(pitch.peekQueries(kana), ["たべる", "たべ"]);
 });

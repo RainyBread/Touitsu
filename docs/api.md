@@ -47,7 +47,7 @@
   - 返回 `items[{key,kind:exact|reading|deinflect|prefix,dict_count,dict_name,trace}]`、`total_enabled`、`errors`。
   - deinflect 候选一次性批量解析（不再截断前 5 个）；长使役受身可命中词典形。
 - `GET /api/peek?q=&tags=&groups=&dicts=&limit=`
-  - 轻量预览：按优先级遍历启用词典，返回最多 30 个命中 `results[{key,dict_id,dict_name,tags,snippet}]` 以及 `default_dict_id`。
+  - 轻量预览：按优先级遍历启用词典，返回最多 30 个命中 `results[{key,dict_id,dict_name,tags,snippet}]` 以及 `default_dict_id`。客户端在变形模式下会发送原形/原形读音作为 `q`（如 たべ→たべる）；未命中时客户端自行回退表层读音，API 语义不变。
   - 默认词典偏好：`ja_zh/dual`（日中/双解）→ `ja_ja`（国语）→ `zh_ja/汉字/语源/其他` → `grammar` → `thesaurus` → `pitch`；同层按词典 priority。读音/音调已由 `/api/pitch` 提供，所以音调词典排在最后。顶层 `key/dict_id/dict_name/tags/snippet` 仍返回默认项，兼容旧客户端。
   - `snippet` 为去脚本/样式的纯文本（默认 220 字，`limit` 限制 80–400）；不返回 HTML，父页面用 `textContent` 渲染。
   - 未命中或全部词典不可用：`found=false`、`snippet=""`、`results=[]`；单部词典异常不影响其它词典。

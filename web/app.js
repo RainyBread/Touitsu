@@ -964,7 +964,7 @@ function renderSelPeek(view) {
     return;
   }
   if (!found) {
-    selPeekFullWord = view.word;
+    selPeekFullWord = view.lookup || view.word;
     const miss = document.createElement("div");
     miss.className = "sel-peek-text";
     miss.textContent = `未在已启用词典中找到「${view.word}」。`;
@@ -1036,38 +1036,51 @@ async function openSelPeek(seg, chip) {
   clearSelPeek(); // also bumps selPeekSeq
   const seq = selPeekSeq;
   selPeekWord = seg.word;
-  selPeekFullWord = seg.word;
+  selPeekFullWord = seg.lookup || seg.word;
   selPeekReading = seg.reading;
   selPeekAccent = seg.accent;
   selPeekReturn = back;
   renderSelPeek({
-    loading: true, word: seg.word, reading: seg.reading, accent: seg.accent,
+    loading: true, word: seg.word, lookup: seg.lookup,
+    reading: seg.reading, accent: seg.accent,
     data: null, results: [], selectedId: null,
   });
   positionSelPop();
   el.focus({ preventScroll: true });
-  const params = new URLSearchParams({ q: seg.word });
-  if (state.ui.selectedTags.length) {
-    params.set("tags", state.ui.selectedTags.join(","));
-    params.set("tag_mode", "any");
-  }
-  applyScopeQuery(params);
-  const ac = new AbortController();
-  selPeekAbort = ac;
+  const queries = typeof TouitsuPitch !== "undefined" &&
+      typeof TouitsuPitch.peekQueries === "function"
+    ? TouitsuPitch.peekQueries(seg)
+    : [seg.lookup || seg.word, seg.word].filter((v, i, a) => v && a.indexOf(v) === i);
   let data = null;
-  try {
-    const r = await fetch("/api/peek?" + params, { signal: ac.signal });
-    if (r.ok) data = await r.json();
-  } catch {}
+  for (const q of queries) {
+    const params = new URLSearchParams({ q });
+    if (state.ui.selectedTags.length) {
+      params.set("tags", state.ui.selectedTags.join(","));
+      params.set("tag_mode", "any");
+    }
+    applyScopeQuery(params);
+    const ac = new AbortController();
+    selPeekAbort = ac;
+    try {
+      const r = await fetch("/api/peek?" + params, { signal: ac.signal });
+      if (r.ok) data = await r.json();
+    } catch {
+      data = null;
+    }
+    if (seq !== selPeekSeq) return;
+    selPeekAbort = null;
+    // Only a successful miss falls back; transport failure shows the error.
+    if (!data || data.found) break;
+  }
   if (seq !== selPeekSeq) return;
-  selPeekAbort = null;
   const results = data && data.found
     ? (Array.isArray(data.results) && data.results.length ? data.results : [data])
     : [];
   const selectedId = (data && data.default_dict_id)
     || (results[0] && results[0].dict_id) || null;
   renderSelPeek({
-    loading: false, word: seg.word, reading: seg.reading, accent: seg.accent,
+    loading: false, word: seg.word, lookup: seg.lookup,
+    reading: seg.reading, accent: seg.accent,
     data, results, selectedId,
   });
   positionSelPop();

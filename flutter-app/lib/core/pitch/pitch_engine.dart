@@ -30,6 +30,7 @@ class PitchSegment {
     required this.surface,
     required this.lemma,
     required this.word,
+    required this.lookup,
     required this.reading,
     required this.accent,
     required this.pos1,
@@ -43,6 +44,7 @@ class PitchSegment {
   final String surface;
   final String lemma;
   final String word;
+  final String lookup;
   final String reading;
   final String? accent;
   final String pos1;
@@ -54,11 +56,7 @@ class PitchSegment {
 }
 
 class PitchUnit {
-  PitchUnit({
-    required this.kind,
-    required this.tokens,
-    required this.head,
-  });
+  PitchUnit({required this.kind, required this.tokens, required this.head});
 
   final String kind; // pitch / connector / punct
   final List<Morpheme> tokens;
@@ -88,10 +86,10 @@ const Set<String> _contentPos = {
   '接尾辞',
 };
 
-String _clean(String? value) =>
-    value == null || value == '*' ? '' : value;
+String _clean(String? value) => value == null || value == '*' ? '' : value;
 
-bool _isContent(Morpheme? m) => m != null && _contentPos.contains(_clean(m.pos1));
+bool _isContent(Morpheme? m) =>
+    m != null && _contentPos.contains(_clean(m.pos1));
 
 bool _isContentHead(Morpheme? m) {
   if (!_isContent(m)) return false;
@@ -167,8 +165,7 @@ List<AccentMora> accentSegments(String reading, String? accent) {
   final n = accentNucleus(accent);
   final hit = n != null && n <= morae.length ? n - 1 : -1;
   return [
-    for (var i = 0; i < morae.length; i++)
-      AccentMora(morae[i], i == hit),
+    for (var i = 0; i < morae.length; i++) AccentMora(morae[i], i == hit),
   ];
 }
 
@@ -226,11 +223,7 @@ bool _isVowelOnlyMora(String mora) =>
     mora.length == 1 && _vowelOnly.contains(mora);
 
 bool _isUnaccentableMora(String mora) =>
-    mora == 'ん' ||
-    mora == 'っ' ||
-    mora == 'ー' ||
-    mora == 'ン' ||
-    mora == 'ッ';
+    mora == 'ん' || mora == 'っ' || mora == 'ー' || mora == 'ン' || mora == 'ッ';
 
 int? _adjustTeAccent(int? accent, List<String> morae) {
   if (accent == null || accent <= 0 || morae.isEmpty) return accent;
@@ -332,9 +325,7 @@ PitchResult? unitAccent(PitchUnit unit) {
   var accent = accentNumber(head.accent);
   final cls = _verbClass(head.cType);
   final pos1 = _clean(head.pos1);
-  var classNow = cls.isEmpty && (pos1 == '形容詞' || pos1 == '形状詞')
-      ? 'adj'
-      : cls;
+  var classNow = cls.isEmpty && (pos1 == '形容詞' || pos1 == '形状詞') ? 'adj' : cls;
   var lemmaMorae = splitMorae(lemmaReading(head)).length;
   var derived = false;
   var skipNext = '';
@@ -352,8 +343,7 @@ PitchResult? unitAccent(PitchUnit unit) {
           _clean(head.surface) == 'せよ') {
         accent = n > 0 ? n - 1 : accent;
       }
-    } else if (cf.contains('連用形') &&
-        (pos1 == '動詞' || pos1 == '形容詞')) {
+    } else if (cf.contains('連用形') && (pos1 == '動詞' || pos1 == '形容詞')) {
       accent = _adjustTeAccent(
         _teAccent(accent, classNow, lemmaMorae),
         splitMorae(reading),
@@ -383,24 +373,21 @@ PitchResult? unitAccent(PitchUnit unit) {
 
     if (kind == 'valency') {
       if (accent != null && accent > 0) {
-        final stemForm =
-            tForm.contains('未然形') || tForm.contains('連用形');
+        final stemForm = tForm.contains('未然形') || tForm.contains('連用形');
         final katei = tForm.contains('仮定形');
         accent = (stemForm && !katei) ? n : n - 1;
       } else if (accent == 0) {
         accent = 0;
       }
       derived = true;
-      classNow =
-          (s == 'さす' || _clean(t.lemma) == 'さす') ? 'godan' : 'ichidan';
+      classNow = (s == 'さす' || _clean(t.lemma) == 'さす') ? 'godan' : 'ichidan';
       lemmaMorae = n;
     } else if (kind == 'past' ||
         kind == 'te' ||
         kind == 'tara' ||
         kind == 'tari') {
       if (accent != null && accent > 0) {
-        if ((classNow == 'ichidan' || classNow == 'sahen') &&
-            lemmaMorae >= 3) {
+        if ((classNow == 'ichidan' || classNow == 'sahen') && lemmaMorae >= 3) {
           accent = accent - 1 < 1 ? 1 : accent - 1;
         }
         accent = _adjustTeAccent(accent, splitMorae(reading + s));
@@ -437,7 +424,8 @@ PitchResult? unitAccent(PitchUnit unit) {
         accent = n - 1;
       } else if (accent == 0) {
         final headLemma = _clean(head.lemma);
-        accent = ((headLemma == 'する' || headLemma == '為る') &&
+        accent =
+            ((headLemma == 'する' || headLemma == '為る') &&
                 _clean(head.surface) == 'せ')
             ? n - 1
             : 0;
@@ -505,6 +493,18 @@ PitchResult? unitAccent(PitchUnit unit) {
   return PitchResult(reading, accent);
 }
 
+/// Peek queries in priority order: lemma-first lookup, then the
+/// surface-matched fallback. Empty/duplicate values are removed.
+List<String> peekQueries(PitchSegment? segment) {
+  if (segment == null) return const [];
+  final out = <String>[];
+  for (final value in [segment.lookup, segment.word]) {
+    final query = value.trim();
+    if (query.isNotEmpty && !out.contains(query)) out.add(query);
+  }
+  return out;
+}
+
 List<PitchSegment> mergePunctuation(List<PitchSegment> segments) {
   final out = <PitchSegment>[];
   for (final segment in segments) {
@@ -515,6 +515,7 @@ List<PitchSegment> mergePunctuation(List<PitchSegment> segments) {
           surface: last.surface + segment.surface,
           lemma: last.lemma,
           word: last.word,
+          lookup: last.lookup,
           reading: last.reading,
           accent: last.accent,
           pos1: last.pos1,
@@ -547,12 +548,11 @@ PitchSegment _makeTokenSegment(
   final pos2 = _clean(m.pos2);
   final cForm = _clean(m.cForm);
   final content = !punct && _contentPos.contains(pos1);
-  final inflected = content &&
-      cForm.isNotEmpty &&
-      cForm != '*' &&
-      !cForm.startsWith('終止形');
+  final inflected =
+      content && cForm.isNotEmpty && cForm != '*' && !cForm.startsWith('終止形');
   final hasKanji = _kanjiRe.hasMatch(surface);
   final isKatakana = _katakanaRe.hasMatch(surface);
+  final hasKatakana = RegExp(r'[ァ-ヺ]').hasMatch(surface);
   String word;
   if (hasKanji) {
     word = _firstNonEmpty([lemma, surface, reading]);
@@ -561,10 +561,17 @@ PitchSegment _makeTokenSegment(
   } else {
     word = _firstNonEmpty([reading, surface, lemma]);
   }
+  var lookup = word;
+  if (content && inflected && !hasKanji) {
+    lookup = hasKatakana
+        ? _firstNonEmpty([lemma, word])
+        : _firstNonEmpty([lemmaReading(m), lemma, word]);
+  }
   return PitchSegment(
     surface: surface,
     lemma: lemma,
     word: word,
+    lookup: lookup,
     reading: punct ? '' : reading,
     accent: accent == null ? null : '$accent',
     pos1: pos1,
@@ -597,12 +604,11 @@ List<PitchSegment> tokenSegments(List<Morpheme> morphemes) {
     if (accent == '' || accent == '*') accent = null;
     final content = !punct && _contentPos.contains(_clean(m.pos1));
     final cForm = _clean(m.cForm);
-    final inflected = content &&
-        cForm.isNotEmpty &&
-        cForm != '*' &&
-        !cForm.startsWith('終止形');
+    final inflected =
+        content && cForm.isNotEmpty && cForm != '*' && !cForm.startsWith('終止形');
     final hasKanji = _kanjiRe.hasMatch(surface);
     final isKatakana = _katakanaRe.hasMatch(surface);
+    final hasKatakana = RegExp(r'[ァ-ヺ]').hasMatch(surface);
     String word;
     if (hasKanji) {
       word = _firstNonEmpty([lemma, surface, reading]);
@@ -611,12 +617,19 @@ List<PitchSegment> tokenSegments(List<Morpheme> morphemes) {
     } else {
       word = _firstNonEmpty([reading, surface, lemma]);
     }
+    var lookup = word;
+    if (content && inflected && !hasKanji) {
+      lookup = hasKatakana
+          ? _firstNonEmpty([lemma, word])
+          : _firstNonEmpty([lemmaReading(m), lemma, word]);
+    }
     if (surface.isEmpty && reading.isEmpty) continue;
     out.add(
       PitchSegment(
         surface: surface,
         lemma: lemma,
         word: word,
+        lookup: lookup,
         reading: reading,
         accent: accent,
         pos1: _clean(m.pos1),
@@ -701,8 +714,11 @@ List<LabelPart> labelPartsInflected(List<Morpheme> morphemes) {
 
 String labelText(List<LabelPart> parts) {
   return parts
-      .map((part) =>
-          part.accent == null ? part.reading : '${part.reading}[${part.accent}]')
+      .map(
+        (part) => part.accent == null
+            ? part.reading
+            : '${part.reading}[${part.accent}]',
+      )
       .join('　');
 }
 
@@ -716,20 +732,16 @@ class WritingPart {
 List<WritingPart> writingParts(List<Morpheme> morphemes) {
   final out = <WritingPart>[];
   for (final m in morphemes) {
-    final kana = _clean(m.kana).isNotEmpty ? _clean(m.kana) : _clean(m.kanaBase);
+    final kana = _clean(m.kana).isNotEmpty
+        ? _clean(m.kana)
+        : _clean(m.kanaBase);
     if (kana.isEmpty) continue;
     final text = _toHiragana(kana);
     if (text.isEmpty) continue;
     var accent = m.accent;
     if (accent == null && m.nucleus != null) accent = '${m.nucleus}';
     if (accent == '' || accent == '*') accent = null;
-    out.add(
-      WritingPart(
-        text,
-        _contentPos.contains(_clean(m.pos1)),
-        accent,
-      ),
-    );
+    out.add(WritingPart(text, _contentPos.contains(_clean(m.pos1)), accent));
   }
   return out;
 }

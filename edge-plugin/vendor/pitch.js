@@ -469,14 +469,25 @@
       cForm.indexOf("終止形") !== 0;
     var hasKanji = /[㐀-鿿]/.test(surface);
     var isKatakana = /^[゠-ヿ]+$/.test(surface);
+    var hasKatakana = /[ァ-ヺ]/.test(surface);
     var word;
     if (hasKanji) word = lemma || surface || reading;
     else if (isKatakana) word = surface || reading;
     else word = reading || surface || lemma;
+    // Lookup is lemma-first for inflected kana words while `word` stays the
+    // surface-matched display/fallback query. Kanji already uses lemma;
+    // katakana loanwords keep their surface form.
+    var lookup = word;
+    if (content && inflected && !hasKanji) {
+      lookup = hasKatakana
+        ? (lemma || word)
+        : (lemmaReading(m) || lemma || word);
+    }
     return {
       surface: surface,
       lemma: lemma,
       word: word,
+      lookup: lookup,
       reading: punct ? "" : reading,
       accent: accent == null ? null : String(accent),
       pos1: pos1,
@@ -510,14 +521,22 @@
         cForm.indexOf("終止形") !== 0;
       var hasKanji = /[㐀-鿿]/.test(surface);
       var isKatakana = /^[゠-ヿ]+$/.test(surface);
+      var hasKatakana = /[ァ-ヺ]/.test(surface);
       var word;
       if (hasKanji) word = lemma || surface || reading;
       else if (isKatakana) word = surface || reading;
       else word = reading || surface || lemma;
+      var lookup = word;
+      if (content && inflected && !hasKanji) {
+        lookup = hasKatakana
+          ? (lemma || word)
+          : (lemmaReading(m) || lemma || word);
+      }
       return {
         surface: surface,
         lemma: lemma,
         word: word,
+        lookup: lookup,
         reading: reading,
         accent: accent,
         pos1: m.pos1 || "",
@@ -646,6 +665,18 @@
     return labelText(labelParts(morphemes));
   }
 
+  /* Queries for Peek in priority order: lemma-first, then the surface-matched
+   * fallback. De-duplicated so callers do not issue the same request twice. */
+  function peekQueries(segment) {
+    var out = [];
+    if (!segment) return out;
+    [segment.lookup, segment.word].forEach(function (value) {
+      var query = typeof value === "string" ? value.trim() : "";
+      if (query && out.indexOf(query) < 0) out.push(query);
+    });
+    return out;
+  }
+
   return {
     MAX_PITCH_WORDS: MAX_PITCH_WORDS,
     splitMorae: splitMorae,
@@ -662,6 +693,7 @@
     labelText: labelText,
     writingParts: writingParts,
     lemmaLabel: lemmaLabel,
+    peekQueries: peekQueries,
     buildPitchUnits: buildPitchUnits,
     unitAccent: unitAccent
   };

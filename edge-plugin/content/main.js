@@ -738,7 +738,7 @@
     }
 
     if (view.error) {
-      peekFullWord = view.word;
+      peekFullWord = view.lookup || view.word;
       peekEl.appendChild(
         make("div", "sel-peek-text sel-peek-error", "预览失败：" + view.error)
       );
@@ -750,6 +750,7 @@
         openPeek(
           {
             word: view.word,
+            lookup: view.lookup,
             reading: view.reading,
             accent: view.accent,
             content: true,
@@ -763,7 +764,7 @@
       openAnyway.addEventListener("click", function (e) {
         e.stopPropagation();
         hideBubble();
-        openLookup(view.word, false);
+        openLookup(view.lookup || view.word, false);
       });
       retryActions.appendChild(openAnyway);
       peekEl.appendChild(retryActions);
@@ -773,7 +774,7 @@
     }
 
     if (!found) {
-      peekFullWord = view.word;
+      peekFullWord = view.lookup || view.word;
       peekEl.appendChild(
         make(
           "div",
@@ -859,13 +860,14 @@
     clearPeek();
     var seq = peekSeq;
     peekWord = segment.word;
-    peekFullWord = segment.word;
+    peekFullWord = segment.lookup || segment.word;
     peekReading = segment.reading || "";
     peekAccent = segment.accent;
     peekReturn = chip || null;
     renderPeek({
       loading: true,
       word: segment.word,
+      lookup: segment.lookup,
       reading: segment.reading,
       accent: segment.accent,
       data: null,
@@ -878,52 +880,83 @@
     } catch (e) {
       /* ignore */
     }
-    var requestId = nextRequestId();
-    activePeekId = requestId;
-    send(
-      {
-        v: P.VERSION,
-        type: P.TYPES.PEEK_REQUEST,
-        requestId: requestId,
-        q: segment.word,
-      },
-      P.TIMEOUTS.peek + 1000
-    ).then(function (response) {
+    var queries =
+      typeof PITCH.peekQueries === "function"
+        ? PITCH.peekQueries(segment)
+        : [segment.lookup || segment.word, segment.word].filter(function (
+            value,
+            index,
+            list
+          ) {
+            return value && list.indexOf(value) === index;
+          });
+    var queryIndex = 0;
+
+    function requestNext() {
       if (seq !== peekSeq) return;
-      activePeekId = null;
-      var base = {
-        loading: false,
-        word: segment.word,
-        reading: segment.reading,
-        accent: segment.accent,
-      };
-      if (!response || !response.ok) {
-        base.error =
-          (response && response.error && response.error.message) ||
-          "无法连接本地词典服务";
-        base.data = null;
+      var requestId = nextRequestId();
+      activePeekId = requestId;
+      send(
+        {
+          v: P.VERSION,
+          type: P.TYPES.PEEK_REQUEST,
+          requestId: requestId,
+          q: queries[queryIndex],
+        },
+        P.TIMEOUTS.peek + 1000
+      ).then(function (response) {
+        if (seq !== peekSeq) return;
+        activePeekId = null;
+        var base = {
+          loading: false,
+          word: segment.word,
+          lookup: segment.lookup,
+          reading: segment.reading,
+          accent: segment.accent,
+        };
+        if (!response || !response.ok) {
+          base.error =
+            (response && response.error && response.error.message) ||
+            "无法连接本地词典服务";
+          base.data = null;
+          base.results = [];
+          base.selectedId = null;
+          renderPeek(base);
+          schedulePosition();
+          return;
+        }
+        var data = response.data;
+        if (data && data.found) {
+          var results =
+            Array.isArray(data.results) && data.results.length
+              ? data.results
+              : [data];
+          base.data = data;
+          base.results = results;
+          base.selectedId =
+            (data.default_dict_id) ||
+            (results[0] && results[0].dict_id) ||
+            null;
+          renderPeek(base);
+          schedulePosition();
+          return;
+        }
+        // A successful miss may fall back to the surface-matched query; a
+        // transport error above never does.
+        if (queryIndex + 1 < queries.length) {
+          queryIndex += 1;
+          requestNext();
+          return;
+        }
+        base.data = data;
         base.results = [];
         base.selectedId = null;
         renderPeek(base);
         schedulePosition();
-        return;
-      }
-      var data = response.data;
-      var results =
-        data && data.found
-          ? Array.isArray(data.results) && data.results.length
-            ? data.results
-            : [data]
-          : [];
-      base.data = data;
-      base.results = results;
-      base.selectedId =
-        (data && data.default_dict_id) ||
-        (results[0] && results[0].dict_id) ||
-        null;
-      renderPeek(base);
-      schedulePosition();
-    });
+      });
+    }
+
+    requestNext();
   }
 
   /* ---------- show / hide ---------- */

@@ -209,6 +209,34 @@ test("tokenSegments drops entries with neither surface nor reading", () => {
   assert.deepEqual(P.tokenSegments(null), []);
 });
 
+test("inflected kana segments expose a lemma-first lookup with surface fallback", () => {
+  const segs = P.inflectedSegments([
+    { surface: "たべ", lemma: "食べる", pos1: "動詞", c_form: "連用形-一般",
+      kana: "タベ", kana_base: "タベル", accent: "2" },
+    { surface: "いっ", lemma: "言う", pos1: "動詞", c_form: "連用形-促音便",
+      kana: "イッ", kana_base: "イウ", accent: "0" },
+    { surface: "し", lemma: "為る", pos1: "動詞", c_form: "連用形-一般",
+      kana: "シ", kana_base: "スル", accent: "0" },
+    { surface: "こ", lemma: "来る", pos1: "動詞", c_form: "未然形-一般",
+      kana: "コ", kana_base: "クル", accent: "1" },
+    { surface: "ある", lemma: "有る", pos1: "動詞", kana: "アル",
+      kana_base: "アル", accent: "1" },
+    { surface: "アメリカ", lemma: "アメリカ", pos1: "名詞",
+      kana: "アメリカ", kana_base: "アメリカ" },
+    { surface: "サボっ", lemma: "サボる", pos1: "動詞", c_form: "連用形-促音便",
+      kana: "サボッ", kana_base: "サボル", accent: "2" },
+    { surface: "食べ", lemma: "食べる", pos1: "動詞", c_form: "未然形-一般",
+      kana: "タベ", kana_base: "タベル", accent: "2" },
+    { surface: "たかかっ", lemma: "高い", pos1: "形容詞", c_form: "連用形-促音便",
+      kana: "タカカッ", kana_base: "タカイ", accent: "2" },
+  ]);
+  assert.deepEqual(segs.map((s) => s.lookup),
+    ["たべる", "いう", "する", "くる", "ある", "アメリカ", "サボる", "食べる", "たかい"]);
+  assert.deepEqual(P.peekQueries(segs[0]), ["たべる", "たべ"]);
+  assert.deepEqual(P.peekQueries({ lookup: "食べる", word: "食べる" }), ["食べる"]);
+  assert.deepEqual(P.peekQueries(null), []);
+});
+
 /* ---------- inflected pitch ---------- */
 
 function tok(surface, pos1, opts) {
@@ -625,4 +653,57 @@ test("punctuation is a non-clickable connector and is merged", () => {
   const lemmaSegs = P.tokenSegments(morphemes);
   assert.deepEqual(lemmaSegs.filter((s) => s.punct).map((s) => s.surface),
     ["、", "。「"]);
+});
+
+test("volitional forms always use the penultimate mora", () => {
+  const vol = (surface, lemma, cType, kana, kanaBase, accent) => tok(surface, "動詞", {
+    lemma, c_type: cType, c_form: "意志推量形", kana, kana_base: kanaBase, accent,
+  });
+  assert.equal(inflectedLabel([
+    vol("なしとげよう", "成し遂げる", "五段-ラ行", "ナシトゲヨウ", "ナシトゲル", 4),
+  ]), "なしとげよう[5]");
+  assert.equal(inflectedLabel([
+    vol("書こう", "書く", "五段-カ行", "カコウ", "カク", 1),
+  ]), "かこう[2]");
+  assert.equal(inflectedLabel([
+    vol("置こう", "置く", "五段-カ行", "オコウ", "オク", 0),
+  ]), "おこう[2]");
+  assert.equal(inflectedLabel([
+    vol("食べよう", "食べる", "下一段-バ行", "タベヨウ", "タベル", 2),
+  ]), "たべよう[3]");
+  assert.equal(inflectedLabel([
+    vol("しよう", "為る", "サ行変格", "シヨウ", "スル", 0),
+  ]), "しよう[2]");
+  assert.equal(inflectedLabel([
+    vol("働こう", "働く", "五段-カ行", "ハタラコウ", "ハタラク", 0),
+  ]), "はたらこう[4]");
+  assert.equal(inflectedLabel([
+    vol("浴びよう", "浴びる", "上一段-バ行", "アビヨウ", "アビル", 0),
+  ]), "あびよう[3]");
+});
+
+test("volitional keeps N-1 in polite and derived chains", () => {
+  const tabe = () => tok("食べ", "動詞", {
+    lemma: "食べる", c_type: "下一段-バ行", c_form: "未然形-一般",
+    kana: "タベ", kana_base: "タベル", accent: 2,
+  });
+  const saseyo = tok("させよう", "助動詞", {
+    lemma: "させる", c_type: "下一段-サ行", c_form: "意志推量形", kana: "サセヨウ",
+  });
+  const rareyo = tok("られよう", "助動詞", {
+    lemma: "られる", c_type: "助動詞-レル", c_form: "意志推量形", kana: "ラレヨウ",
+  });
+  const sase = tok("させ", "助動詞", {
+    lemma: "させる", c_type: "下一段-サ行", c_form: "未然形-一般", kana: "サセ",
+  });
+  const masho = tok("ましょう", "助動詞", {
+    lemma: "ます", c_type: "助動詞-マス", c_form: "意志推量形", kana: "マショー",
+  });
+  assert.equal(inflectedLabel([tabe(), saseyo]), "たべさせよう[5]");
+  assert.equal(inflectedLabel([tabe(), sase, rareyo]), "たべさせられよう[7]");
+  const tasuke = tok("助け", "動詞", {
+    lemma: "助ける", c_type: "下一段-カ行", c_form: "連用形-一般",
+    kana: "タスケ", kana_base: "タスケル", accent: 3,
+  });
+  assert.equal(inflectedLabel([tasuke, masho]), "たすけましょー[5]");
 });
