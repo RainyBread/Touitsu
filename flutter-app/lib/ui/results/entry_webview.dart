@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
+import '../selection/selection_controller.dart';
+
 class EntrySelection {
   const EntrySelection(this.text, this.rect);
   final String text;
@@ -20,6 +22,8 @@ class EntryWebView extends StatefulWidget {
     this.onSelection,
     this.onEntry,
     this.onScroll,
+    this.onContentHeight,
+    this.selectionController,
   });
 
   final String url;
@@ -27,6 +31,14 @@ class EntryWebView extends StatefulWidget {
   final ValueChanged<EntrySelection>? onSelection;
   final ValueChanged<String>? onEntry;
   final VoidCallback? onScroll;
+
+  /// Reports the full document height so the card can offer an “展开全文”
+  /// action instead of leaving the tail unreachable behind a capped WebView.
+  final ValueChanged<double>? onContentHeight;
+
+  /// Lets the WebView clear its painted selection overlay when the Flutter
+  /// bubble is dismissed.
+  final SelectionController? selectionController;
 
   @override
   State<EntryWebView> createState() => _EntryWebViewState();
@@ -36,6 +48,7 @@ class _EntryWebViewState extends State<EntryWebView> {
   late final WebViewController _controller;
   final GlobalKey _viewKey = GlobalKey();
   double _height = 180;
+  double _fullHeight = 180;
 
   @override
   void initState() {
@@ -61,9 +74,53 @@ class _EntryWebViewState extends State<EntryWebView> {
       )
       ..loadRequest(Uri.parse(widget.url));
     _controller = controller;
+    _hadSelection = widget.selectionController?.visible ?? false;
+    widget.selectionController?.addListener(_onSelectionChanged);
+  }
+
+  bool _hadSelection = false;
+
+  void _onSelectionChanged() {
+    if (!mounted) return;
+    final controller = widget.selectionController;
+    final visible = controller?.visible ?? false;
+    if (_hadSelection && !visible) {
+      _controller.runJavaScript(
+        'window.__touitsuClearSelection && window.__touitsuClearSelection();',
+      );
+    }
+    _hadSelection = visible;
+  }
+
+  @override
+  void didUpdateWidget(EntryWebView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selectionController != widget.selectionController) {
+      oldWidget.selectionController?.removeListener(_onSelectionChanged);
+      _hadSelection = widget.selectionController?.visible ?? false;
+      widget.selectionController?.addListener(_onSelectionChanged);
+    }
+    if (oldWidget.maxHeight != widget.maxHeight) {
+      _height = _fullHeight.clamp(120.0, widget.maxHeight).toDouble();
+    }
+    // A tag/scope switch can reuse the same card slot with a different entry.
+    // Without an explicit reload the WebView kept the previous definition
+    // until the whole page was rebuilt.
+    if (oldWidget.url != widget.url) {
+      _height = 180;
+      _fullHeight = 180;
+      _controller.loadRequest(Uri.parse(widget.url));
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.selectionController?.removeListener(_onSelectionChanged);
+    super.dispose();
   }
 
   void _onBridgeMessage(JavaScriptMessage message) {
+    if (!mounted) return;
     Object? decoded;
     try {
       decoded = jsonDecode(message.message);
@@ -75,7 +132,9 @@ class _EntryWebViewState extends State<EntryWebView> {
       case 'measure':
         final measured = (decoded['height'] as num?)?.toDouble();
         if (measured != null && mounted) {
-          final clamped = measured.clamp(120.0, widget.maxHeight);
+          _fullHeight = measured;
+          widget.onContentHeight?.call(measured);
+          final clamped = measured.clamp(120.0, widget.maxHeight).toDouble();
           if ((clamped - _height).abs() > 2) {
             setState(() => _height = clamped);
           }
@@ -116,7 +175,7 @@ class _EntryWebViewState extends State<EntryWebView> {
   Widget build(BuildContext context) {
     return SizedBox(
       key: _viewKey,
-      height: _height.clamp(120.0, widget.maxHeight),
+      height: _height.clamp(120.0, widget.maxHeight).toDouble(),
       child: WebViewWidget(controller: _controller),
     );
   }

@@ -174,6 +174,29 @@ class TouitsuTheme {
           borderRadius: BorderRadius.circular(TouitsuTokens.radiusFull),
         ),
       ),
+      // The default M3 "off" switch is a very light grey track with a light
+      // thumb on a white sheet. On tablet glass that reads as disabled, so
+      // give the off state a clearly darker track and thumb in both themes.
+      switchTheme: SwitchThemeData(
+        thumbColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) {
+            return palette.textPlaceholder;
+          }
+          if (states.contains(WidgetState.selected)) return Colors.white;
+          return dark ? const Color(0xffd6dde4) : const Color(0xff4d5661);
+        }),
+        trackColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) {
+            return palette.surfaceHover;
+          }
+          if (states.contains(WidgetState.selected)) return palette.brand;
+          return dark ? const Color(0xff55616d) : const Color(0xffaeb7c2);
+        }),
+        trackOutlineColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return palette.brand;
+          return dark ? const Color(0xff7a8794) : const Color(0xff6d7885);
+        }),
+      ),
       dividerTheme: DividerThemeData(color: palette.border, thickness: 1),
       tooltipTheme: TooltipThemeData(
         decoration: BoxDecoration(

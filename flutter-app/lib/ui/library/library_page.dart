@@ -315,6 +315,15 @@ class _LibraryPageState extends State<LibraryPage> {
               ? TouitsuPalette.dark
               : TouitsuPalette.light;
           final screen = MediaQuery.sizeOf(context);
+          final tagChoices = (<String>{...app.allTags, ...tags}).toList()
+            ..sort((a, b) {
+              final byOrder = displayFor(
+                a,
+              ).order.compareTo(displayFor(b).order);
+              return byOrder != 0
+                  ? byOrder
+                  : displayFor(a).label.compareTo(displayFor(b).label);
+            });
           return AlertDialog(
             title: Text(dictionary.name),
             content: SizedBox(
@@ -346,12 +355,7 @@ class _LibraryPageState extends State<LibraryPage> {
                       spacing: 6,
                       runSpacing: 6,
                       children: [
-                        for (final tag
-                            in app.allTags.toSet().toList()..sort(
-                              (a, b) => displayFor(
-                                a,
-                              ).order.compareTo(displayFor(b).order),
-                            ))
+                        for (final tag in tagChoices)
                           FilterChip(
                             label: Text(displayFor(tag).label),
                             selected: tags.contains(tag),
@@ -371,8 +375,11 @@ class _LibraryPageState extends State<LibraryPage> {
                           label: const Text('自定义标签'),
                           onPressed: () async {
                             final label = await _askText(context, '新标签');
-                            if (label == null || label.trim().isEmpty) return;
-                            setLocal(() => tags.add(label.trim()));
+                            final clean = label?.trim() ?? '';
+                            if (clean.isEmpty) return;
+                            if (!tags.contains(clean)) {
+                              setLocal(() => tags.add(clean));
+                            }
                           },
                         ),
                       ],
@@ -407,15 +414,29 @@ class _LibraryPageState extends State<LibraryPage> {
                       children: [
                         OutlinedButton(
                           onPressed: () async {
-                            await _move(app, dictionary, -1);
-                            if (context.mounted) Navigator.of(context).pop();
+                            final messenger = ScaffoldMessenger.of(context);
+                            final moved = await _move(app, dictionary, -1);
+                            if (!context.mounted) return;
+                            Navigator.of(context).pop();
+                            messenger.showSnackBar(
+                              SnackBar(
+                                content: Text(moved ? '已上移优先' : '已在当前标签的顶部'),
+                              ),
+                            );
                           },
                           child: const Text('上移优先'),
                         ),
                         OutlinedButton(
                           onPressed: () async {
-                            await _move(app, dictionary, 1);
-                            if (context.mounted) Navigator.of(context).pop();
+                            final messenger = ScaffoldMessenger.of(context);
+                            final moved = await _move(app, dictionary, 1);
+                            if (!context.mounted) return;
+                            Navigator.of(context).pop();
+                            messenger.showSnackBar(
+                              SnackBar(
+                                content: Text(moved ? '已下移优先' : '已在当前标签的底部'),
+                              ),
+                            );
                           },
                           child: const Text('下移优先'),
                         ),
@@ -474,14 +495,33 @@ class _LibraryPageState extends State<LibraryPage> {
     }
   }
 
-  Future<void> _move(AppState app, Dictionary dictionary, int delta) async {
+  /// Move within the dictionary's visible tag shelf, not merely to the
+  /// adjacent row of the global priority list. The library groups by
+  /// [Dictionary.primaryTag], so a global one-step move often happened between
+  /// two different shelves and left the visible order unchanged.
+  Future<bool> _move(AppState app, Dictionary dictionary, int delta) async {
+    final shelf = [
+      for (final item in app.dictionaries)
+        if (item.primaryTag == dictionary.primaryTag) item,
+    ];
+    final shelfIndex = shelf.indexWhere((item) => item.id == dictionary.id);
+    final targetShelfIndex = shelfIndex + delta;
+    if (shelfIndex < 0 ||
+        targetShelfIndex < 0 ||
+        targetShelfIndex >= shelf.length) {
+      return false;
+    }
     final ordered = [for (final item in app.dictionaries) item.id];
-    final index = ordered.indexOf(dictionary.id);
-    final target = index + delta;
-    if (index < 0 || target < 0 || target >= ordered.length) return;
-    ordered.removeAt(index);
-    ordered.insert(target, dictionary.id);
+    final neighbour = shelf[targetShelfIndex].id;
+    ordered.remove(dictionary.id);
+    final neighbourIndex = ordered.indexOf(neighbour);
+    if (neighbourIndex < 0) return false;
+    ordered.insert(
+      delta < 0 ? neighbourIndex : neighbourIndex + 1,
+      dictionary.id,
+    );
     await app.setPriority(ordered);
+    return true;
   }
 
   Future<void> _showRemoved() async {
@@ -648,32 +688,57 @@ class _DictionaryTile extends StatelessWidget {
   }
 }
 
-Future<String?> _askText(BuildContext context, String label) async {
-  final controller = TextEditingController();
-  final result = await showDialog<String>(
+Future<String?> _askText(BuildContext context, String label) {
+  return showDialog<String>(
     context: context,
-    builder: (context) => AlertDialog(
-      title: Text(label),
+    builder: (_) => _TagNameDialog(title: label),
+  );
+}
+
+/// The controller lives with the dialog route instead of being disposed as
+/// soon as `showDialog` completes. Disposing it while the route plays its
+/// reverse transition made Flutter rebuild a TextField with a dead controller,
+/// which surfaced as an assertion when adding a custom tag.
+class _TagNameDialog extends StatefulWidget {
+  const _TagNameDialog({required this.title});
+
+  final String title;
+
+  @override
+  State<_TagNameDialog> createState() => _TagNameDialogState();
+}
+
+class _TagNameDialogState extends State<_TagNameDialog> {
+  final TextEditingController _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() => Navigator.of(context).pop(_controller.text);
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
       content: TextField(
-        controller: controller,
+        controller: _controller,
         autofocus: true,
+        textInputAction: TextInputAction.done,
         decoration: const InputDecoration(hintText: '标签名'),
-        onSubmitted: (value) => Navigator.of(context).pop(value),
+        onSubmitted: (_) => _submit(),
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('取消'),
         ),
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(controller.text),
-          child: const Text('确定'),
-        ),
+        FilledButton(onPressed: _submit, child: const Text('确定')),
       ],
-    ),
-  );
-  controller.dispose();
-  return result;
+    );
+  }
 }
 
 Future<bool?> _confirm(BuildContext context, String title, String message) {

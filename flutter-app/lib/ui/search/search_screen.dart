@@ -208,7 +208,11 @@ class _SearchScreenState extends State<SearchScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      if (_advancedOpen && search.suggestions.isEmpty) ...[
+                      // Keep the console reachable even while automatic
+                      // lookup is showing suggestions; previously the
+                      // `suggestions.isEmpty` guard made the 高级 button a
+                      // no-op in exactly that state.
+                      if (_advancedOpen) ...[
                         const SizedBox(height: 8),
                         const AdvancedPanel(),
                       ],
@@ -383,7 +387,7 @@ class _SearchScreenState extends State<SearchScreen> {
                   ),
                 ),
                 TextButton(
-                  onPressed: app.job?.running == true
+                  onPressed: app.maintenanceBusy
                       ? null
                       : () => search.buildContentIndexes(),
                   child: const Text('建立正文索引'),

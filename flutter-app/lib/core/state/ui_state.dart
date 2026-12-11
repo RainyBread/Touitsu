@@ -15,7 +15,7 @@ class UiState {
     this.consoleCollapsed = false,
     this.autoSearch = false,
     this.inlineSuggest = false,
-    this.selectionReading = false,
+    this.selectionReading = true,
     this.pitchMode = 'inflected',
     this.suggestExpanded = true,
     this.sideIndexCollapsed = false,
@@ -106,31 +106,34 @@ class UiState {
   }
 
   Map<String, Object?> toJson() => {
-        'uiVersion': 2,
-        'selectedTags': selectedTags,
-        'tagSelectMode': tagSelectMode,
-        'matchMode': matchMode,
-        'group': group,
-        'dictFilter': dictFilter,
-        'recents': recents,
-        'advancedOpen': advancedOpen,
-        'advancedTouched': advancedTouched,
-        'consoleCollapsed': consoleCollapsed,
-        'autoSearch': autoSearch,
-        'inlineSuggest': inlineSuggest,
-        'selectionReading': selectionReading,
-        'pitchMode': pitchMode,
-        'suggestExpanded': suggestExpanded,
-        'sideIndexCollapsed': sideIndexCollapsed,
-        'recommendRotation': recommendRotation,
-        'recommendDay': recommendDay,
-        'recommendFamiliar': recommendFamiliar,
-        'ankiAudio': ankiAudio,
-        'themeMode': themeMode,
-        'resultView': resultView,
-        'masonryMode': masonryMode,
-        'useDeinflect': useDeinflect,
-      };
+    // v3 changes the selection-reading default to on. Bump the version so an
+    // old v2 payload that stored `false` as the factory default is upgraded
+    // instead of keeping the feature silently disabled.
+    'uiVersion': 3,
+    'selectedTags': selectedTags,
+    'tagSelectMode': tagSelectMode,
+    'matchMode': matchMode,
+    'group': group,
+    'dictFilter': dictFilter,
+    'recents': recents,
+    'advancedOpen': advancedOpen,
+    'advancedTouched': advancedTouched,
+    'consoleCollapsed': consoleCollapsed,
+    'autoSearch': autoSearch,
+    'inlineSuggest': inlineSuggest,
+    'selectionReading': selectionReading,
+    'pitchMode': pitchMode,
+    'suggestExpanded': suggestExpanded,
+    'sideIndexCollapsed': sideIndexCollapsed,
+    'recommendRotation': recommendRotation,
+    'recommendDay': recommendDay,
+    'recommendFamiliar': recommendFamiliar,
+    'ankiAudio': ankiAudio,
+    'themeMode': themeMode,
+    'resultView': resultView,
+    'masonryMode': masonryMode,
+    'useDeinflect': useDeinflect,
+  };
 
   static UiState fromJson(Map<String, Object?> raw) {
     const tagModes = {'single', 'multi'};
@@ -138,7 +141,10 @@ class UiState {
     const themeModes = {'system', 'light', 'dark'};
     const pitchModes = {'lemma', 'inflected'};
     List<String> strings(Object? value) => value is List
-        ? [for (final item in value) if (item is String) item]
+        ? [
+            for (final item in value)
+              if (item is String) item,
+          ]
         : const [];
     List<String> uniq(List<String> values) {
       final out = <String>[];
@@ -155,6 +161,7 @@ class UiState {
     var selectedTags = uniq(strings(raw['selectedTags']));
     if (tagSelectMode == 'single') selectedTags = selectedTags.take(1).toList();
     final matchMode = raw['matchMode'];
+    final uiVersion = raw['uiVersion'] is int ? raw['uiVersion'] as int : 1;
     final advancedTouched = raw['advancedTouched'] == true;
     return UiState(
       selectedTags: selectedTags,
@@ -163,7 +170,9 @@ class UiState {
           ? matchMode
           : 'full',
       group: raw['group'] is String ? raw['group'] as String : '',
-      dictFilter: raw['dictFilter'] is String ? raw['dictFilter'] as String : '',
+      dictFilter: raw['dictFilter'] is String
+          ? raw['dictFilter'] as String
+          : '',
       recents: uniq(strings(raw['recents'])).take(12).toList(),
       advancedOpen: advancedTouched && raw['advancedOpen'] is bool
           ? raw['advancedOpen'] as bool
@@ -172,19 +181,27 @@ class UiState {
       consoleCollapsed: raw['consoleCollapsed'] == true,
       autoSearch: raw['autoSearch'] == true,
       inlineSuggest: raw['inlineSuggest'] == true,
-      selectionReading: raw['selectionReading'] == true,
-      pitchMode: raw['pitchMode'] is String && pitchModes.contains(raw['pitchMode'])
+      selectionReading: uiVersion < 3
+          ? true
+          : (raw['selectionReading'] is bool
+                ? raw['selectionReading'] as bool
+                : true),
+      pitchMode:
+          raw['pitchMode'] is String && pitchModes.contains(raw['pitchMode'])
           ? raw['pitchMode'] as String
           : 'inflected',
       suggestExpanded: raw['suggestExpanded'] != false,
       sideIndexCollapsed: raw['sideIndexCollapsed'] == true,
-      recommendRotation: raw['recommendRotation'] is int &&
+      recommendRotation:
+          raw['recommendRotation'] is int &&
               (raw['recommendRotation'] as int) >= 0
           ? raw['recommendRotation'] as int
           : 0,
-      recommendDay: raw['recommendDay'] is String &&
-              RegExp(r'^\d{4}-\d{2}-\d{2}$')
-                  .hasMatch(raw['recommendDay'] as String)
+      recommendDay:
+          raw['recommendDay'] is String &&
+              RegExp(
+                r'^\d{4}-\d{2}-\d{2}$',
+              ).hasMatch(raw['recommendDay'] as String)
           ? raw['recommendDay'] as String
           : '',
       recommendFamiliar: raw['recommendFamiliar'] is String
@@ -194,8 +211,8 @@ class UiState {
             )
           : '',
       ankiAudio: raw['ankiAudio'] == true,
-      themeMode: raw['themeMode'] is String &&
-              themeModes.contains(raw['themeMode'])
+      themeMode:
+          raw['themeMode'] is String && themeModes.contains(raw['themeMode'])
           ? raw['themeMode'] as String
           : 'system',
       resultView: raw['resultView'] == 'list' ? 'list' : 'cluster',

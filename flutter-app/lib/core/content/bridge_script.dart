@@ -87,99 +87,213 @@ String _bridgeJs() {
     post({type:'measure', height:h});
   }
   window.__touitsuMeasure = measure;
-  var lastSelection='';
-  function reportSelection(){
-    var sel=window.getSelection?window.getSelection():null;
-    if(!sel || sel.isCollapsed) return;
-    var text=String(sel);
-    if(!text || !text.trim()) return;
-    var r=sel.rangeCount?sel.getRangeAt(0).getBoundingClientRect():null;
-    var rect=r?{left:r.left,top:r.top,right:r.right,bottom:r.bottom,
-      width:r.width,height:r.height}:null;
-    var sig=text+'|'+(rect?[rect.left,rect.top,rect.width,rect.height].join(','):'');
-    if(sig===lastSelection) return;
-    lastSelection=sig;
-    post({type:'selection', text:text, rect:rect});
+  // Android's own selection requires a long press and then fiddly handles.
+  // Replace it with a drag selection: the caret at touch-down is the anchor,
+  // the caret under the moving finger is the focus, and the range between them
+  // is highlighted by a fixed overlay. Releasing reports immediately.
+  var selStyle=document.createElement('style');
+  selStyle.textContent=
+    'html,body{-webkit-user-select:none!important;user-select:none!important;'+
+    '-webkit-touch-callout:none!important;touch-action:pan-y!important}'+
+    'input,textarea,[contenteditable="true"]{-webkit-user-select:text!important;'+
+    'user-select:text!important}';
+  (document.head||document.documentElement).appendChild(selStyle);
+
+  var selOrigin=null, selStart=null, selRange=null, selActive=false;
+  var selScrolling=false, selMulti=false, selStartX=0, selStartY=0;
+  var selOverlay=null;
+
+  function clearSelectionOverlay(){
+    if(selOverlay&&selOverlay.parentNode) selOverlay.parentNode.removeChild(selOverlay);
+    selOverlay=null;
   }
-  var selTimer=0;
-  document.addEventListener('selectionchange', function(){
-    if(selTimer) clearTimeout(selTimer);
-    selTimer=setTimeout(reportSelection, 180);
-  }, false);
-  document.addEventListener('touchend', function(){
-    setTimeout(reportSelection, 60);
-  }, {passive:true});
-  document.addEventListener('mouseup', function(){
-    setTimeout(reportSelection, 0);
-  }, false);
-  // Some Android WebViews do not start native selection on long-press.
-  // After a stationary 600ms touch, if there is still no selection, select
-  // the word-like segment under the finger so the "查…" bubble still works.
-  var touchTimer=0, touchX=0, touchY=0;
-  function selectWordAt(x,y){
+  function ensureSelectionOverlay(){
+    if(selOverlay) return selOverlay;
+    selOverlay=document.createElement('div');
+    selOverlay.setAttribute('data-touitsu-selection','');
+    selOverlay.style.cssText='position:fixed;left:0;top:0;right:0;bottom:0;'+
+      'pointer-events:none;z-index:2147483647;overflow:hidden;';
+    document.documentElement.appendChild(selOverlay);
+    return selOverlay;
+  }
+  function rangeAt(x,y){
     try{
       var range=null;
       if(document.caretRangeFromPoint){
         range=document.caretRangeFromPoint(x,y);
       }else if(document.caretPositionFromPoint){
         var pos=document.caretPositionFromPoint(x,y);
-        if(pos){range=document.createRange();range.setStart(pos.offsetNode,pos.offset);range.collapse(true);}
-      }
-      if(!range||range.startContainer.nodeType!==3) return false;
-      var node=range.startContainer;
-      var text=node.textContent||'';
-      var offset=range.startOffset;
-      if(window.Intl&&Intl.Segmenter){
-        var segments=Array.from(new Intl.Segmenter('ja',{granularity:'word'}).segment(text));
-        for(var i=0;i<segments.length;i++){
-          var seg=segments[i];
-          if(offset>=seg.index&&offset<seg.index+seg.segment.length){
-            if(!seg.isWordLike) return false;
-            var r=document.createRange();
-            r.setStart(node,seg.index);
-            r.setEnd(node,seg.index+seg.segment.length);
-            var sel=window.getSelection();
-            sel.removeAllRanges();
-            sel.addRange(r);
-            return true;
-          }
+        if(pos){
+          range=document.createRange();
+          range.setStart(pos.offsetNode,pos.offset);
+          range.collapse(true);
         }
-        return false;
       }
-      var isWord=function(ch){return /[\p{L}\p{N}\p{M}々〆〇ー]/u.test(ch);};
-      var start=offset,end=offset;
-      while(start>0&&isWord(text[start-1])) start--;
-      while(end<text.length&&isWord(text[end])) end++;
-      if(start===end) return false;
-      var r2=document.createRange();
-      r2.setStart(node,start);
-      r2.setEnd(node,end);
-      var sel2=window.getSelection();
-      sel2.removeAllRanges();
-      sel2.addRange(r2);
-      return true;
-    }catch(e){return false;}
+      return range;
+    }catch(e){return null;}
   }
-  document.addEventListener('touchstart', function(e){
-    if(e.touches.length!==1) return;
-    var t=e.touches[0];
-    touchX=t.clientX; touchY=t.clientY;
-    if(touchTimer) clearTimeout(touchTimer);
-    touchTimer=setTimeout(function(){
-      touchTimer=0;
-      var sel=window.getSelection?window.getSelection():null;
-      if(sel&&!sel.isCollapsed) return;
-      if(selectWordAt(touchX,touchY)) reportSelection();
-    },600);
-  }, {passive:true});
-  document.addEventListener('touchmove', function(e){
-    if(e.touches.length!==1) return;
-    var t=e.touches[0];
-    if(Math.abs(t.clientX-touchX)>10||Math.abs(t.clientY-touchY)>10){
-      if(touchTimer){clearTimeout(touchTimer);touchTimer=0;}
+  function rangeBetween(a,b){
+    if(!a||!b) return null;
+    try{
+      var range=document.createRange();
+      var cmp=a.compareBoundaryPoints(Range.START_TO_START,b);
+      if(cmp<=0){
+        range.setStart(a.startContainer,a.startOffset);
+        range.setEnd(b.startContainer,b.endOffset);
+      }else{
+        range.setStart(b.startContainer,b.startOffset);
+        range.setEnd(a.startContainer,a.endOffset);
+      }
+      return range;
+    }catch(e){return null;}
+  }
+  function rangeBounds(range){
+    var rects=range.getClientRects();
+    var left=1e9,top=1e9,right=-1e9,bottom=-1e9;
+    for(var i=0;i<rects.length;i++){
+      var r=rects[i];
+      if(r.width<=0&&r.height<=0) continue;
+      if(r.left<left) left=r.left;
+      if(r.top<top) top=r.top;
+      if(r.right>right) right=r.right;
+      if(r.bottom>bottom) bottom=r.bottom;
     }
+    if(right<left||bottom<top){
+      var single=range.getBoundingClientRect();
+      left=single.left;top=single.top;right=single.right;bottom=single.bottom;
+    }
+    return {left:left,top:top,right:right,bottom:bottom,
+      width:Math.max(0,right-left),height:Math.max(0,bottom-top)};
+  }
+  function paintRange(range){
+    var rects=range.getClientRects();
+    var box=ensureSelectionOverlay();
+    box.textContent='';
+    for(var i=0;i<rects.length;i++){
+      var r=rects[i];
+      if(r.width<=0||r.height<=0) continue;
+      var mark=document.createElement('div');
+      mark.style.cssText='position:absolute;left:'+r.left+'px;top:'+r.top+
+        'px;width:'+r.width+'px;height:'+r.height+
+        'px;background:rgba(47,111,237,0.26);border-radius:2px;';
+      box.appendChild(mark);
+    }
+  }
+  function clearSelectionState(){
+    selOrigin=null;selStart=null;selRange=null;
+    selActive=false;selScrolling=false;
+    clearSelectionOverlay();
+  }
+  function abortSelection(){
+    clearSelectionState();
+  }
+  function reportRange(range){
+    var text=String(range).replace(/\s+/g,' ').trim();
+    if(!text) return;
+    post({type:'selection', text:text, rect:rangeBounds(range)});
+  }
+  window.__touitsuClearSelection=clearSelectionState;
+
+  function editableTarget(target){
+    return !!(target && (target.tagName==='INPUT'||target.tagName==='TEXTAREA'||
+      target.isContentEditable));
+  }
+  document.addEventListener('selectstart', function(e){
+    // The only selection is our programmatic Range/overlay. Keep native
+    // editing behaviour for any form field a dictionary may embed.
+    if(!editableTarget(e.target)) e.preventDefault();
+  }, false);
+  document.addEventListener('contextmenu', function(e){
+    if(!editableTarget(e.target)) e.preventDefault();
+  }, false);
+
+  document.addEventListener('touchstart', function(e){
+    if(editableTarget(e.target)){
+      abortSelection();
+      selScrolling=true;
+      return;
+    }
+    if(e.touches.length!==1){
+      abortSelection();
+      selMulti=true;
+      return;
+    }
+    selMulti=false;
+    abortSelection();
+    var t=e.touches[0];
+    selStartX=t.clientX;
+    selStartY=t.clientY;
+    selOrigin=rangeAt(selStartX,selStartY);
   }, {passive:true});
+
+  document.addEventListener('touchmove', function(e){
+    if(selMulti) return;
+    if(e.touches.length!==1){
+      abortSelection();
+      selMulti=true;
+      return;
+    }
+    if(selScrolling) return;
+    var t=e.touches[0];
+    var dx=t.clientX-selStartX;
+    var dy=t.clientY-selStartY;
+    if(!selActive){
+      // Vertical drags stay scrolling. A horizontal drag starts selection so
+      // the user does not need a long press; once started it can continue in
+      // any direction across lines.
+      if(Math.abs(dy)>10&&Math.abs(dy)>=Math.abs(dx)){
+        selScrolling=true;
+        return;
+      }
+      if(Math.abs(dx)<=10) return;
+      if(!selOrigin){
+        selScrolling=true;
+        return;
+      }
+      selActive=true;
+      selStart=selOrigin;
+    }
+    if(e.cancelable) e.preventDefault();
+    var focus=rangeAt(t.clientX,t.clientY);
+    var range=rangeBetween(selStart,focus);
+    if(!range) return;
+    selRange=range;
+    paintRange(range);
+  }, {passive:false});
+
+  document.addEventListener('touchend', function(e){
+    if(selMulti){
+      if(e.touches.length===0) selMulti=false;
+      return;
+    }
+    if(e.touches.length>0){
+      abortSelection();
+      return;
+    }
+    var finished=selRange;
+    var hadSelection=selActive;
+    selActive=false;
+    selStart=null;
+    selOrigin=null;
+    selScrolling=false;
+    selRange=null;
+    if(hadSelection&&finished){
+      if(e.cancelable) e.preventDefault();
+      // Immediate: waiting for a timer here made the bubbles feel detached
+      // from the finger lift.
+      reportRange(finished);
+    }else{
+      clearSelectionOverlay();
+    }
+  }, {passive:false});
+
+  document.addEventListener('touchcancel', function(e){
+    abortSelection();
+    selMulti=false;
+  }, {passive:true});
+
   window.addEventListener('scroll', function(){
+    if(!selActive) clearSelectionOverlay();
     post({type:'scroll'});
   }, {passive:true});
   document.addEventListener('click', function(e){

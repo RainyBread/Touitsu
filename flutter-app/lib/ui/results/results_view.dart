@@ -20,8 +20,15 @@ class ResultsView extends StatefulWidget {
 
 class _ResultsViewState extends State<ResultsView> {
   final Map<String, GlobalKey> _clusterKeys = {};
+  final ScrollController _clusterScroll = ScrollController();
   bool _allCollapsed = false;
   int _foldEpoch = 0;
+
+  @override
+  void dispose() {
+    _clusterScroll.dispose();
+    super.dispose();
+  }
 
   void _toggleFoldAll() {
     setState(() {
@@ -64,6 +71,7 @@ class _ResultsViewState extends State<ResultsView> {
       search: search,
       selection: selection,
       clusterKeys: _clusterKeys,
+      scrollController: _clusterScroll,
       collapsed: _allCollapsed,
       foldEpoch: _foldEpoch,
       onToggleFold: _toggleFoldAll,
@@ -101,6 +109,7 @@ class _ClusterView extends StatelessWidget {
     required this.search,
     required this.selection,
     required this.clusterKeys,
+    required this.scrollController,
     required this.collapsed,
     required this.foldEpoch,
     required this.onToggleFold,
@@ -111,6 +120,7 @@ class _ClusterView extends StatelessWidget {
   final SearchController search;
   final SelectionController selection;
   final Map<String, GlobalKey> clusterKeys;
+  final ScrollController scrollController;
   final bool collapsed;
   final int foldEpoch;
   final VoidCallback onToggleFold;
@@ -122,8 +132,9 @@ class _ClusterView extends StatelessWidget {
       (clusters[entry.key] ??= <LookupEntry>[]).add(entry);
     }
     final showIndex = clusters.length >= 2;
-    final collapsed = app.ui.sideIndexCollapsed;
+    final sideIndexCollapsed = app.ui.sideIndexCollapsed;
     final list = ListView(
+      controller: scrollController,
       padding: EdgeInsets.fromLTRB(16, 8, showIndex ? 52 : 16, 96),
       children: [
         if (response.results.isNotEmpty) ...[
@@ -166,6 +177,9 @@ class _ClusterView extends StatelessWidget {
                             SizedBox(
                               width: width,
                               child: DictionaryCard(
+                                key: ValueKey(
+                                  '${entry.dictId}\u0000${entry.key}',
+                                ),
                                 entry: entry,
                                 dictionary: _findDictionary(app, entry.dictId),
                                 app: app,
@@ -195,9 +209,12 @@ class _ClusterView extends StatelessWidget {
           child: _SideIndex(
             words: clusters.keys.toList(),
             clusterKeys: clusterKeys,
-            collapsed: collapsed,
+            scrollController: scrollController,
+            collapsed: sideIndexCollapsed,
             onToggle: () {
-              app.updateUi(app.ui.copyWith(sideIndexCollapsed: !collapsed));
+              app.updateUi(
+                app.ui.copyWith(sideIndexCollapsed: !sideIndexCollapsed),
+              );
             },
           ),
         ),
@@ -210,12 +227,14 @@ class _SideIndex extends StatelessWidget {
   const _SideIndex({
     required this.words,
     required this.clusterKeys,
+    required this.scrollController,
     required this.collapsed,
     required this.onToggle,
   });
 
   final List<String> words;
   final Map<String, GlobalKey> clusterKeys;
+  final ScrollController scrollController;
   final bool collapsed;
   final VoidCallback onToggle;
 
@@ -271,16 +290,12 @@ class _SideIndex extends StatelessWidget {
                 children: [
                   for (final word in words)
                     InkWell(
-                      onTap: () {
-                        final target = clusterKeys[word]?.currentContext;
-                        if (target != null) {
-                          Scrollable.ensureVisible(
-                            target,
-                            duration: const Duration(milliseconds: 280),
-                            alignment: 0.02,
-                          );
-                        }
-                      },
+                      onTap: () => _jumpToCluster(
+                        word: word,
+                        words: words,
+                        clusterKeys: clusterKeys,
+                        controller: scrollController,
+                      ),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 10,
@@ -306,6 +321,97 @@ class _SideIndex extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// Jump to a cluster that may not have been built yet.
+///
+/// `Scrollable.ensureVisible` can only work once the target's GlobalKey has a
+/// context. A lazily built `ListView` does not create off-screen clusters, so
+/// the old index tap silently did nothing for anything far down the list.
+/// Estimate the offset, then walk the viewport until the target is mounted and
+/// finish with an exact `ensureVisible`.
+Future<void> _jumpToCluster({
+  required String word,
+  required List<String> words,
+  required Map<String, GlobalKey> clusterKeys,
+  required ScrollController controller,
+}) async {
+  final targetIndex = words.indexOf(word);
+  if (targetIndex < 0) return;
+  final targetKey = clusterKeys[word];
+  if (targetKey == null) return;
+  var target = targetKey.currentContext;
+  if (!controller.hasClients) return;
+  if (target == null) {
+    final position = controller.position;
+    final ratio = words.length <= 1 ? 0.0 : targetIndex / (words.length - 1);
+    controller.jumpTo(
+      (position.minScrollExtent +
+              (position.maxScrollExtent - position.minScrollExtent) * ratio)
+          .clamp(position.minScrollExtent, position.maxScrollExtent)
+          .toDouble(),
+    );
+    await WidgetsBinding.instance.endOfFrame;
+    target = targetKey.currentContext;
+    var guard = 0;
+    // Overlapping viewports: a 1.5-viewport jump could skip the target item
+    // entirely, leaving its GlobalKey unbuilt and ping-ponging around it.
+    while (target == null && guard++ < 160 && controller.hasClients) {
+      final mounted = <int>[];
+      for (var i = 0; i < words.length; i++) {
+        if (clusterKeys[words[i]]?.currentContext != null) mounted.add(i);
+      }
+      if (mounted.isEmpty) break;
+      final first = mounted.first;
+      final last = mounted.last;
+      final position = controller.position;
+      final step = position.viewportDimension * 0.75;
+      double next = controller.offset;
+      if (targetIndex < first) {
+        next -= step;
+      } else if (targetIndex > last) {
+        next += step;
+      } else {
+        break;
+      }
+      next = next
+          .clamp(position.minScrollExtent, position.maxScrollExtent)
+          .toDouble();
+      if ((next - controller.offset).abs() < 1) break;
+      controller.jumpTo(next);
+      await WidgetsBinding.instance.endOfFrame;
+      target = targetKey.currentContext;
+    }
+  }
+  if (target != null && target.mounted) {
+    await Scrollable.ensureVisible(
+      target,
+      duration: const Duration(milliseconds: 260),
+      alignment: 0.02,
+    );
+    if (!controller.hasClients) return;
+    var settledOffset = controller.offset;
+    // WebViews above the target report their real height asynchronously
+    // (measure at load, 300ms and 1200ms). Those height changes move the
+    // cluster after the first ensureVisible. Re-align only while the user has
+    // not taken over scrolling; otherwise the jump appears to land short.
+    for (final delay in const [
+      Duration(milliseconds: 260),
+      Duration(milliseconds: 850),
+      Duration(milliseconds: 1500),
+    ]) {
+      await Future<void>.delayed(delay);
+      if (!target.mounted || !controller.hasClients) return;
+      if ((controller.offset - settledOffset).abs() > 2) return;
+      await Scrollable.ensureVisible(
+        target,
+        duration: const Duration(milliseconds: 100),
+        alignment: 0.02,
+      );
+      if (!controller.hasClients) return;
+      settledOffset = controller.offset;
+    }
   }
 }
 
@@ -366,6 +472,7 @@ class _ListView extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.only(bottom: 10),
                     child: DictionaryCard(
+                      key: ValueKey('${entry.dictId}\u0000${entry.key}'),
                       entry: entry,
                       dictionary: _findDictionary(app, entry.dictId),
                       app: app,

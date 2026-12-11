@@ -35,6 +35,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
     final palette = Theme.of(context).brightness == Brightness.dark
         ? TouitsuPalette.dark
         : TouitsuPalette.light;
+    final maintenanceBusy = app.maintenanceBusy;
     final screen = MediaQuery.sizeOf(context);
     return Dialog(
       insetPadding: const EdgeInsets.all(16),
@@ -207,7 +208,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
                           child: const Text('重新初始化'),
                         ),
                         OutlinedButton(
-                          onPressed: app.mecabReady
+                          onPressed: app.mecabReady && !maintenanceBusy
                               ? () => app.buildAllReadings()
                               : null,
                           child: const Text('构建全部读音'),
@@ -268,20 +269,29 @@ class _SettingsSheetState extends State<SettingsSheet> {
                       runSpacing: 8,
                       children: [
                         OutlinedButton(
-                          onPressed: () =>
-                              app.buildKeyIndexes(app.enabledDictionaries),
+                          onPressed: maintenanceBusy
+                              ? null
+                              : () => app.buildKeyIndexes(
+                                  app.enabledDictionaries,
+                                ),
                           child: const Text('重建启用词典索引'),
                         ),
                         OutlinedButton(
-                          onPressed: () => app.buildAllContentIndexes(),
+                          onPressed: maintenanceBusy
+                              ? null
+                              : () => app.buildAllContentIndexes(),
                           child: const Text('建立正文索引'),
                         ),
                         OutlinedButton(
-                          onPressed: () => app.rebuildCoverageIndex(),
+                          onPressed: maintenanceBusy
+                              ? null
+                              : () => app.rebuildCoverageIndex(),
                           child: const Text('重建收录度'),
                         ),
                         OutlinedButton(
-                          onPressed: () => app.buildRecommendPool(),
+                          onPressed: maintenanceBusy
+                              ? null
+                              : () => app.buildRecommendPool(),
                           child: const Text('重建今日词单/推荐池'),
                         ),
                         OutlinedButton(
@@ -290,6 +300,16 @@ class _SettingsSheetState extends State<SettingsSheet> {
                         ),
                       ],
                     ),
+                    if (maintenanceBusy) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        '索引/词单任务正在串行执行；期间仍可查词。',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: palette.textSecondary,
+                        ),
+                      ),
+                    ],
                     if (app.job != null) ...[
                       const SizedBox(height: 12),
                       Text(

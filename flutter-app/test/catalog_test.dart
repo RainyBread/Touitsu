@@ -32,6 +32,13 @@ void main() {
     expect(inferTags('完全不相关'), ['other']);
   });
 
+  test('custom tags keep their own label instead of collapsing to 未分类', () {
+    expect(displayFor('ja_ja').label, '日日');
+    expect(displayFor('我的标签').label, '我的标签');
+    expect(displayFor('我的标签').order, 500);
+    expect(displayFor('').label, '未分类');
+  });
+
   test('scan preview, import, toggle, priority, delete, restore', () {
     final catalog = CatalogRepository.open(dbPath);
     try {
@@ -99,15 +106,14 @@ void main() {
       catalog.importItems([for (final item in preview.items) item.dictionary]);
       final again = catalog.scanFolder(root);
       expect(again.items.every((item) => item.conflict == 'duplicate'), isTrue);
-      final skipped = catalog.importItems(
-        [for (final item in again.items) item.dictionary],
-      );
+      final skipped = catalog.importItems([
+        for (final item in again.items) item.dictionary,
+      ]);
       expect(skipped.imported, 0);
       expect(skipped.skipped, 2);
-      final overwritten = catalog.importItems(
-        [for (final item in again.items) item.dictionary],
-        conflict: 'overwrite',
-      );
+      final overwritten = catalog.importItems([
+        for (final item in again.items) item.dictionary,
+      ], conflict: 'overwrite');
       expect(overwritten.overwritten, 2);
     } finally {
       catalog.close();

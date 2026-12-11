@@ -42,12 +42,19 @@ class DictionaryCard extends StatefulWidget {
 
 class _DictionaryCardState extends State<DictionaryCard> {
   bool _expanded = true;
+  bool _contentExpanded = false;
+  double _contentHeight = 0;
 
   @override
   void didUpdateWidget(DictionaryCard oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.foldEpoch != widget.foldEpoch) {
       _expanded = !widget.collapsed;
+    }
+    if (oldWidget.entry.dictId != widget.entry.dictId ||
+        oldWidget.entry.key != widget.entry.key) {
+      _contentHeight = 0;
+      _contentExpanded = false;
     }
   }
 
@@ -62,6 +69,7 @@ class _DictionaryCardState extends State<DictionaryCard> {
         : null;
     final tagDisplay = tag == null ? null : displayFor(tag);
     final maxHeight = MediaQuery.sizeOf(context).height * 0.75;
+    final contentOverflows = _contentHeight > maxHeight + 2;
     final url = dictionary == null
         ? null
         : widget.app.contentServer?.entryUrl(dictionary.id, widget.entry.key);
@@ -159,10 +167,33 @@ class _DictionaryCardState extends State<DictionaryCard> {
                 padding: EdgeInsets.all(16),
                 child: Text('内容服务尚未就绪'),
               )
-            else
+            else ...[
+              // A WebView inside the results ListView does not reliably get
+              // inner vertical drags on Android, so a capped entry could not
+              // be scrolled to its tail. Put the expand control above the
+              // document (not below the capped 75% viewport) so it is visible
+              // as soon as the card is.
+              if (contentOverflows)
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    onPressed: () =>
+                        setState(() => _contentExpanded = !_contentExpanded),
+                    icon: Icon(
+                      _contentExpanded ? Icons.unfold_less : Icons.unfold_more,
+                      size: 16,
+                    ),
+                    label: Text(_contentExpanded ? '收起词条' : '展开完整词条'),
+                  ),
+                ),
               EntryWebView(
                 url: url.toString(),
-                maxHeight: maxHeight,
+                maxHeight: _contentExpanded ? double.infinity : maxHeight,
+                selectionController: widget.selection,
+                onContentHeight: (height) {
+                  if (!mounted || (_contentHeight - height).abs() <= 2) return;
+                  setState(() => _contentHeight = height);
+                },
                 onSelection: (selection) {
                   widget.selection.show(
                     selectionText: selection.text,
@@ -175,6 +206,7 @@ class _DictionaryCardState extends State<DictionaryCard> {
                 },
                 onScroll: widget.selection.hide,
               ),
+            ],
         ],
       ),
     );
