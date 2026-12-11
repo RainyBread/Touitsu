@@ -169,6 +169,13 @@ notes: UI smoke covered setup/settings/manage multi-select/dict detail/search su
 - 代码级修复：键索引/正文/读音/收录度/今日词单串行维护；正文构建改为从 key 索引流式读取 span，不再二次加载整本 key 段；读音索引用临时库原子替换；收录度改为 SQLite 流式聚合；`auto` 查询时高级控制台可展开；标签切换按卡片 key 重建并 reload WebView；侧边索引在 `ScrollMetricsNotification` 期间持续对齐目标。三端图标统一由 `IconDesign.jpg` 生成（Web/Windows、Edge、Android adaptive/legacy）。
 - 未验收：真机 Flutter PlatformView 的 accept 后事件转发、120ms 按住松手是否被误判为选区、链接点击、滚动、多指/IME/音频，以及 APK 构建（本轮 `flutter build apk --debug` 因 sqlite3 native asset 下载失败被阻断）。
 
+### 2026-12-11 Peek 原形查询与意志形回归
+
+- 自动化：`flutter analyze` 无问题；`flutter test --concurrency=1` 88 passed / 1 skipped；`node --test web/lib/*.test.js` 138 passed；`edge-plugin npm test` 28 passed；`tests/test_pitch.py` + `tests/test_pitch_rule_audit.py` 9 passed。
+- Task 1：segment 新增 `lookup`，变形假名词按 `kanaBase` 取原形读音（たべ→たべる、いっ→いう、し→する、こ→くる）；Peek 先查 lookup，未命中回退 surface。web/Edge/Flutter 同步。
+- Task 2：确认意志形 `N−1` 已正确（なしとげよう[5]、書こう[2]、食べよう[3]、しよう[2]、働こう[4]、浴びよう[3]），补 web/Flutter 回归测试；未改算法。
+- Task 3：新增 [pitch-inflection-rule-candidates.md](pitch-inflection-rule-candidates.md) 候选规则审查表（含 rule 41/83/89 本地来源、UniDic 证据、外部佐证）；**未审核前未写入新规则**。新增只读审计脚本 `scripts/pitch_rule_audit.py` 与 2 个解析测试；本地输出在 ignored `data/pitch-audit/`。
+
 ### 2026-11-27 补充基线
 
 ```
