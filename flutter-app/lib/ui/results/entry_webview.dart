@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show Factory;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
@@ -50,6 +52,24 @@ class _EntryWebViewState extends State<EntryWebView> {
   double _height = 180;
   double _fullHeight = 180;
 
+  /// PlatformView buffers pointer events until a recognizer wins its arena.
+  /// With an empty set, a stationary hold is only flushed at pointer-up, so
+  /// the JS 100ms timer can never run during the hold. This recognizer wins at
+  /// 100ms and tells the bridge where the finger is; the tap recognizer keeps
+  /// links working.
+  late final Set<Factory<OneSequenceGestureRecognizer>> _gestureRecognizers;
+
+  void _onHostLongPressStart(LongPressStartDetails details) {
+    final box = _viewKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null) return;
+    final local = box.globalToLocal(details.globalPosition);
+    _controller.runJavaScript(
+      'window.__touitsuBeginAt && '
+      'window.__touitsuBeginAt(${local.dx.toStringAsFixed(1)},'
+      '${local.dy.toStringAsFixed(1)});',
+    );
+  }
+
   @override
   void initState() {
     super.initState();
@@ -74,6 +94,16 @@ class _EntryWebViewState extends State<EntryWebView> {
       )
       ..loadRequest(Uri.parse(widget.url));
     _controller = controller;
+    _gestureRecognizers = <Factory<OneSequenceGestureRecognizer>>{
+      Factory<OneSequenceGestureRecognizer>(() {
+        final recognizer = LongPressGestureRecognizer(
+          duration: const Duration(milliseconds: 100),
+        );
+        recognizer.onLongPressStart = _onHostLongPressStart;
+        return recognizer;
+      }),
+      Factory<OneSequenceGestureRecognizer>(TapGestureRecognizer.new),
+    };
     _hadSelection = widget.selectionController?.visible ?? false;
     widget.selectionController?.addListener(_onSelectionChanged);
   }
@@ -176,7 +206,10 @@ class _EntryWebViewState extends State<EntryWebView> {
     return SizedBox(
       key: _viewKey,
       height: _height.clamp(120.0, widget.maxHeight).toDouble(),
-      child: WebViewWidget(controller: _controller),
+      child: WebViewWidget(
+        controller: _controller,
+        gestureRecognizers: _gestureRecognizers,
+      ),
     );
   }
 }

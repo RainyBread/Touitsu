@@ -164,9 +164,10 @@ notes: UI smoke covered setup/settings/manage multi-select/dict detail/search su
 ### 2026-12-11 Android 移植回归记录
 
 - 自动化：`flutter analyze` 无问题；`flutter test --concurrency=1` 85 passed / 1 skipped（MeCab 宿主 native 跳过）；新增维护队列顺序/异常释放、桥接脚本静态检查、2500+ key 读音流式写入、双词典收录度累加、自定义标签显示、开关关闭态对比度测试。
-- 无头 Edge（Chromium 触控模拟）：按住 100ms 后自绘选区立即出现并锁定页面；跨行拖到第二段首字后，松手上报的文本同时包含起点「猫」与终点「辞」，原生 `getSelection` 为空；双指触控不产生选区；快速滑动不产生选区；`__touitsuClearSelection` 清除覆盖层和锁定类。
+- 无头 Edge / Android Chrome（触控模拟）：按住 100ms 后自绘选区立即出现并锁定页面；跨行拖到第二段首字后，松手上报的文本同时包含起点「猫」与终点「辞」，原生 `getSelection` 为空；双指触控不产生选区；快速滑动不产生选区；`__touitsuClearSelection` 清除覆盖层和锁定类。Android Chrome 单独加载桥接脚本正常，排除了 JS 逻辑问题。
+- 真机失效根因（代码确认）：`WebViewWidget` 位于 `ListView` 内且未提供 `gestureRecognizers` 时，Flutter PlatformView 会把指针序列缓存到 gesture arena 决出胜者；静止长按要等 `touchend` 才 sweep，WebView 直到松手才收到 `touchstart`，桥接的 100ms 定时器没有机会运行。修复：给 `WebViewWidget` 增加 100ms `LongPressGestureRecognizer` 与 `TapGestureRecognizer`，长按 accept 后由 Flutter 调用 `__touitsuBeginAt` 启动选区（不依赖 touchstart 重放），host 模式关闭 JS 二次等待；普通快速滑动仍由外层列表滚动。
 - 代码级修复：键索引/正文/读音/收录度/今日词单串行维护；正文构建改为从 key 索引流式读取 span，不再二次加载整本 key 段；读音索引用临时库原子替换；收录度改为 SQLite 流式聚合；`auto` 查询时高级控制台可展开；标签切换按卡片 key 重建并 reload WebView；侧边索引在 `ScrollMetricsNotification` 期间持续对齐目标。三端图标统一由 `IconDesign.jpg` 生成（Web/Windows、Edge、Android adaptive/legacy）。
-- 未验收：真机 Android WebView 的多指/IME/音频与 APK 构建（本轮 `flutter build apk --debug` 在 Gradle 阶段超时，未拿到新 APK）。
+- 未验收：真机 Flutter PlatformView 的 accept 后事件转发、120ms 按住松手是否被误判为选区、链接点击、滚动、多指/IME/音频，以及 APK 构建（本轮 `flutter build apk --debug` 因 sqlite3 native asset 下载失败被阻断）。
 
 ### 2026-11-27 补充基线
 

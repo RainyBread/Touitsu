@@ -16,7 +16,11 @@ void main() {
     expect(document, contains('__touitsuClearSelection'));
     expect(document, contains('rangeBetween'));
     expect(document, contains('characterRangeAtPoint'));
-    expect(document, contains('},100);'));
+    expect(document, contains('selHoldMs=100'));
+    expect(document, contains('host=flutter'));
+    expect(document, contains('__touitsuBeginAt'));
+    expect(document, contains('if(selHostManaged) return;'));
+    expect(document, contains('Math.abs(dx)>20'));
     expect(document, contains('touitsu-selecting'));
     expect(document, contains('data-touitsu-selection'));
     expect(document, contains('contextmenu'));

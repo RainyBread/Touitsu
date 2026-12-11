@@ -44,7 +44,8 @@ void main() {
 
   test('rewrites entry, sound, images, css and injects stylesheet', () {
     String resource(String name) => '/r?name=$name';
-    final html = '<link rel="stylesheet" href="style.css">'
+    final html =
+        '<link rel="stylesheet" href="style.css">'
         '<a href="entry://猫">猫</a>'
         '<a href="sound://audio/猫.mp3">play</a>'
         '<img src="img/a.png"><img src="https://x/y.png">'
@@ -79,7 +80,8 @@ void main() {
   });
 
   test('css rewriter skips external refs and rewrites relative ones', () {
-    final css = 'a{background:url(../img/a.png)}'
+    final css =
+        'a{background:url(../img/a.png)}'
         'b{background:url(https://x/y.png)}'
         '@import "sub.css";';
     final out = rewriteCssUrls(css, (name) => '/r?name=$name');
@@ -138,7 +140,9 @@ void main() {
     await server.start();
     final client = HttpClient();
     try {
-      final good = await client.getUrl(server.entryUrl(dictionary.id, sample));
+      final entryUrl = server.entryUrl(dictionary.id, sample);
+      expect(entryUrl.queryParameters['host'], 'flutter');
+      final good = await client.getUrl(entryUrl);
       final response = await good.close();
       expect(response.statusCode, 200);
       final body = await response.transform(utf8.decoder).join();

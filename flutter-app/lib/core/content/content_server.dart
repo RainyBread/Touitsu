@@ -38,8 +38,19 @@ class ContentServer {
   final Map<String, MdictReader> _mddReaders = {};
 
   static const Set<String> _blockedExtensions = {
-    '.mdx', '.mdd', '.db', '.json', '.html', '.htm', '.xhtml', '.xml',
-    '.xsl', '.xslt', '.js', '.mjs', '.pdf',
+    '.mdx',
+    '.mdd',
+    '.db',
+    '.json',
+    '.html',
+    '.htm',
+    '.xhtml',
+    '.xml',
+    '.xsl',
+    '.xslt',
+    '.js',
+    '.mjs',
+    '.pdf',
   };
 
   static const Map<String, String> _contentTypes = {
@@ -99,7 +110,7 @@ class ContentServer {
   Uri entryUrl(String dictId, String key) {
     return Uri.parse(
       '${baseUri}e?t=$_token&d=${Uri.encodeQueryComponent(dictId)}'
-      '&k=${Uri.encodeQueryComponent(key)}',
+      '&k=${Uri.encodeQueryComponent(key)}&host=flutter',
     );
   }
 
@@ -151,8 +162,9 @@ class ContentServer {
       await response.close();
       return;
     }
-    final payloads = await (_lookup?.payloadsFor(dictionary, key) ??
-        Future.value(const <String>[]));
+    final payloads =
+        await (_lookup?.payloadsFor(dictionary, key) ??
+            Future.value(const <String>[]));
     if (payloads.isEmpty) {
       response.statusCode = HttpStatus.notFound;
       await response.close();
@@ -178,13 +190,15 @@ class ContentServer {
     );
     response.headers
       ..set(HttpHeaders.contentTypeHeader, 'text/html; charset=utf-8')
-      ..set('Content-Security-Policy',
-          buildCsp(
-            origin: 'http://127.0.0.1:${baseUri.port}',
-            strict: strict,
-            allowExternal: allowExternalResources(),
-            nonce: nonce,
-          ))
+      ..set(
+        'Content-Security-Policy',
+        buildCsp(
+          origin: 'http://127.0.0.1:${baseUri.port}',
+          strict: strict,
+          allowExternal: allowExternalResources(),
+          nonce: nonce,
+        ),
+      )
       ..set('Referrer-Policy', 'no-referrer')
       ..set(HttpHeaders.cacheControlHeader, 'no-store')
       ..set('X-Content-Type-Options', 'nosniff');
@@ -228,10 +242,15 @@ class ContentServer {
         ),
       );
     }
-    final range = _parseRange(request.headers.value(HttpHeaders.rangeHeader), body.length);
+    final range = _parseRange(
+      request.headers.value(HttpHeaders.rangeHeader),
+      body.length,
+    );
     response.headers
-      ..set(HttpHeaders.contentTypeHeader,
-          _contentTypes[ext] ?? 'application/octet-stream')
+      ..set(
+        HttpHeaders.contentTypeHeader,
+        _contentTypes[ext] ?? 'application/octet-stream',
+      )
       ..set(HttpHeaders.cacheControlHeader, 'public, max-age=86400')
       ..set('X-Content-Type-Options', 'nosniff')
       ..set('Cross-Origin-Resource-Policy', 'same-origin')
@@ -246,7 +265,10 @@ class ContentServer {
       final (start, end) = range;
       response.statusCode = HttpStatus.partialContent;
       response.headers
-        ..set(HttpHeaders.contentRangeHeader, 'bytes $start-$end/${body.length}')
+        ..set(
+          HttpHeaders.contentRangeHeader,
+          'bytes $start-$end/${body.length}',
+        )
         ..set(HttpHeaders.contentLengthHeader, '${end - start + 1}');
       if (request.method != 'HEAD') {
         response.add(Uint8List.sublistView(body, start, end + 1));
@@ -343,7 +365,9 @@ class ContentServer {
   }
 
   (int, int)? _parseRange(String? header, int length) {
-    if (header == null || !header.startsWith('bytes=') || length <= 0) return null;
+    if (header == null || !header.startsWith('bytes=') || length <= 0) {
+      return null;
+    }
     final spec = header.substring(6).split(',').first.trim();
     final dash = spec.indexOf('-');
     if (dash < 0) return null;

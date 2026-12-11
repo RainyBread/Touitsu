@@ -104,6 +104,13 @@ String _bridgeJs() {
   var selStart=null, selRange=null, selActive=false;
   var selScrolling=false, selMulti=false, selStartX=0, selStartY=0;
   var selTimer=0, selOverlay=null;
+  // In the Flutter host, PlatformView caches the pointer sequence until the
+  // 100ms long-press recognizer wins and flushes it. That recognizer calls
+  // __touitsuBeginAt with the finger position; JS must not run a second hold
+  // timer (which would turn quick taps into selections). Standalone
+  // browser/test pages keep the full JS hold gate.
+  var selHostManaged=/[?&]host=flutter(?:&|$)/.test(location.search);
+  var selHoldMs=100;
 
   function clearSelectionOverlay(){
     if(selOverlay&&selOverlay.parentNode) selOverlay.parentNode.removeChild(selOverlay);
@@ -276,12 +283,15 @@ String _bridgeJs() {
     return true;
   }
   function armSelectionTimer(){
+    // The Flutter host drives the 100ms hold through its platform-view
+    // recognizer; a JS timer would start a second hold on cached events.
+    if(selHostManaged) return;
     if(selTimer) clearTimeout(selTimer);
     selTimer=setTimeout(function(){
       selTimer=0;
       if(selMulti||selActive) return;
       if(!startSelectionAt(selStartX,selStartY)) selScrolling=true;
-    },100);
+    },selHoldMs);
   }
   function reportRange(range){
     var text=String(range).replace(/\s+/g,' ').trim();
@@ -289,6 +299,10 @@ String _bridgeJs() {
     post({type:'selection', text:text, rect:rangeBounds(range)});
   }
   window.__touitsuClearSelection=clearSelectionState;
+  window.__touitsuBeginAt=function(x,y){
+    if(selMulti||selActive) return false;
+    return startSelectionAt(x,y);
+  };
 
   function editableTarget(target){
     return !!(target && (target.tagName==='INPUT'||target.tagName==='TEXTAREA'||
@@ -315,12 +329,19 @@ String _bridgeJs() {
       return;
     }
     selMulti=false;
-    abortSelection();
     var t=e.touches[0];
+    if(selHostManaged&&selActive){
+      // The host long-press recognizer already started this selection.
+      selStartX=t.clientX;
+      selStartY=t.clientY;
+      return;
+    }
+    abortSelection();
     selStartX=t.clientX;
     selStartY=t.clientY;
-    // A quick flick must remain a scroll. Holding still for 100ms commits to
-    // selection and locks the page; movement before then cancels the timer.
+    // In host mode the Flutter LongPressGestureRecognizer calls
+    // __touitsuBeginAt after 100ms. Standalone pages use this timer; a quick
+    // flick still cancels it and remains a scroll.
     armSelectionTimer();
   }, {passive:true});
 
@@ -336,7 +357,7 @@ String _bridgeJs() {
     var dx=t.clientX-selStartX;
     var dy=t.clientY-selStartY;
     if(!selActive){
-      if(Math.abs(dx)>10||Math.abs(dy)>10){
+      if(Math.abs(dx)>20||Math.abs(dy)>20){
         if(selTimer){clearTimeout(selTimer);selTimer=0;}
         selScrolling=true;
       }
