@@ -1,0 +1,49 @@
+name: touitsu
+description: "Touitsu 統一辞書 — offline Japanese dictionary for Android tablets."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.10.8
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # State / app plumbing
+  provider: ^6.1.5
+  path: ^1.9.1
+  path_provider: ^2.1.6
+
+  # Native SQLite via Dart native assets (FTS5 enabled by default).
+  # Pinned: 3.5.2 accepts hooks 1.x so it can coexist with package:mecab 0.1.0.
+  sqlite3: 3.5.2
+
+  # Entry rendering
+  webview_flutter: ^4.14.1
+
+  # Text / encoding / storage
+  crypto: ^3.0.8
+  unorm_dart: ^0.3.4
+  chinese_codec: ^0.1.4
+  html: ^0.15.7
+  archive: ^4.7.1
+
+  # MeCab (bundled sources, native assets).
+  # Vendored: the published 0.1.0 builds on host too, which fails with MSVC;
+  # our copy's hook is Android-only, statically links libc++, and keeps hooks
+  # v1 compatibility (so it can coexist with sqlite3 3.5.2).
+  mecab:
+    path: packages/mecab_native
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  integration_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/

@@ -279,17 +279,43 @@ def rebuild_all_content(
     """Build content indexes for a list of catalog dictionary dicts."""
     built = []
     selected = [d for d in dictionaries if d.get("mdx_path") and d.get("available", True)]
+    count = max(1, len(selected))
     for i, d in enumerate(selected):
         if cancel is not None:
             cancel()
+        phase = f"正文索引：{d['name']}"
         if progress is not None:
-            progress(f"正文索引：{d['name']}", i, len(selected), 100.0 * i / max(1, len(selected)))
+            progress(phase, i, count, 100.0 * i / count)
+
+        def scoped(_inner_phase, done, total, percent=None, _i=i, _name=d["name"]):
+            # build_content_index reports 0–100% for one dictionary. Map it
+            # into this job's overall 0–100% so the first dictionary ending at
+            # 100% no longer makes the whole job look finished at 12%.
+            if total:
+                fraction = max(0.0, min(1.0, float(done) / float(total)))
+            elif percent is not None:
+                fraction = max(0.0, min(1.0, float(percent) / 100.0))
+            else:
+                fraction = 0.0
+            if progress is not None:
+                # done/total stay at dictionary granularity; the phase string
+                # carries the current dictionary's entry count.
+                label = f"正文索引：{_name}"
+                if total:
+                    label += f"（{done}/{total} 词条）"
+                progress(
+                    label, _i, count,
+                    100.0 * (_i + fraction) / count,
+                )
+
         stats = build_content_index(
             d["mdx_path"], index_dir,
-            progress=progress,
+            progress=scoped,
             cancel=cancel,
         )
         built.append({"dict_id": d["id"], **stats})
+        if progress is not None:
+            progress(phase, i + 1, count, 100.0 * (i + 1) / count)
     if progress is not None:
         progress("完成", len(selected), len(selected), 100.0)
     return {"content_indexes": built}

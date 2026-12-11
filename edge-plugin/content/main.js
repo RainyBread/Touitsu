@@ -44,6 +44,8 @@
   var lastMouse = { x: 0, y: 0 };
 
   var readSeq = 0;
+  var lastMorphemes = null;
+  var settingsSave = Promise.resolve();
   var peekSeq = 0;
   var activePitchId = null;
   var activePeekId = null;
@@ -363,6 +365,7 @@
       activePitchId = null;
     }
     clearPeek();
+    lastMorphemes = null;
     if (readingEl) {
       readingEl.textContent = "";
       readingEl.classList.remove("expanded");
@@ -370,14 +373,15 @@
     }
   }
 
-  function fillPitch(node, reading, accent) {
+  function fillPitch(node, reading, accent, showNumber) {
     var segments =
       typeof PITCH.accentSegments === "function"
         ? PITCH.accentSegments(reading, accent)
         : [];
     if (!segments.length) {
       node.textContent =
-        reading + (accent != null ? "[" + accent + "]" : "");
+        reading +
+        (accent != null && showNumber !== false ? "[" + accent + "]" : "");
       return;
     }
     segments.forEach(function (segment) {
@@ -388,7 +392,7 @@
       var mark = make("span", "pitch-hit", segment.text);
       node.appendChild(mark);
     });
-    if (accent != null) {
+    if (accent != null && showNumber !== false) {
       node.appendChild(document.createTextNode("[" + accent + "]"));
     }
   }
@@ -411,8 +415,26 @@
   }
 
   function makeSegment(segment) {
+    if (segment.punct) {
+      return make("span", "sel-connector sel-punct", segment.surface || "");
+    }
     if (!segment.content) {
-      return make("span", "sel-connector", segment.surface || segment.reading);
+      var connector = make("span", "sel-connector");
+      if (segment.accent != null && segment.reading) {
+        // Auxiliaries such as ます/なかっ/られる can carry the derived
+        // nucleus; mark the red mora without repeating the number.
+        var connectorReading = make("span", "tok-reading");
+        fillPitch(
+          connectorReading,
+          segment.reading,
+          segment.accent,
+          false
+        );
+        connector.appendChild(connectorReading);
+      } else {
+        connector.textContent = segment.surface || segment.reading;
+      }
+      return connector;
     }
     var chip = document.createElement("button");
     chip.type = "button";
@@ -452,26 +474,44 @@
     return chip;
   }
 
-  function buildReading(morphemes) {
+  function buildReading(morphemes, opts) {
     if (!readingEl) return false;
-    if (
-      typeof PITCH.labelParts !== "function" ||
-      typeof PITCH.tokenSegments !== "function"
-    ) {
-      return false;
-    }
-    var parts = PITCH.labelParts(morphemes);
-    var segments = PITCH.tokenSegments(morphemes);
+    var options = opts || {};
+    var mode = settings.pitchMode === "lemma" ? "lemma" : "inflected";
+    var hasInflected =
+      typeof PITCH.labelPartsInflected === "function" &&
+      typeof PITCH.inflectedSegments === "function";
+    if (mode === "inflected" && !hasInflected) mode = "lemma";
+    var parts = mode === "inflected"
+      ? PITCH.labelPartsInflected(morphemes)
+      : (typeof PITCH.labelParts === "function"
+        ? PITCH.labelParts(morphemes)
+        : []);
+    var segments = mode === "inflected"
+      ? PITCH.inflectedSegments(morphemes)
+      : (typeof PITCH.tokenSegments === "function"
+        ? PITCH.tokenSegments(morphemes)
+        : []);
     var allContent = segments.filter(function (segment) {
-      return segment.content && segment.reading;
+      return segment.content;
     });
     var maxWords = PITCH.MAX_PITCH_WORDS || 50;
     var truncated = allContent.length > maxWords;
+    var labelTextFn = typeof PITCH.labelText === "function"
+      ? PITCH.labelText
+      : function () { return ""; };
+    var lemmaLabelFn = typeof PITCH.lemmaLabel === "function"
+      ? PITCH.lemmaLabel
+      : function () { return ""; };
     var baseLabel = parts.length
-      ? PITCH.labelText(parts)
-      : PITCH.lemmaLabel(morphemes);
+      ? labelTextFn(parts)
+      : lemmaLabelFn(morphemes);
     var label = baseLabel + (truncated ? "…" : "");
     if (!label || !segments.length) return false;
+    var wasExpanded = typeof options.expanded === "boolean"
+      ? options.expanded
+      : readingEl.classList.contains("expanded");
+    lastMorphemes = morphemes;
 
     readingEl.textContent = "";
     readingEl.classList.remove("expanded");
@@ -480,14 +520,14 @@
     button.id = "sel-reading-label";
     button.setAttribute("aria-expanded", "false");
     button.setAttribute("aria-controls", "sel-ribbon");
-    var text = make("span", "sel-label-text");
-    fillLabel(text, parts, label);
+    var labelNode = make("span", "sel-label-text");
+    fillLabel(labelNode, parts, label);
     if (truncated && parts.length) {
-      text.appendChild(document.createTextNode("…"));
+      labelNode.appendChild(document.createTextNode("…"));
     }
     var caret = make("span", "sel-label-caret", "⌄");
     caret.setAttribute("aria-hidden", "true");
-    button.append(text, caret);
+    button.append(labelNode, caret);
     button.addEventListener("click", function (e) {
       e.stopPropagation();
       toggleRibbon();
@@ -497,12 +537,68 @@
     ribbon.id = "sel-ribbon";
     ribbon.setAttribute("role", "toolbar");
     ribbon.setAttribute("aria-label", "句子的分词与读音");
+
+    var head = make("div", "sel-ribbon-head");
+    head.appendChild(make("span", "sel-ribbon-title", "音调"));
+    var modeSeg = make("div", "seg sel-pitch-mode");
+    modeSeg.setAttribute("role", "group");
+    modeSeg.setAttribute("aria-label", "音调显示");
+    [["lemma", "原形"], ["inflected", "变形"]].forEach(function (pair) {
+      var value = pair[0];
+      var modeText = pair[1];
+      var modeButton = make("button", "", modeText);
+      modeButton.type = "button";
+      modeButton.dataset.pitchMode = value;
+      modeButton.className = mode === value ? "on" : "";
+      modeButton.setAttribute(
+        "aria-pressed",
+        mode === value ? "true" : "false"
+      );
+      modeButton.addEventListener("click", function (e) {
+        e.stopPropagation();
+        setPitchMode(value);
+      });
+      modeSeg.appendChild(modeButton);
+    });
+    head.appendChild(modeSeg);
+    ribbon.appendChild(head);
     segments.forEach(function (segment) {
       ribbon.appendChild(makeSegment(segment));
     });
     readingEl.append(button, ribbon);
     readingEl.classList.remove("hidden");
+    if (wasExpanded) {
+      readingEl.classList.add("expanded");
+      ribbon.classList.remove("hidden");
+      button.setAttribute("aria-expanded", "true");
+      if (options.focusMode) {
+        var target = ribbon.querySelector(
+          '[data-pitch-mode="' + options.focusMode + '"]'
+        );
+        if (target) {
+          try {
+            target.focus({ preventScroll: true });
+          } catch (e) {
+            /* ignore */
+          }
+        }
+      }
+    }
     return true;
+  }
+
+  function setPitchMode(mode) {
+    if (mode !== "lemma" && mode !== "inflected") return;
+    if (settings.pitchMode === mode) return;
+    settings.pitchMode = mode;
+    settingsSave = settingsSave.then(function () {
+      return S.save({ pitchMode: mode });
+    });
+    clearPeek();
+    if (lastMorphemes) {
+      buildReading(lastMorphemes, { expanded: true, focusMode: mode });
+      schedulePosition();
+    }
   }
 
   function toggleRibbon(force) {
@@ -524,6 +620,7 @@
 
   function loadReading(text) {
     if (!readingEl) return;
+    lastMorphemes = null;
     var seq = readSeq;
     var requestId = nextRequestId();
     activePitchId = requestId;
@@ -906,7 +1003,10 @@
   try {
     chrome.storage.onChanged.addListener(function (changes, area) {
       if (area !== "local" || !changes[S.STORAGE_KEY]) return;
+      var previous = settings;
       settings = S.normalizeSettings(changes[S.STORAGE_KEY].newValue);
+      var modeChanged = previous.pitchMode !== settings.pitchMode;
+      var originChanged = previous.serverOrigin !== settings.serverOrigin;
       if (!settings.selectionEnabled) {
         hideBubble();
         return;
@@ -916,7 +1016,25 @@
         schedulePosition();
         return;
       }
-      if (bubbleVisible && bubbleText) {
+      if (!bubbleVisible || !bubbleText) return;
+      if (!modeChanged && !originChanged) {
+        // The local 原形/变形 toggle already rebuilt from cached
+        // morphemes. Avoid a second render that would drop focus.
+        schedulePosition();
+        return;
+      }
+      if (originChanged) lastMorphemes = null;
+      var wasExpanded = !!(
+        readingEl && readingEl.classList.contains("expanded")
+      );
+      if (
+        lastMorphemes &&
+        readingEl &&
+        !readingEl.classList.contains("hidden")
+      ) {
+        buildReading(lastMorphemes, { expanded: wasExpanded });
+        schedulePosition();
+      } else {
         clearReading();
         loadReading(bubbleText);
       }
@@ -926,10 +1044,27 @@
   }
 
   S.load().then(function (loaded) {
+    var previousMode = settings.pitchMode;
     settings = loaded;
-    if (!settings.selectionEnabled) hideBubble();
-    else if (!settings.capsuleEnabled) {
+    if (!settings.selectionEnabled) {
+      hideBubble();
+      return;
+    }
+    if (!settings.capsuleEnabled) {
       clearReading();
+      schedulePosition();
+      return;
+    }
+    if (
+      bubbleVisible &&
+      bubbleText &&
+      previousMode !== settings.pitchMode &&
+      lastMorphemes
+    ) {
+      var wasExpanded = !!(
+        readingEl && readingEl.classList.contains("expanded")
+      );
+      buildReading(lastMorphemes, { expanded: wasExpanded });
       schedulePosition();
     }
   });

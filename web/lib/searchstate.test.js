@@ -2,14 +2,14 @@ const { test } = require("node:test");
 const assert = require("node:assert");
 const S = require("./searchstate.js");
 
-test("defaults are sane and persistent features stay off", () => {
+test("defaults are sane and persistent opt-ins stay predictable", () => {
   const d = S.defaults();
   assert.deepEqual(d.selectedTags, []);
   assert.equal(d.tagSelectMode, "multi");
   assert.equal(d.matchMode, "full");
   assert.equal(d.autoSearch, false);
   assert.equal(d.inlineSuggest, false);
-  assert.equal(d.selectionReading, false);
+  assert.equal(d.selectionReading, true);
   assert.equal(d.advancedOpen, null);
   assert.equal(d.advancedTouched, false);
   assert.equal(d.group, "");
@@ -41,8 +41,8 @@ test("normalizeState keeps explicit group and single-dictionary scope separate",
   assert.equal(S.normalizeState({ dictFilter: 5 }).dictFilter, "");
   assert.equal(S.normalizeState({ ankiAudio: true }).ankiAudio, true);
   assert.equal(S.normalizeState({ ankiAudio: "yes" }).ankiAudio, false);
-  assert.equal(S.normalizeState({ selectionReading: true }).selectionReading, true);
-  assert.equal(S.normalizeState({ selectionReading: "yes" }).selectionReading, false);
+  assert.equal(S.normalizeState({ selectionReading: false }).selectionReading, false);
+  assert.equal(S.normalizeState({ selectionReading: "yes" }).selectionReading, true);
 });
 
 test("normalizeState migrates old tagMode to multi and keeps valid fields", () => {
@@ -103,4 +103,11 @@ test("cleanSelection normalizes and rejects bad selections", () => {
 test("single tag mode normalizes persisted multi selection to one", () => {
   const s = S.normalizeState({ tagSelectMode: "single", selectedTags: ["a", "b", "c"] });
   assert.deepEqual(s.selectedTags, ["a"]);
+});
+
+test("pitch mode defaults to inflected and validates persisted values", () => {
+  assert.equal(S.defaults().pitchMode, "inflected");
+  assert.equal(S.normalizeState({}).pitchMode, "inflected");
+  assert.equal(S.normalizeState({ pitchMode: "lemma" }).pitchMode, "lemma");
+  assert.equal(S.normalizeState({ pitchMode: "garbage" }).pitchMode, "inflected");
 });

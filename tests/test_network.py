@@ -69,6 +69,9 @@ def test_pair_session_and_rotate(lan_app):
     assert bad.status_code == 401
     ok = client.post("/api/pair", json={"token": token})
     assert ok.status_code == 200
+    cookie = ok.headers.get("set-cookie", "").lower()
+    assert "max-age=43200" in cookie
+    assert "expires=" in cookie
     assert client.get("/api/pair/status").json()["paired"] is True
     assert client.post(f"/api/dictionaries/{did}", json={"enabled": False}).status_code == 200
 

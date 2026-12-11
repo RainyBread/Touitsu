@@ -68,6 +68,9 @@ test("frame document puts CSP meta in head and injects bridge nonce", () => {
   assert.ok(doc.indexOf('<script nonce="nonce42">') < doc.indexOf("</head>"));
   assert.match(doc, /function copyText\(\)/);
   assert.match(doc, /visible-entry/);
+  // Touch long-press does not always emit mouseup in mobile in-app browsers.
+  assert.match(doc, /selectionchange/);
+  assert.match(doc, /touchend/);
 });
 
 test("strict mode strips dictionary document wrappers", () => {

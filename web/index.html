@@ -4,8 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Touitsu 統一辞書</title>
-<link rel="stylesheet" href="tokens.css?v=20261203s">
-<link rel="stylesheet" href="style.css?v=20261203s">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="tokens.css?v=20261209b">
+<link rel="stylesheet" href="style.css?v=20261210b">
 </head>
 <body>
 <header>
@@ -23,7 +24,7 @@
 </header>
 
 <div id="pair-banner" class="pair-banner hidden">
-  <span>局域网只读模式：配对后可执行写操作。</span>
+  <span>局域网只读模式：配对后可执行写操作（同一浏览器保留 12 小时）。</span>
   <input id="pair-token" type="password" placeholder="输入启动时打印的配对 token" autocomplete="off">
   <button id="pair-submit" class="primary-btn">配对</button>
 </div>
@@ -54,7 +55,7 @@
     <div id="recents-bar" class="recents-bar hidden"></div>
 
     <div id="advanced" class="advanced">
-      <div class="adv-row">
+      <div class="adv-row tag-row">
         <div id="tag-chips" class="tag-panel"></div>
         <div class="tag-toolbar">
           <button id="tag-all" class="link-btn">全选</button>
@@ -100,6 +101,7 @@
     <div class="recommend-head">
       <div class="recommend-heading">
         <span class="recommend-title">今日词单</span>
+        <span class="recommend-row-meta" title="词群按启用词典覆盖度抽样；读音与音调由 UniDic 生成，可能有个别误读">按覆盖度抽样 · 读音由 UniDic 生成</span>
       </div>
       <div class="recommend-actions">
         <button id="recommend-explore" class="link-btn" title="打开类语探索模式（也可 Ctrl+K）">类语探索</button>
@@ -191,10 +193,18 @@
         <button id="add-scan" class="primary-btn">扫描</button>
       </div>
       <div id="add-error" class="error-text hidden"></div>
+      <div id="add-batch" class="add-batch hidden">
+        <span id="add-selected-count" class="hint"></span>
+        <button id="add-select-all" class="link-btn" type="button">全选</button>
+        <button id="add-select-none" class="link-btn" type="button">全不选</button>
+        <button id="add-select-new" class="link-btn" type="button">仅未导入</button>
+        <button id="add-select-invert" class="link-btn" type="button">反选</button>
+      </div>
       <div id="add-preview"></div>
     </div>
     <div class="modal-foot">
-      <label class="hint" title="加入后下次启动会自动扫描该文件夹；失败会显示原因"><input id="add-source-root" type="checkbox" checked> 加入词典源（可选；下次启动自动扫描）</label>
+      <label class="hint" title="加入后下次启动会自动扫描整个文件夹；其余词典也会被注册"><input id="add-source-root" type="checkbox"> 加入词典源（整根目录；下次启动自动扫描）</label>
+      <span id="add-source-warning" class="hint danger-link hidden">整根目录中未勾选的词典也会被注册</span>
       <select id="add-conflict" aria-label="重复处理">
         <option value="skip">重复：跳过</option>
         <option value="overwrite">重复：覆盖</option>
@@ -249,7 +259,7 @@
       <div class="empty-h">三步即可开始</div>
       <div class="detail-help">1. 添加词典：选择包含 .mdx 的文件夹，确认分组并导入。</div>
       <div class="detail-help">2. 建立索引：导入后可后台建立键索引；首次查询也会自动补建。</div>
-      <div class="detail-help">3. 可选增强：选择 UniDic 文件夹（fugashi 是 MeCab 的 Python 绑定；已安装时只需选路径），启用读音与音调。</div>
+      <div class="detail-help">3. 可选增强：选择 UniDic 文件夹（fugashi 是 MeCab 的 Python 绑定；已安装时只需选路径），启用读音与音调；选中文字的读音胶囊默认开启。</div>
       <div id="setup-status" class="hint"></div>
     </div>
     <div class="modal-foot">
@@ -301,7 +311,7 @@
       <span class="explore-title">类语探索</span>
       <span id="explore-count" class="hint"></span>
     </div>
-    <input id="explore-query" type="search" placeholder="搜索词、读音或相关词…" autocomplete="off" aria-label="搜索词群">
+    <input id="explore-query" type="search" placeholder="筛选当前词池；无结果时实时查询类语词典…" autocomplete="off" aria-label="搜索词群">
     <select id="explore-type" aria-label="筛选词典类型">
       <option value="">全部类型</option>
     </select>
@@ -328,21 +338,22 @@
   </div>
   <iframe id="entry-panel-frame" title="完整词条"></iframe>
 </div>
-<script src="lib/measure.js?v=20261203s"></script>
-<script src="lib/masonry.js?v=20261203s"></script>
-<script src="lib/frequency.js?v=20261203s"></script>
-<script src="lib/frame.js?v=20261203s"></script>
-<script src="lib/tags.js?v=20261203s"></script>
-<script src="lib/searchstate.js?v=20261203s"></script>
-<script src="lib/library.js?v=20261203s"></script>
-<script src="lib/history.js?v=20261203s"></script>
-<script src="lib/batch.js?v=20261203s"></script>
-<script src="lib/resultindex.js?v=20261203s"></script>
-<script src="lib/compact.js?v=20261203s"></script>
-<script src="lib/trail.js?v=20261203s"></script>
-<script src="lib/commands.js?v=20261203s"></script>
-<script src="lib/graph.js?v=20261203s"></script>
-<script src="lib/pitch.js?v=20261203s"></script>
-<script src="app.js?v=20261203s"></script>
+<script src="lib/measure.js?v=20261209b"></script>
+<script src="lib/masonry.js?v=20261209b"></script>
+<script src="lib/frequency.js?v=20261209b"></script>
+<script src="lib/frame.js?v=20261210b"></script>
+<script src="lib/tags.js?v=20261209b"></script>
+<script src="lib/searchstate.js?v=20261210b"></script>
+<script src="lib/library.js?v=20261209b"></script>
+<script src="lib/history.js?v=20261209b"></script>
+<script src="lib/batch.js?v=20261209b"></script>
+<script src="lib/resultindex.js?v=20261209b"></script>
+<script src="lib/resultpage.js?v=20261210b"></script>
+<script src="lib/compact.js?v=20261209b"></script>
+<script src="lib/trail.js?v=20261209b"></script>
+<script src="lib/commands.js?v=20261209b"></script>
+<script src="lib/graph.js?v=20261209b"></script>
+<script src="lib/pitch.js?v=20261209b"></script>
+<script src="app.js?v=20261210b"></script>
 </body>
 </html>

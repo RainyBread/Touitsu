@@ -35,6 +35,8 @@ def accent_data(
     kanaBase (base-form reading), pron / pronBase, POS, and the UniDic accent
     type. ``kanaBase`` + ``accent`` let the UI show the restored word's kana
     reading and pitch without re-tokenizing an irregular lemma (為る etc.).
+    Punctuation is kept as a bare token with ``punct=True`` (no kana/pron)
+    so the expanded ribbon can show sentence punctuation.
     """
     engine = _engine(
         str(unidic_dir or _DEFAULT_UNIDIC),
@@ -51,12 +53,18 @@ def accent_data(
     morphemes = []
     for node in engine._tagger(word):
         f = node.feature
+        pos1 = getattr(f, "pos1", None)
+        pos2 = getattr(f, "pos2", None)
+        # Punctuation has no kana/pron but is still useful in the expanded
+        # ribbon (read the sentence with its commas/periods). Keep it as a
+        # bare token; the frontend renders it non-clickable.
+        punct = pos1 == "補助記号"
         pron = clean(getattr(f, "pron", None) or (f[10] if len(f) > 10 else None))
         kana = clean(getattr(f, "kana", None) or (f[20] if len(f) > 20 else None))
         kana_base = clean(getattr(f, "kanaBase", None))
         pron_base = clean(getattr(f, "pronBase", None))
         atype = getattr(f, "aType", None) or (f[24] if len(f) > 24 else None)
-        if not pron and not kana:
+        if not pron and not kana and not punct:
             continue
         accent = None
         if atype not in (None, "", "*"):
@@ -68,8 +76,8 @@ def accent_data(
         morphemes.append({
             "surface": node.surface,
             "lemma": getattr(f, "lemma", None),
-            "pos1": getattr(f, "pos1", None),
-            "pos2": getattr(f, "pos2", None),
+            "pos1": pos1,
+            "pos2": pos2,
             "c_type": getattr(f, "cType", None),
             "c_form": getattr(f, "cForm", None),
             "pron": pron,
@@ -78,5 +86,6 @@ def accent_data(
             "kana_base": kana_base,
             "nucleus": nucleus,
             "accent": accent,
+            "punct": punct,
         })
     return {"word": word, "morphemes": morphemes, "available": True}

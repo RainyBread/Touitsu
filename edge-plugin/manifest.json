@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Touitsu 划词助手",
   "short_name": "Touitsu 划词",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "description": "在任意网页选中日文，显示查词按钮、音调胶囊与可展开词带；查词在 Touitsu 本地查词页打开。",
   "minimum_chrome_version": "102",
   "icons": {

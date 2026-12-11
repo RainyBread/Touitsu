@@ -142,6 +142,10 @@ for _u, _a, _i, _e, _o in _GODAN:
     _add(_i + "にくい", _u, f"五段{_u}にくい", 2, 84)
 
 # ---- ichidan ----
+# Ichidan stems end in an i/e-row kana (食べ, 見, 起き); an a-row stem
+# before the same suffix is the godan negative/causative stem (書か, 話さ).
+# Remember these suffixes so deinflect() can reject that class mismatch.
+_ICHIDAN_SUFFIXES: set[str] = set()
 for _s, _r, _name, _tier, _pri in [
     ("ます", "る", "一段ます", 1, 10),
     ("ません", "る", "一段ません", 1, 11),
@@ -179,6 +183,7 @@ for _s, _r, _name, _tier, _pri in [
     ("にくい", "る", "一段にくい", 2, 84),
 ]:
     _add(_s, _r, _name, _tier, _pri)
+    _ICHIDAN_SUFFIXES.add(_s)
 
 # ---- suru ----
 for _s, _name, _pri in [
@@ -259,27 +264,77 @@ _A_ROW_TO_U = {
 }
 _E_ROW = set("けげせぜてでねへべぺめれ")
 
+# Sound-change endings belong to a lexical verb stem. They must not be
+# applied inside an auxiliary/adjectival chain: なかった is ない + た, not a
+# godan う past, so 食べさせなかった must never yield 食べさせなかう.
+_GODAN_SOUND_CHANGE = set(_TA.values()) | set(_TE.values())
+_AUXILIARY_CHAIN_ENDINGS = (
+    "ませんでした", "ません", "ました", "ます",
+    "なかった", "なくて", "ないで",
+    "でした", "だった", "かった", "くなかった",
+    "じゃなかった", "ではなかった",
+)
+
+
+def _inside_auxiliary_chain(word: str, suffix: str) -> bool:
+    """True when ``suffix`` sits inside a longer auxiliary ending."""
+    return any(
+        len(aux) > len(suffix) and aux.endswith(suffix) and word.endswith(aux)
+        for aux in _AUXILIARY_CHAIN_ENDINGS
+    )
+
+
+_CAUSATIVE_AUX_TAILS = (
+    "ませんでした", "ません", "ました", "ます", "なかった", "た", "て",
+    "れば", "たら", "たり",
+)
+
+
+def _causative_direct(word: str) -> tuple[str, str] | None:
+    """Match a causative/passive suffix directly at ``word``'s end."""
+    for suffix in (
+        "させられる", "させられた", "させる", "させた",
+        "させます", "させました", "させません", "させませんでした",
+        "せられる", "せられた", "せる", "せた",
+        "せます", "せました", "せません",
+        # Bare stems left after stripping a tense/negative auxiliary.
+        "させられ", "させ", "せられ", "せ",
+    ):
+        if not word.endswith(suffix) or len(word) <= len(suffix):
+            continue
+        prefix = word[: -len(suffix)]
+        # A bare せ after さ is する's causative stem, not a godan-す stem
+        # (させなかった must not become す).
+        if suffix == "せ" and len(prefix) < 2:
+            continue
+        last = prefix[-1]
+        if last in _A_ROW_TO_U:
+            return prefix[:-1] + _A_ROW_TO_U[last], suffix
+        if last in _E_ROW:
+            return prefix + "る", suffix
+    return None
+
 
 def _causative_base(word: str) -> tuple[str, str] | None:
     """Disambiguate させる/させられる by the stem's final kana.
 
     Godan causative stems end in an a-row kana (書か+せる)；ichidan stems
     end in an e-row kana (食べ+させる). This is a small, high-value heuristic.
+
+    The auxiliary chain after the causative (なかった, ませんでした, て, …)
+    is stripped first so 食べさせられなかった resolves to 食べる as a
+    tier-0 candidate, not only the shorter 食べさせられた form.
     """
-    for suffix in (
-        "させられる", "させられた", "させる", "させた",
-        "させます", "させました", "させません", "させませんでした",
-        "せられる", "せられた", "せる", "せた",
-        "せます", "せました", "せません",
-    ):
-        if not word.endswith(suffix) or len(word) <= len(suffix):
+    direct = _causative_direct(word)
+    if direct:
+        return direct
+    for tail in _CAUSATIVE_AUX_TAILS:
+        if not word.endswith(tail) or len(word) <= len(tail):
             continue
-        prefix = word[: -len(suffix)]
-        last = prefix[-1]
-        if last in _A_ROW_TO_U:
-            return prefix[:-1] + _A_ROW_TO_U[last], suffix
-        if last in _E_ROW:
-            return prefix + "る", suffix
+        direct = _causative_direct(word[: -len(tail)])
+        if direct:
+            base, matched = direct
+            return base, matched + tail
     return None
 
 
@@ -328,8 +383,30 @@ def deinflect(word: str, max_depth: int = 4, limit: int = 60) -> list[dict]:
             for suffix, repl, reason, tier, priority, min_stem in _RULES:
                 if not current.endswith(suffix):
                     continue
+                # A sound-change ending (った/いた/…/って) belongs to a verb
+                # stem, never to an auxiliary/adjectival chain. Likewise the
+                # generic ichidan た/て must not be peeled off inside なかった,
+                # なくて, でした, ….
+                if suffix in _GODAN_SOUND_CHANGE and _inside_auxiliary_chain(
+                    current, suffix
+                ):
+                    continue
+                if suffix in ("た", "て") and (
+                    _inside_auxiliary_chain(current, suffix)
+                    or any(
+                        current.endswith(other) and len(other) > len(suffix)
+                        for other in _GODAN_SOUND_CHANGE
+                    )
+                ):
+                    continue
                 stem = current[: -len(suffix)]
                 if len(stem) < min_stem:
+                    continue
+                if (
+                    suffix in _ICHIDAN_SUFFIXES
+                    and stem
+                    and stem[-1] in _A_ROW_TO_U
+                ):
                     continue
                 cand = stem + repl
                 if not cand or cand in seen:
@@ -358,6 +435,34 @@ def deinflect(word: str, max_depth: int = 4, limit: int = 60) -> list[dict]:
         key=lambda r: (
             r["_tier"], r["_depth"], -r["_suffix"], r["_priority"], len(r["word"])
         ),
-    )[: max(0, limit - 1)]
+    )
+    rest = _prefer_polite_ichidan(rest, normalized)
+    rest = rest[: max(0, limit - 1)]
     cleaned = [head] + [{"word": r["word"], "trace": r["trace"]} for r in rest]
     return cleaned
+
+
+def _prefer_polite_ichidan(candidates: list[dict], original: str) -> list[dict]:
+    """Keep ambiguous godan potential-polite forms behind ichidan polite forms.
+
+    ``食べます`` is both ichidan 食べる + ます and a godan-ぶ potential form
+    (食ぶ + べます). The suffix rules cannot know which reading is intended, but
+    the ichidan hypothesis is far more common for an e-row stem. Move only the
+    potential-form hypotheses down; ordinary godan polite forms such as
+    書きます→書く stay where their longer suffix put them.
+    """
+    polite = ("ます", "ました", "ません", "ませんでした", "ましょう")
+    if not original.endswith(polite):
+        return candidates
+
+    def is_potential(cand: dict) -> bool:
+        return any("可能" in step for step in cand.get("trace", []))
+
+    if not any(is_potential(c) for c in candidates):
+        return candidates
+    if not any(not is_potential(c) for c in candidates):
+        return candidates
+    # Stable partition: ordinary hypotheses first, potential forms last.
+    return [c for c in candidates if not is_potential(c)] + [
+        c for c in candidates if is_potential(c)
+    ]

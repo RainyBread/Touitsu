@@ -67,6 +67,17 @@ test("background, action, options and icons exist", () => {
   });
 });
 
+test("options and popup version fallbacks match the manifest", () => {
+  for (const rel of ["options/options.html", "popup/popup.html"]) {
+    const html = fs.readFileSync(path.join(edgeRoot, rel), "utf8");
+    assert.match(html, new RegExp(`v<span id="version">${manifest.version}</span>`));
+  }
+  const options = fs.readFileSync(
+    path.join(edgeRoot, "options/options.html"), "utf8"
+  );
+  assert.match(options, new RegExp(`Touitsu Edge Plugin · ${manifest.version}`));
+});
+
 test("offline page and docs referenced by the extension exist", () => {
   ["pages/offline.html", "pages/offline.css", "pages/offline.js"].forEach(
     (rel) => assert.ok(exists(rel), `missing ${rel}`)

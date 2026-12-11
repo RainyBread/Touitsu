@@ -74,3 +74,33 @@ def test_false_positive_order():
     assert deinflect("した")[1]["word"] == "する"
     assert deinflect("静かだった")[1]["word"] == "静か"
     assert deinflect("よかった")[1]["word"] == "いい"
+
+
+def test_causative_auxiliary_chain_keeps_base_first():
+    assert deinflect("食べさせられなかった")[1]["word"] == "食べる"
+    assert deinflect("食べさせませんでした")[1]["word"] == "食べる"
+    assert deinflect("書かせなかった")[1]["word"] == "書く"
+    assert deinflect("行かせられなかった")[1]["word"] == "行く"
+
+
+def test_auxiliary_tail_is_not_reinflected_as_godan():
+    # なかった is ない + た. Its った must never be peeled off as a godan
+    # past ending (なかう/なかっる), and なくて must not become なくる.
+    for word in ("食べさせなかった", "食べなかった", "書かなかった"):
+        words = [r["word"] for r in deinflect(word)]
+        assert "食べる" in words or "書く" in words
+        assert not any(w.endswith("なかう") for w in words), (word, words)
+        assert not any("なかっる" in w for w in words), (word, words)
+    assert "なくる" not in [r["word"] for r in deinflect("なくて")]
+    assert "書かる" not in [r["word"] for r in deinflect("書かなかった")]
+    assert "高かう" not in [r["word"] for r in deinflect("高かった")]
+
+
+def test_polite_ichidan_precedes_ambiguous_godan_potential():
+    # 食べます can be read as ichidan 食べる+ます or as a potential form of
+    # 食ぶ. The former is the common reading and must lead the list.
+    words = [r["word"] for r in deinflect("食べます")]
+    assert words.index("食べる") < words.index("食ぶ")
+    # Ordinary godan polite forms must not be displaced by a bogus ichidan
+    # hypothesis; 書きます should still lead with 書く.
+    assert deinflect("書きます")[1]["word"] == "書く"

@@ -11,6 +11,7 @@
   var TAG_SELECT_MODES = ["single", "multi"];
   var MATCH_MODES = ["full", "prefix", "suffix", "content"];
   var THEME_MODES = ["light", "dark", "system"];
+  var PITCH_MODES = ["lemma", "inflected"];
 
   function defaults() {
     return {
@@ -26,7 +27,11 @@
       consoleCollapsed: false,
       autoSearch: false,
       inlineSuggest: false,
-      selectionReading: false,
+      // Reading/pitch on selection is the product's most distinctive
+      // interaction. New users should see it without hunting through
+      // settings; it degrades to a lookup bubble when UniDic is absent.
+      selectionReading: true,
+      pitchMode: "inflected",
       suggestExpanded: true,
       sideIndexCollapsed: false,
       recommendRotation: 0,
@@ -84,7 +89,10 @@
       consoleCollapsed: raw.consoleCollapsed === true,
       autoSearch: raw.autoSearch === true,
       inlineSuggest: raw.inlineSuggest === true,
-      selectionReading: raw.selectionReading === true,
+      selectionReading: typeof raw.selectionReading === "boolean"
+        ? raw.selectionReading : base.selectionReading,
+      pitchMode: PITCH_MODES.indexOf(raw.pitchMode) >= 0
+        ? raw.pitchMode : "inflected",
       suggestExpanded: raw.suggestExpanded !== false,
       sideIndexCollapsed: raw.sideIndexCollapsed === true,
       recommendRotation: Number.isInteger(raw.recommendRotation) && raw.recommendRotation >= 0

@@ -49,3 +49,22 @@ def test_accent_data_hashi():
 def test_accent_data_empty():
     data = accent_data("")
     assert data["morphemes"] == []
+
+
+def test_accent_data_keeps_punctuation_tokens():
+    data = accent_data("猫が、好き。")
+    assert data["available"] is True
+    punct = [m for m in data["morphemes"] if m["punct"]]
+    assert [m["surface"] for m in punct] == ["、", "。"]
+    assert all(m["pos1"] == "補助記号" for m in punct)
+    assert all(m["kana"] is None and m["pron"] is None for m in punct)
+    assert any(m["surface"] == "猫" and not m["punct"]
+               for m in data["morphemes"])
+
+
+def test_accent_data_punctuation_only_is_not_dropped():
+    data = accent_data("。")
+    assert data["available"] is True
+    assert len(data["morphemes"]) == 1
+    assert data["morphemes"][0]["surface"] == "。"
+    assert data["morphemes"][0]["punct"] is True

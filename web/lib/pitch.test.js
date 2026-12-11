@@ -208,3 +208,421 @@ test("tokenSegments drops entries with neither surface nor reading", () => {
   assert.deepEqual(P.tokenSegments([{ surface: "", pron: "*" }]), []);
   assert.deepEqual(P.tokenSegments(null), []);
 });
+
+/* ---------- inflected pitch ---------- */
+
+function tok(surface, pos1, opts) {
+  opts = opts || {};
+  return {
+    surface: surface,
+    lemma: opts.lemma || surface,
+    pos1: pos1,
+    pos2: opts.pos2 || "*",
+    c_type: opts.c_type || "*",
+    c_form: opts.c_form || "*",
+    kana: opts.kana || null,
+    kana_base: opts.kana_base || opts.kana || null,
+    pron: opts.pron || opts.kana || null,
+    accent: opts.accent == null ? null : String(opts.accent),
+  };
+}
+
+function inflectedLabel(morphemes) {
+  return P.labelText(P.labelPartsInflected(morphemes));
+}
+
+test("accentNumber keeps heiban 0 and parses the first multi-value", () => {
+  assert.equal(P.accentNumber("0"), 0);
+  assert.equal(P.accentNumber("3,0"), 3);
+  assert.equal(P.accentNumber("0,5"), 0);
+  assert.equal(P.accentNumber(null), null);
+  assert.equal(P.accentNumber("*"), null);
+});
+
+test("inflected capsule covers the 助ける OJAD table", () => {
+  const stem = () => tok("助け", "動詞", {
+    lemma: "助ける", c_type: "下一段-カ行", c_form: "連用形-一般",
+    kana: "タスケ", kana_base: "タスケル", accent: 3,
+  });
+  const te = () => tok("て", "助詞", { pos2: "接続助詞", kana: "テ" });
+  const ta = () => tok("た", "助動詞", {
+    c_type: "助動詞-タ", c_form: "終止形-一般", kana: "タ",
+  });
+  const tai = () => tok("たい", "助動詞", {
+    c_type: "助動詞-タイ", c_form: "終止形-一般", kana: "タイ",
+  });
+  const masu = () => tok("ます", "助動詞", {
+    c_type: "助動詞-マス", c_form: "終止形-一般", kana: "マス",
+  });
+  const masa = () => tok("ませ", "助動詞", {
+    c_type: "助動詞-マス", c_form: "未然形-一般", kana: "マセ",
+  });
+  const mashi = () => tok("まし", "助動詞", {
+    c_type: "助動詞-マス", c_form: "連用形-一般", kana: "マシ",
+  });
+  const n = () => tok("ん", "助動詞", {
+    c_type: "助動詞-ヌ", c_form: "終止形-撥音便", kana: "ン",
+  });
+  const rareru = () => tok("られる", "助動詞", {
+    c_type: "助動詞-レル", c_form: "終止形-一般", kana: "ラレル",
+  });
+  const saseru = () => tok("させる", "助動詞", {
+    c_type: "下一段-サ行", c_form: "終止形-一般", kana: "サセル",
+  });
+  const nai = () => tok("ない", "助動詞", {
+    c_type: "助動詞-ナイ", c_form: "終止形-一般", kana: "ナイ",
+  });
+
+  assert.equal(inflectedLabel([stem()]), "たすけ[2]");
+  assert.equal(inflectedLabel([stem(), te()]), "たすけて[2]");
+  assert.equal(inflectedLabel([stem(), ta()]), "たすけた[2]");
+  assert.equal(inflectedLabel([stem(), nai()]), "たすけない[3]");
+  assert.equal(inflectedLabel([stem(), tai()]), "たすけたい[4]");
+  assert.equal(inflectedLabel([stem(), masu()]), "たすけます[4]");
+  assert.equal(inflectedLabel([stem(), masa(), n()]), "たすけません[5]");
+  assert.equal(inflectedLabel([stem(), mashi(), ta()]), "たすけました[4]");
+  assert.equal(inflectedLabel([stem(), rareru()]), "たすけられる[5]");
+  assert.equal(inflectedLabel([stem(), saseru()]), "たすけさせる[5]");
+});
+
+test("inflected capsule covers the 働く flat table", () => {
+  const ta = () => tok("た", "助動詞", {
+    c_type: "助動詞-タ", c_form: "終止形-一般", kana: "タ",
+  });
+  const nakatta = () => [
+    tok("なかっ", "助動詞", {
+      c_type: "助動詞-ナイ", c_form: "連用形-促音便", kana: "ナカッ",
+    }),
+    ta(),
+  ];
+  const ba = () => tok("ば", "助詞", { pos2: "接続助詞", kana: "バ" });
+  const tara = () => tok("たら", "助動詞", {
+    c_type: "助動詞-タ", c_form: "仮定形-一般", kana: "タラ",
+  });
+  const masu = () => tok("ます", "助動詞", {
+    c_type: "助動詞-マス", c_form: "終止形-一般", kana: "マス",
+  });
+  const stem = (surface, c_form, kana) => tok(surface, "動詞", {
+    lemma: "働く", c_type: "五段-カ行", c_form: c_form,
+    kana: kana, kana_base: "ハタラク", accent: 0,
+  });
+
+  assert.equal(inflectedLabel([stem("働か", "未然形-一般", "ハタラカ"), ...nakatta()]),
+    "はたらかなかった[5]");
+  assert.equal(inflectedLabel([stem("働け", "仮定形-一般", "ハタラケ"), ba()]),
+    "はたらけば[4]");
+  assert.equal(inflectedLabel([stem("働い", "連用形-イ音便", "ハタライ"), tara()]),
+    "はたらいたら[5]");
+  assert.equal(inflectedLabel([stem("働き", "連用形-一般", "ハタラキ"), masu()]),
+    "はたらきます[5]");
+});
+
+test("inflected capsule walks causative/passive/tensed chains", () => {
+  const tabe = (c_form, kana) => tok("食べ", "動詞", {
+    lemma: "食べる", c_type: "下一段-バ行", c_form: c_form,
+    kana: kana || "タベ", kana_base: "タベル", accent: 2,
+  });
+  const sase = (c_form, kana) => tok("させ", "助動詞", {
+    lemma: "させる", c_type: "下一段-サ行", c_form: c_form,
+    kana: kana || "サセ",
+  });
+  const rare = (c_form, kana) => tok("られ", "助動詞", {
+    lemma: "られる", c_type: "助動詞-レル", c_form: c_form,
+    kana: kana || "ラレ",
+  });
+  const rareru = () => tok("られる", "助動詞", {
+    lemma: "られる", c_type: "助動詞-レル", c_form: "終止形-一般",
+    kana: "ラレル",
+  });
+  const ta = () => tok("た", "助動詞", {
+    c_type: "助動詞-タ", c_form: "終止形-一般", kana: "タ",
+  });
+  const masu = () => tok("ます", "助動詞", {
+    c_type: "助動詞-マス", c_form: "終止形-一般", kana: "マス",
+  });
+  const mashi = () => tok("まし", "助動詞", {
+    c_type: "助動詞-マス", c_form: "連用形-一般", kana: "マシ",
+  });
+  const ba = () => tok("ば", "助詞", { pos2: "接続助詞", kana: "バ" });
+  const te = () => tok("て", "助詞", { pos2: "接続助詞", kana: "テ" });
+  const tara = () => tok("たら", "助動詞", {
+    c_type: "助動詞-タ", c_form: "仮定形-一般", kana: "タラ",
+  });
+
+  assert.equal(inflectedLabel([
+    tabe("未然形-一般"), sase("未然形-一般"), rare("連用形-一般"), ta(),
+  ]), "たべさせられた[5]");
+  assert.equal(inflectedLabel([
+    tabe("未然形-一般"), sase("連用形-一般"), ta(),
+  ]), "たべさせた[3]");
+  assert.equal(inflectedLabel([
+    tabe("未然形-一般"), sase("連用形-一般"), te(),
+  ]), "たべさせて[3]");
+  assert.equal(inflectedLabel([
+    tabe("未然形-一般"), sase("未然形-一般"), rare("連用形-一般"), te(),
+  ]), "たべさせられて[5]");
+  assert.equal(inflectedLabel([
+    tabe("未然形-一般"), sase("未然形-一般"), rare("連用形-一般"), tara(),
+  ]), "たべさせられたら[5]");
+  assert.equal(inflectedLabel([
+    tabe("未然形-一般"), rare("連用形-一般"), ta(),
+  ]), "たべられた[3]");
+  assert.equal(inflectedLabel([
+    tabe("未然形-一般"), sase("未然形-一般"), rareru(),
+  ]), "たべさせられる[6]");
+  assert.equal(inflectedLabel([
+    tabe("未然形-一般"), sase("連用形-一般"), rare("連用形-一般"), masu(),
+  ]), "たべさせられます[7]");
+  assert.equal(inflectedLabel([
+    tabe("未然形-一般"), sase("連用形-一般"), mashi(), ta(),
+  ]), "たべさせました[5]");
+  assert.equal(inflectedLabel([
+    tabe("未然形-一般"), sase("未然形-一般"),
+    tok("られれ", "助動詞", {
+      lemma: "られる", c_type: "助動詞-レル", c_form: "仮定形-一般",
+      kana: "ラレレ",
+    }), ba(),
+  ]), "たべさせられれば[6]");
+
+  const hatarakasa = tok("働かさ", "動詞", {
+    lemma: "働かす", c_type: "五段-サ行", c_form: "未然形-一般",
+    kana: "ハタラカサ", accent: 0,
+  });
+  const re = tok("れ", "助動詞", {
+    lemma: "れる", c_type: "助動詞-レル", c_form: "連用形-一般", kana: "レ",
+  });
+  assert.equal(inflectedLabel([hatarakasa, re, ta()]), "はたらかされた[0]");
+  const kakasa = tok("書かさ", "動詞", {
+    lemma: "書かす", c_type: "五段-サ行", c_form: "未然形-一般",
+    kana: "カカサ", accent: 2,
+  });
+  assert.equal(inflectedLabel([kakasa, re, ta()]), "かかされた[3]");
+
+  const nai = () => tok("ない", "助動詞", {
+    c_type: "助動詞-ナイ", c_form: "終止形-一般", kana: "ナイ",
+  });
+  const nakac = () => tok("なかっ", "助動詞", {
+    c_type: "助動詞-ナイ", c_form: "連用形-促音便", kana: "ナカッ",
+  });
+  assert.equal(inflectedLabel([
+    tabe("未然形-一般"), sase("未然形-一般"), rare("未然形-一般"), nai(),
+  ]), "たべさせられない[6]");
+  assert.equal(inflectedLabel([
+    tabe("未然形-一般"), sase("未然形-一般"), rare("未然形-一般"),
+    nakac(), ta(),
+  ]), "たべさせられなかった[6]");
+
+  const taku = tok("たく", "助動詞", {
+    c_type: "助動詞-タイ", c_form: "連用形-一般", kana: "タク",
+  });
+  assert.equal(inflectedLabel([tabe("連用形-一般"), taku, nai()]),
+    "たべたくない[3]");
+
+  const iru = (c_form) => tok("い", "動詞", {
+    lemma: "いる", pos2: "非自立可能", c_type: "上一段-ア行",
+    c_form: c_form, kana: "イ", kana_base: "イル", accent: 0,
+  });
+  assert.equal(inflectedLabel([tabe("連用形-一般"), te(), iru("終止形-一般"), nai()]),
+    "たべて[1]　いない[0]");
+  assert.equal(inflectedLabel([
+    tabe("連用形-一般"), te(), iru("連用形-一般"), nakac(), ta(),
+  ]), "たべて[1]　いなかった[2]");
+});
+
+test("negative forms and 連母音 te/ta follow the surface rule", () => {
+  const nai = () => tok("ない", "助動詞", {
+    c_type: "助動詞-ナイ", c_form: "終止形-一般", kana: "ナイ",
+  });
+  const te = () => tok("て", "助詞", { pos2: "接続助詞", kana: "テ" });
+  const ta = () => tok("た", "助動詞", {
+    c_type: "助動詞-タ", c_form: "終止形-一般", kana: "タ",
+  });
+  const tara = () => tok("たら", "助動詞", {
+    c_type: "助動詞-タ", c_form: "仮定形-一般", kana: "タラ",
+  });
+
+  const naru = tok("なら", "動詞", {
+    lemma: "なる", c_type: "五段-ラ行", c_form: "未然形-一般",
+    kana: "ナラ", kana_base: "ナル", accent: 1,
+  });
+  assert.equal(inflectedLabel([naru, nai()]), "ならない[2]");
+
+  const kaeru = tok("帰ら", "動詞", {
+    lemma: "帰る", c_type: "五段-ラ行", c_form: "未然形-一般",
+    kana: "カエラ", kana_base: "カエル", accent: 1,
+  });
+  assert.equal(inflectedLabel([kaeru, nai()]), "かえらない[3]");
+
+  const deru = tok("出", "動詞", {
+    lemma: "出る", c_type: "下一段-ダ行", c_form: "未然形-一般",
+    kana: "デ", kana_base: "デル", accent: 1,
+  });
+  assert.equal(inflectedLabel([deru, nai()]), "でない[1]");
+
+  const miru = tok("見", "動詞", {
+    lemma: "見る", c_type: "上一段-マ行", c_form: "未然形-一般",
+    kana: "ミ", kana_base: "ミル", accent: 1,
+  });
+  assert.equal(inflectedLabel([miru, nai()]), "みない[1]");
+
+  const kuru = tok("来", "動詞", {
+    lemma: "来る", c_type: "カ行変格", c_form: "未然形-一般",
+    kana: "コ", kana_base: "クル", accent: 1,
+  });
+  assert.equal(inflectedLabel([kuru, nai()]), "こない[1]");
+
+  const taisuru = tok("対し", "動詞", {
+    lemma: "対する", c_type: "サ行変格", c_form: "連用形-一般",
+    kana: "タイシ", kana_base: "タイスル", accent: 3,
+  });
+  assert.equal(inflectedLabel([taisuru]), "たいし[1]");
+  assert.equal(inflectedLabel([taisuru, te()]), "たいして[1]");
+  assert.equal(inflectedLabel([taisuru, ta()]), "たいした[1]");
+  assert.equal(inflectedLabel([taisuru, tara()]), "たいしたら[1]");
+
+  const aisuru = tok("愛し", "動詞", {
+    lemma: "愛する", c_type: "サ行変格", c_form: "連用形-一般",
+    kana: "アイシ", kana_base: "アイスル", accent: 3,
+  });
+  assert.equal(inflectedLabel([aisuru]), "あいし[1]");
+  assert.equal(inflectedLabel([aisuru, te()]), "あいして[1]");
+
+  const kaette = tok("帰っ", "動詞", {
+    lemma: "帰る", c_type: "五段-ラ行", c_form: "連用形-促音便",
+    kana: "カエッ", kana_base: "カエル", accent: 1,
+  });
+  assert.equal(inflectedLabel([kaette, te()]), "かえって[1]");
+
+  const kansuru = tok("関し", "動詞", {
+    lemma: "関する", c_type: "サ行変格", c_form: "連用形-一般",
+    kana: "カンシ", kana_base: "カンスル", accent: 3,
+  });
+  assert.equal(inflectedLabel([kansuru, te()]), "かんして[1]");
+
+  const zokusuru = tok("属し", "動詞", {
+    lemma: "属する", c_type: "サ行変格", c_form: "連用形-一般",
+    kana: "ゾクシ", kana_base: "ゾクスル", accent: 3,
+  });
+  assert.equal(inflectedLabel([zokusuru, te()]), "ぞくして[2]");
+});
+
+test("inflected capsule uses the te-form for ている", () => {
+  const segs = [
+    tok("食べ", "動詞", {
+      lemma: "食べる", c_type: "下一段-バ行", c_form: "連用形-一般",
+      kana: "タベ", kana_base: "タベル", accent: 2,
+    }),
+    tok("て", "助詞", { pos2: "接続助詞", kana: "テ" }),
+    tok("いる", "動詞", {
+      lemma: "いる", pos2: "非自立可能", c_type: "上一段-ア行",
+      c_form: "終止形-一般", kana: "イル", kana_base: "イル", accent: 0,
+    }),
+  ];
+  assert.equal(inflectedLabel(segs), "たべて[1]　いる[0]");
+});
+
+test("pitch units split after particles and repeat identical accents", () => {
+  const you = tok("よう", "形状詞", {
+    pos2: "助動詞語幹", kana: "ヨウ", accent: 1,
+  });
+  const ni = tok("に", "助動詞", {
+    c_type: "助動詞-ダ", c_form: "連用形-ニ", kana: "ニ",
+  });
+  const nara = tok("なら", "動詞", {
+    lemma: "なる", pos2: "非自立可能", c_type: "五段-ラ行",
+    c_form: "未然形-一般", kana: "ナラ", kana_base: "ナル", accent: 1,
+  });
+  const nai = tok("ない", "助動詞", {
+    c_type: "助動詞-ナイ", c_form: "終止形-一般", kana: "ナイ",
+  });
+  const natt = tok("なっ", "動詞", {
+    lemma: "なる", pos2: "非自立可能", c_type: "五段-ラ行",
+    c_form: "連用形-促音便", kana: "ナッ", kana_base: "ナル", accent: 1,
+  });
+  const te = tok("て", "助詞", { pos2: "接続助詞", kana: "テ" });
+  const iru = tok("いる", "動詞", {
+    lemma: "いる", pos2: "非自立可能", c_type: "上一段-ア行",
+    c_form: "終止形-一般", kana: "イル", kana_base: "イル", accent: 0,
+  });
+
+  assert.equal(inflectedLabel([you, ni, nara, nai]),
+    "ように[1]　ならない[2]");
+  assert.equal(inflectedLabel([natt, te, iru]), "なって[1]　いる[0]");
+  assert.equal(inflectedLabel([you, ni, natt, te, iru]),
+    "ように[1]　なって[1]　いる[0]");
+
+  const neko = tok("猫", "名詞", {
+    pos2: "普通名詞", kana: "ネコ", accent: 1,
+  });
+  const wo = tok("を", "助詞", { pos2: "格助詞", kana: "ヲ" });
+  assert.equal(inflectedLabel([neko, wo, neko, wo]),
+    "ねこを[1]　ねこを[1]");
+  const units = P.buildPitchUnits([neko, wo, neko, wo])
+    .filter((u) => u.kind === "pitch");
+  assert.equal(units.length, 2);
+  assert.equal(units[0].tokens.map((t) => t.surface).join(""), "猫を");
+  assert.equal(units[1].tokens.map((t) => t.surface).join(""), "猫を");
+
+  const kore = tok("これ", "代名詞", { kana: "コレ", accent: 0 });
+  const wa = tok("は", "助詞", { pos2: "係助詞", kana: "ハ" });
+  const pen = tok("ペン", "名詞", { pos2: "普通名詞", kana: "ペン", accent: 1 });
+  const desu = tok("です", "助動詞", {
+    c_type: "助動詞-デス", c_form: "終止形-一般", kana: "デス",
+  });
+  assert.equal(inflectedLabel([kore, wa, pen, desu]),
+    "これは[0]　ぺんです[1]");
+});
+
+test("known heiban units show [0]; unknown accents omit the bracket", () => {
+  const gakko = tok("学校", "名詞", {
+    pos2: "普通名詞", kana: "ガッコウ", accent: 0,
+  });
+  const ni = tok("に", "助詞", { pos2: "格助詞", kana: "ニ" });
+  assert.equal(inflectedLabel([gakko, ni]), "がっこうに[0]");
+  assert.equal(P.labelText(P.labelParts([gakko])), "がっこう[0]");
+  assert.equal(
+    P.inflectedSegments([gakko, ni]).find((s) => s.content).accent,
+    "0"
+  );
+
+  const iru = tok("いる", "動詞", {
+    lemma: "いる", pos2: "非自立可能", c_type: "上一段-ア行",
+    c_form: "終止形-一般", kana: "イル", kana_base: "イル", accent: 0,
+  });
+  assert.equal(inflectedLabel([iru]), "いる[0]");
+  assert.equal(
+    P.inflectedSegments([iru]).find((s) => s.content).accent,
+    "0"
+  );
+
+  const unknown = tok("謎", "名詞", {
+    pos2: "普通名詞", kana: "ナゾ", accent: null,
+  });
+  assert.equal(inflectedLabel([unknown]), "なぞ");
+  assert.equal(P.labelText(P.labelParts([unknown])), "なぞ");
+  assert.equal(
+    P.inflectedSegments([unknown]).find((s) => s.content).accent,
+    null
+  );
+});
+
+test("punctuation is a non-clickable connector and is merged", () => {
+  const morphemes = [
+    tok("猫", "名詞", { pos2: "普通名詞", kana: "ネコ", accent: 1 }),
+    tok("が", "助詞", { pos2: "格助詞", kana: "ガ" }),
+    tok("、", "補助記号", { pos2: "読点" }),
+    tok("好き", "形状詞", { pos2: "一般", kana: "スキ", accent: 2 }),
+    tok("。", "補助記号", { pos2: "句点" }),
+    tok("「", "補助記号", { pos2: "括弧開" }),
+  ];
+  const segs = P.inflectedSegments(morphemes);
+  const punct = segs.filter((s) => s.punct);
+  assert.deepEqual(punct.map((s) => s.surface), ["、", "。「"]);
+  assert.equal(punct[0].content, false);
+  assert.equal(punct[0].reading, "");
+  assert.equal(inflectedLabel(morphemes), "ねこが[1]　すき[2]");
+  assert.equal(P.labelText(P.labelParts(morphemes)), "ねこ[1]　すき[2]");
+  const lemmaSegs = P.tokenSegments(morphemes);
+  assert.deepEqual(lemmaSegs.filter((s) => s.punct).map((s) => s.surface),
+    ["、", "。「"]);
+});

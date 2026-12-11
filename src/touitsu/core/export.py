@@ -27,6 +27,7 @@ from .text import html_to_text
 MAX_ITEMS = 500
 MAX_DEFINITION_CHARS = 12000
 MAX_TOTAL_AUDIO_BYTES = 50 * 1024 * 1024
+MAX_AUDIO_PER_ENTRY = 12
 _AUDIO_REF_RE = re.compile(
     r"""(?:sound://|<(?:audio|source)\b[^>]*?\bsrc=["'])([^"'\s>]+)""",
     re.I,
@@ -117,7 +118,10 @@ def _entry_html(d: dict, key: str) -> str:
     parts = reader.get_html(key)
     if not parts:
         raise ValueError(f"词条不存在：{key}")
-    return "<hr>".join(parts)
+    # The card iframe resolves @@@LINK aliases while rendering; the export
+    # used to write the raw redirect line into the Definition field. Follow
+    # the same alias chain here (and for every part of a multi-entry record).
+    return "<hr>".join(lookup._resolve_link(reader, part) for part in parts)
 
 
 def _csv_bytes(rows: list[dict]) -> bytes:
@@ -170,29 +174,38 @@ def anki_export(
             missing.append(f"{did}:{key}")
             continue
         html = _entry_html(d, key)
-        audio = ""
+        audio_tags: list[str] = []
         if include_audio:
-            match = _AUDIO_REF_RE.search(html)
-            if match:
+            seen_resources: set[str] = set()
+            for match in _AUDIO_REF_RE.finditer(html):
+                if len(audio_tags) >= MAX_AUDIO_PER_ENTRY:
+                    break
                 resource_name = _normalize_resource_name(match.group(1))
+                if not resource_name or resource_name in seen_resources:
+                    continue
+                seen_resources.add(resource_name)
                 data = _find_audio(d, resource_name)
-                if data and total_audio + len(data) <= MAX_TOTAL_AUDIO_BYTES:
-                    name = _audio_name(did, resource_name)
-                    media[name] = data
-                    total_audio += len(data)
-                    audio_count += 1
-                    audio = f"[sound:{name}]"
+                if not data or total_audio + len(data) > MAX_TOTAL_AUDIO_BYTES:
+                    continue
+                name = _audio_name(did, resource_name)
+                media[name] = data
+                total_audio += len(data)
+                audio_count += 1
+                audio_tags.append(f"[sound:{name}]")
         rows.append({
             "Word": key,
             "Reading": _reading_for(d, key, index_dir),
             "Definition": html_to_text(html, max_chars=MAX_DEFINITION_CHARS),
             "Dictionary": d.get("name", ""),
             "Tags": " ".join(d.get("tags") or []),
-            "Audio": audio,
+            "Audio": " ".join(audio_tags),
         })
 
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    if not include_audio:
+    if not include_audio or not media:
+        # The settings hint promises CSV when the selected entries have no
+        # playable media. Returning a ZIP with an empty media/ folder made the
+        # result look broken.
         return {
             "content": _csv_bytes(rows),
             "filename": f"touitsu-anki-{stamp}.csv",
