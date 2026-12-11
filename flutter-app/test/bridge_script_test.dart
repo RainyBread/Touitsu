@@ -15,6 +15,9 @@ void main() {
     expect(document, contains('-webkit-user-select:none'));
     expect(document, contains('__touitsuClearSelection'));
     expect(document, contains('rangeBetween'));
+    expect(document, contains('characterRangeAtPoint'));
+    expect(document, contains('},100);'));
+    expect(document, contains('touitsu-selecting'));
     expect(document, contains('data-touitsu-selection'));
     expect(document, contains('contextmenu'));
     expect(document.contains('selectionchange'), isFalse);

@@ -164,8 +164,8 @@ notes: UI smoke covered setup/settings/manage multi-select/dict detail/search su
 ### 2026-12-11 Android 移植回归记录
 
 - 自动化：`flutter analyze` 无问题；`flutter test --concurrency=1` 85 passed / 1 skipped（MeCab 宿主 native 跳过）；新增维护队列顺序/异常释放、桥接脚本静态检查、2500+ key 读音流式写入、双词典收录度累加、自定义标签显示、开关关闭态对比度测试。
-- 无头 Edge（Chromium 触控模拟）：词条内横向拖动产生自绘选区（原生 `getSelection` 为空），松手立即上报 `selection` 文本/矩形；双指触控不产生选区；`__touitsuClearSelection` 清除覆盖层。
-- 代码级修复：键索引/正文/读音/收录度/今日词单串行维护；正文构建改为从 key 索引流式读取 span，不再二次加载整本 key 段；读音索引用临时库原子替换；收录度改为 SQLite 流式聚合；`auto` 查询时高级控制台可展开；标签切换按卡片 key 重建并 reload WebView；侧边索引按键后多次校正异步 WebView 高度。
+- 无头 Edge（Chromium 触控模拟）：按住 100ms 后自绘选区立即出现并锁定页面；跨行拖到第二段首字后，松手上报的文本同时包含起点「猫」与终点「辞」，原生 `getSelection` 为空；双指触控不产生选区；快速滑动不产生选区；`__touitsuClearSelection` 清除覆盖层和锁定类。
+- 代码级修复：键索引/正文/读音/收录度/今日词单串行维护；正文构建改为从 key 索引流式读取 span，不再二次加载整本 key 段；读音索引用临时库原子替换；收录度改为 SQLite 流式聚合；`auto` 查询时高级控制台可展开；标签切换按卡片 key 重建并 reload WebView；侧边索引在 `ScrollMetricsNotification` 期间持续对齐目标。三端图标统一由 `IconDesign.jpg` 生成（Web/Windows、Edge、Android adaptive/legacy）。
 - 未验收：真机 Android WebView 的多指/IME/音频与 APK 构建（本轮 `flutter build apk --debug` 在 Gradle 阶段超时，未拿到新 APK）。
 
 ### 2026-11-27 补充基线

@@ -88,20 +88,22 @@ String _bridgeJs() {
   }
   window.__touitsuMeasure = measure;
   // Android's own selection requires a long press and then fiddly handles.
-  // Replace it with a drag selection: the caret at touch-down is the anchor,
-  // the caret under the moving finger is the focus, and the range between them
-  // is highlighted by a fixed overlay. Releasing reports immediately.
+  // Replace it with a held-touch selection: after 100ms without a scroll
+  // gesture the page is locked, the character under the finger is the anchor,
+  // and every move extends an inclusive character range to the finger. The
+  // overlay is the live selection; releasing reports it immediately.
   var selStyle=document.createElement('style');
   selStyle.textContent=
     'html,body{-webkit-user-select:none!important;user-select:none!important;'+
     '-webkit-touch-callout:none!important;touch-action:pan-y!important}'+
+    'body.touitsu-selecting{touch-action:none!important;overflow:hidden!important}'+
     'input,textarea,[contenteditable="true"]{-webkit-user-select:text!important;'+
     'user-select:text!important}';
   (document.head||document.documentElement).appendChild(selStyle);
 
-  var selOrigin=null, selStart=null, selRange=null, selActive=false;
+  var selStart=null, selRange=null, selActive=false;
   var selScrolling=false, selMulti=false, selStartX=0, selStartY=0;
-  var selOverlay=null;
+  var selTimer=0, selOverlay=null;
 
   function clearSelectionOverlay(){
     if(selOverlay&&selOverlay.parentNode) selOverlay.parentNode.removeChild(selOverlay);
@@ -130,6 +132,75 @@ String _bridgeJs() {
         }
       }
       return range;
+    }catch(e){return null;}
+  }
+  function characterRangeAtPoint(node,index,x,y){
+    var data=node.data||'';
+    if(!data.length) return null;
+    var center=Math.min(Math.max(index,0),data.length-1);
+    var lo=Math.max(0,center-3);
+    var hi=Math.min(data.length-1,center+3);
+    var best=null,bestDist=1e9;
+    for(var i=lo;i<=hi;i++){
+      var r=document.createRange();
+      r.setStart(node,i);
+      r.setEnd(node,Math.min(i+1,data.length));
+      var rect=r.getBoundingClientRect();
+      if(rect.width<=0||rect.height<=0) continue;
+      if(x>=rect.left-1&&x<=rect.right+1&&
+         y>=rect.top-1&&y<=rect.bottom+1){
+        return r;
+      }
+      var dx=x<rect.left?rect.left-x:(x>rect.right?x-rect.right:0);
+      var dy=y<rect.top?rect.top-y:(y>rect.bottom?y-rect.bottom:0);
+      var distance=dx*dx+dy*dy;
+      if(distance<bestDist){
+        bestDist=distance;
+        best=r;
+      }
+    }
+    return best;
+  }
+  // The Range API represents a caret *between* characters. This returns the
+  // one-character range under the finger, so a selection over two endpoint
+  // characters is closed (both are included) rather than ending between them.
+  function charRangeAt(x,y){
+    var caret=rangeAt(x,y);
+    if(!caret) return null;
+    var node=caret.startContainer;
+    if(node.nodeType===3){
+      return characterRangeAtPoint(node,caret.startOffset,x,y);
+    }
+    try{
+      var hit=document.elementFromPoint?document.elementFromPoint(x,y):null;
+      var host=hit||(node.nodeType===1?node:node.parentElement);
+      if(!host) return null;
+      var walker=document.createTreeWalker(host,NodeFilter.SHOW_TEXT,null);
+      var best=null,bestDist=1e9;
+      while(walker.nextNode()){
+        var text=walker.currentNode;
+        var data=text.data||'';
+        if(!data) continue;
+        for(var i=0;i<data.length;i++){
+          var r=document.createRange();
+          r.setStart(text,i);
+          r.setEnd(text,Math.min(i+1,data.length));
+          var rect=r.getBoundingClientRect();
+          if(rect.width<=0||rect.height<=0) continue;
+          if(x>=rect.left-1&&x<=rect.right+1&&
+             y>=rect.top-1&&y<=rect.bottom+1){
+            return r;
+          }
+          var dx=x<rect.left?rect.left-x:(x>rect.right?x-rect.right:0);
+          var dy=y<rect.top?rect.top-y:(y>rect.bottom?y-rect.bottom:0);
+          var distance=dx*dx+dy*dy;
+          if(distance<bestDist){
+            bestDist=distance;
+            best=r;
+          }
+        }
+      }
+      return best;
     }catch(e){return null;}
   }
   function rangeBetween(a,b){
@@ -179,13 +250,38 @@ String _bridgeJs() {
       box.appendChild(mark);
     }
   }
+  function setSelecting(on){
+    if(!document.body) return;
+    if(on) document.body.classList.add('touitsu-selecting');
+    else document.body.classList.remove('touitsu-selecting');
+  }
   function clearSelectionState(){
-    selOrigin=null;selStart=null;selRange=null;
+    if(selTimer){clearTimeout(selTimer);selTimer=0;}
+    selStart=null;selRange=null;
     selActive=false;selScrolling=false;
+    setSelecting(false);
     clearSelectionOverlay();
   }
   function abortSelection(){
     clearSelectionState();
+  }
+  function startSelectionAt(x,y){
+    var anchor=charRangeAt(x,y);
+    if(!anchor) return false;
+    selActive=true;
+    selStart=anchor;
+    selRange=anchor;
+    setSelecting(true);
+    paintRange(anchor);
+    return true;
+  }
+  function armSelectionTimer(){
+    if(selTimer) clearTimeout(selTimer);
+    selTimer=setTimeout(function(){
+      selTimer=0;
+      if(selMulti||selActive) return;
+      if(!startSelectionAt(selStartX,selStartY)) selScrolling=true;
+    },100);
   }
   function reportRange(range){
     var text=String(range).replace(/\s+/g,' ').trim();
@@ -223,7 +319,9 @@ String _bridgeJs() {
     var t=e.touches[0];
     selStartX=t.clientX;
     selStartY=t.clientY;
-    selOrigin=rangeAt(selStartX,selStartY);
+    // A quick flick must remain a scroll. Holding still for 100ms commits to
+    // selection and locks the page; movement before then cancels the timer.
+    armSelectionTimer();
   }, {passive:true});
 
   document.addEventListener('touchmove', function(e){
@@ -238,23 +336,15 @@ String _bridgeJs() {
     var dx=t.clientX-selStartX;
     var dy=t.clientY-selStartY;
     if(!selActive){
-      // Vertical drags stay scrolling. A horizontal drag starts selection so
-      // the user does not need a long press; once started it can continue in
-      // any direction across lines.
-      if(Math.abs(dy)>10&&Math.abs(dy)>=Math.abs(dx)){
+      if(Math.abs(dx)>10||Math.abs(dy)>10){
+        if(selTimer){clearTimeout(selTimer);selTimer=0;}
         selScrolling=true;
-        return;
       }
-      if(Math.abs(dx)<=10) return;
-      if(!selOrigin){
-        selScrolling=true;
-        return;
-      }
-      selActive=true;
-      selStart=selOrigin;
+      return;
     }
+    // Locked: the page must not pan while the finger extends the selection.
     if(e.cancelable) e.preventDefault();
-    var focus=rangeAt(t.clientX,t.clientY);
+    var focus=charRangeAt(t.clientX,t.clientY);
     var range=rangeBetween(selStart,focus);
     if(!range) return;
     selRange=range;
@@ -266,6 +356,7 @@ String _bridgeJs() {
       if(e.touches.length===0) selMulti=false;
       return;
     }
+    if(selTimer){clearTimeout(selTimer);selTimer=0;}
     if(e.touches.length>0){
       abortSelection();
       return;
@@ -274,9 +365,9 @@ String _bridgeJs() {
     var hadSelection=selActive;
     selActive=false;
     selStart=null;
-    selOrigin=null;
     selScrolling=false;
     selRange=null;
+    setSelecting(false);
     if(hadSelection&&finished){
       if(e.cancelable) e.preventDefault();
       // Immediate: waiting for a timer here made the bubbles feel detached

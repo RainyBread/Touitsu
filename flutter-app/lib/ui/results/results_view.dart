@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart' hide SearchController;
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:provider/provider.dart';
 
 import '../../core/models/dictionary.dart';
@@ -24,8 +27,18 @@ class _ResultsViewState extends State<ResultsView> {
   bool _allCollapsed = false;
   int _foldEpoch = 0;
 
+  /// Keep the side-index target pinned while lazy WebViews above/below report
+  /// their real heights. Without this, the first jump lands correctly and then
+  /// the target drifts as earlier cards expand.
+  String? _pinnedWord;
+  Timer? _pinIdleTimer;
+  bool _jumping = false;
+  bool _realigning = false;
+  List<String> _currentWords = const [];
+
   @override
   void dispose() {
+    _pinIdleTimer?.cancel();
     _clusterScroll.dispose();
     super.dispose();
   }
@@ -35,6 +48,77 @@ class _ResultsViewState extends State<ResultsView> {
       _allCollapsed = !_allCollapsed;
       _foldEpoch++;
     });
+  }
+
+  Future<void> _jumpToWord(String word) async {
+    _pinIdleTimer?.cancel();
+    _pinnedWord = word;
+    _jumping = true;
+    try {
+      await _jumpToCluster(
+        word: word,
+        words: _currentWords,
+        clusterKeys: _clusterKeys,
+        controller: _clusterScroll,
+      );
+    } finally {
+      _jumping = false;
+    }
+    if (!mounted) return;
+    _armPinIdle();
+    _realignPinned();
+  }
+
+  void _armPinIdle() {
+    _pinIdleTimer?.cancel();
+    _pinIdleTimer = Timer(const Duration(seconds: 8), () {
+      _pinnedWord = null;
+    });
+  }
+
+  void _cancelPin() {
+    _pinnedWord = null;
+    _pinIdleTimer?.cancel();
+  }
+
+  bool _onScrollNotification(ScrollNotification notification) {
+    if (notification is ScrollStartNotification &&
+        notification.dragDetails != null) {
+      _cancelPin();
+    } else if (notification is UserScrollNotification &&
+        notification.direction != ScrollDirection.idle) {
+      _cancelPin();
+    }
+    return false;
+  }
+
+  bool _onScrollMetricsNotification(ScrollMetricsNotification notification) {
+    if (_pinnedWord != null) {
+      // Content height changed without a scroll: re-align after layout.
+      _armPinIdle();
+      if (!_jumping) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _realignPinned());
+      }
+    }
+    return false;
+  }
+
+  void _realignPinned() {
+    final word = _pinnedWord;
+    if (word == null || _jumping || _realigning) return;
+    if (!mounted || !_clusterScroll.hasClients) return;
+    final target = _clusterKeys[word]?.currentContext;
+    if (target == null || !target.mounted) return;
+    _realigning = true;
+    unawaited(
+      Scrollable.ensureVisible(
+        target,
+        duration: Duration.zero,
+        alignment: 0.02,
+      ).whenComplete(() {
+        _realigning = false;
+      }),
+    );
   }
 
   @override
@@ -64,6 +148,7 @@ class _ResultsViewState extends State<ResultsView> {
     for (final entry in response.results) {
       if (!words.contains(entry.key)) words.add(entry.key);
     }
+    _currentWords = words;
     _clusterKeys.removeWhere((key, _) => !words.contains(key));
     return _ClusterView(
       response: response,
@@ -75,6 +160,9 @@ class _ResultsViewState extends State<ResultsView> {
       collapsed: _allCollapsed,
       foldEpoch: _foldEpoch,
       onToggleFold: _toggleFoldAll,
+      onJump: _jumpToWord,
+      onScrollNotification: _onScrollNotification,
+      onScrollMetricsNotification: _onScrollMetricsNotification,
     );
   }
 }
@@ -113,6 +201,9 @@ class _ClusterView extends StatelessWidget {
     required this.collapsed,
     required this.foldEpoch,
     required this.onToggleFold,
+    required this.onJump,
+    required this.onScrollNotification,
+    required this.onScrollMetricsNotification,
   });
 
   final LookupResponse response;
@@ -124,6 +215,9 @@ class _ClusterView extends StatelessWidget {
   final bool collapsed;
   final int foldEpoch;
   final VoidCallback onToggleFold;
+  final ValueChanged<String> onJump;
+  final bool Function(ScrollNotification) onScrollNotification;
+  final bool Function(ScrollMetricsNotification) onScrollMetricsNotification;
 
   @override
   Widget build(BuildContext context) {
@@ -133,71 +227,80 @@ class _ClusterView extends StatelessWidget {
     }
     final showIndex = clusters.length >= 2;
     final sideIndexCollapsed = app.ui.sideIndexCollapsed;
-    final list = ListView(
-      controller: scrollController,
-      padding: EdgeInsets.fromLTRB(16, 8, showIndex ? 52 : 16, 96),
-      children: [
-        if (response.results.isNotEmpty) ...[
-          _FoldBar(collapsed: collapsed, onToggle: onToggleFold),
-          PitchStrip(app: app, query: response.usedQuery),
-        ],
-        for (final cluster in clusters.entries)
-          KeyedSubtree(
-            key: clusterKeys.putIfAbsent(cluster.key, GlobalKey.new),
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: 18),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _ClusterHead(
-                    word: cluster.key,
-                    count: cluster.value.length,
-                    dictionaries: {
-                      for (final entry in cluster.value) entry.dictId,
-                    }.length,
-                  ),
-                  const SizedBox(height: 8),
-                  LayoutBuilder(
-                    builder: (context, constraints) {
-                      final columns = constraints.maxWidth >= 1100
-                          ? 3
-                          : constraints.maxWidth >= 720
-                          ? 2
-                          : 1;
-                      const gap = 12.0;
-                      final width =
-                          (constraints.maxWidth - gap * (columns - 1)) /
-                          columns;
-                      return Wrap(
-                        spacing: gap,
-                        runSpacing: gap,
-                        crossAxisAlignment: WrapCrossAlignment.start,
-                        children: [
-                          for (final entry in cluster.value)
-                            SizedBox(
-                              width: width,
-                              child: DictionaryCard(
-                                key: ValueKey(
-                                  '${entry.dictId}\u0000${entry.key}',
+    final list = NotificationListener<ScrollMetricsNotification>(
+      onNotification: onScrollMetricsNotification,
+      child: NotificationListener<ScrollNotification>(
+        onNotification: onScrollNotification,
+        child: ListView(
+          controller: scrollController,
+          padding: EdgeInsets.fromLTRB(16, 8, showIndex ? 52 : 16, 96),
+          children: [
+            if (response.results.isNotEmpty) ...[
+              _FoldBar(collapsed: collapsed, onToggle: onToggleFold),
+              PitchStrip(app: app, query: response.usedQuery),
+            ],
+            for (final cluster in clusters.entries)
+              KeyedSubtree(
+                key: clusterKeys.putIfAbsent(cluster.key, GlobalKey.new),
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 18),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _ClusterHead(
+                        word: cluster.key,
+                        count: cluster.value.length,
+                        dictionaries: {
+                          for (final entry in cluster.value) entry.dictId,
+                        }.length,
+                      ),
+                      const SizedBox(height: 8),
+                      LayoutBuilder(
+                        builder: (context, constraints) {
+                          final columns = constraints.maxWidth >= 1100
+                              ? 3
+                              : constraints.maxWidth >= 720
+                              ? 2
+                              : 1;
+                          const gap = 12.0;
+                          final width =
+                              (constraints.maxWidth - gap * (columns - 1)) /
+                              columns;
+                          return Wrap(
+                            spacing: gap,
+                            runSpacing: gap,
+                            crossAxisAlignment: WrapCrossAlignment.start,
+                            children: [
+                              for (final entry in cluster.value)
+                                SizedBox(
+                                  width: width,
+                                  child: DictionaryCard(
+                                    key: ValueKey(
+                                      '${entry.dictId}\u0000${entry.key}',
+                                    ),
+                                    entry: entry,
+                                    dictionary: _findDictionary(
+                                      app,
+                                      entry.dictId,
+                                    ),
+                                    app: app,
+                                    search: search,
+                                    selection: selection,
+                                    collapsed: collapsed,
+                                    foldEpoch: foldEpoch,
+                                  ),
                                 ),
-                                entry: entry,
-                                dictionary: _findDictionary(app, entry.dictId),
-                                app: app,
-                                search: search,
-                                selection: selection,
-                                collapsed: collapsed,
-                                foldEpoch: foldEpoch,
-                              ),
-                            ),
-                        ],
-                      );
-                    },
+                            ],
+                          );
+                        },
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
-            ),
-          ),
-      ],
+          ],
+        ),
+      ),
     );
     if (!showIndex) return list;
     return Stack(
@@ -211,6 +314,7 @@ class _ClusterView extends StatelessWidget {
             clusterKeys: clusterKeys,
             scrollController: scrollController,
             collapsed: sideIndexCollapsed,
+            onJump: onJump,
             onToggle: () {
               app.updateUi(
                 app.ui.copyWith(sideIndexCollapsed: !sideIndexCollapsed),
@@ -229,6 +333,7 @@ class _SideIndex extends StatelessWidget {
     required this.clusterKeys,
     required this.scrollController,
     required this.collapsed,
+    required this.onJump,
     required this.onToggle,
   });
 
@@ -236,6 +341,7 @@ class _SideIndex extends StatelessWidget {
   final Map<String, GlobalKey> clusterKeys;
   final ScrollController scrollController;
   final bool collapsed;
+  final ValueChanged<String> onJump;
   final VoidCallback onToggle;
 
   @override
@@ -290,12 +396,7 @@ class _SideIndex extends StatelessWidget {
                 children: [
                   for (final word in words)
                     InkWell(
-                      onTap: () => _jumpToCluster(
-                        word: word,
-                        words: words,
-                        clusterKeys: clusterKeys,
-                        controller: scrollController,
-                      ),
+                      onTap: () => onJump(word),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 10,
@@ -390,28 +491,6 @@ Future<void> _jumpToCluster({
       duration: const Duration(milliseconds: 260),
       alignment: 0.02,
     );
-    if (!controller.hasClients) return;
-    var settledOffset = controller.offset;
-    // WebViews above the target report their real height asynchronously
-    // (measure at load, 300ms and 1200ms). Those height changes move the
-    // cluster after the first ensureVisible. Re-align only while the user has
-    // not taken over scrolling; otherwise the jump appears to land short.
-    for (final delay in const [
-      Duration(milliseconds: 260),
-      Duration(milliseconds: 850),
-      Duration(milliseconds: 1500),
-    ]) {
-      await Future<void>.delayed(delay);
-      if (!target.mounted || !controller.hasClients) return;
-      if ((controller.offset - settledOffset).abs() > 2) return;
-      await Scrollable.ensureVisible(
-        target,
-        duration: const Duration(milliseconds: 100),
-        alignment: 0.02,
-      );
-      if (!controller.hasClients) return;
-      settledOffset = controller.offset;
-    }
   }
 }
 
