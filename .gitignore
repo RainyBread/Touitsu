@@ -9,6 +9,6 @@ __pycache__/
 /edge-plugin/node_modules/
 /edge-plugin/dist/
 /edge-plugin/.cache/
-/edge-plugin/*.zip/
+/edge-plugin/*.zip
 /dictPartition/
 
