@@ -1,0 +1,721 @@
+<!DOCTYPE html>
+<html lang="zh-Hans" data-style="editorial" data-theme="light">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Touitsu 統一辞書 — UI/UX 视觉设计可交互原型</title>
+<style>
+/* ==========================================================================
+   Touitsu Design System Prototype — 3 Visual Directions × Light/Dark Themes
+   Zero-dependency CSS Custom Properties, 100% compatible with web/tokens.css
+   ========================================================================== */
+
+:root {
+  /* Typography */
+  --font-ui: "Noto Sans SC", "Microsoft YaHei UI", system-ui, -apple-system, sans-serif;
+  --font-ja: "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Noto Sans JP", "Meiryo", sans-serif;
+  --font-ja-serif: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", Georgia, serif;
+  --font-mono: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+
+  /* Type Scale */
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 14px;
+  --text-md: 15px;
+  --text-lg: 18px;
+  --text-xl: 22px;
+  --text-2xl: 28px;
+
+  /* Spacing (4px grid) */
+  --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px;
+  --s-5: 20px; --s-6: 24px; --s-8: 32px; --s-10: 40px;
+
+  /* Motion */
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --dur-fast: 120ms;
+  --dur-base: 180ms;
+
+  /* Z-index */
+  --z-sticky: 100; --z-pop: 200; --z-modal: 300;
+}
+
+/* ---------- DIRECTION A: Japanese Editorial (Recommended) ---------- */
+[data-style="editorial"][data-theme="light"] {
+  --bg-page: #F9F8F5;        /* 和纸暖白 */
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #F2F0EA;
+  --bg-hover: #EAE7DF;
+  --bg-selected: #E8EFFB;
+  --text-primary: #1C1B19;   /* 墨黑 */
+  --text-secondary: #5A5751;
+  --text-muted: #8A867E;
+  --border-subtle: #E6E3DC;
+  --border-strong: #CFCBC1;
+  --brand: #2B59C3;          /* 绀青 / 靛蓝 */
+  --brand-hover: #2147A0;
+  --brand-soft: #EDF2FC;
+  --accent-pitch: #C43B3B;   /* 朱红音调核 */
+  --accent-inflect: #B86E00; /* 琥珀活用标 */
+  --state-ok: #267A52;
+  --radius-sm: 3px; --radius-md: 6px; --radius-lg: 8px;
+  --shadow-pop: 0 6px 20px rgba(28, 27, 25, 0.08), 0 1px 3px rgba(28, 27, 25, 0.06);
+  --headword-font: var(--font-ja-serif);
+  --card-border-style: 1px solid var(--border-subtle);
+  --cluster-stripe: 3px solid var(--brand);
+}
+[data-style="editorial"][data-theme="dark"] {
+  --bg-page: #141311;        /* 墨夜底 */
+  --bg-surface: #1C1B18;
+  --bg-subtle: #24221E;
+  --bg-hover: #2D2B26;
+  --bg-selected: #1E2C47;
+  --text-primary: #EDEBE6;
+  --text-secondary: #A6A198;
+  --text-muted: #757068;
+  --border-subtle: #2C2A25;
+  --border-strong: #3E3B34;
+  --brand: #6B94F2;
+  --brand-hover: #83A6F5;
+  --brand-soft: #1B253A;
+  --accent-pitch: #EF6C6C;
+  --accent-inflect: #E5A445;
+  --state-ok: #4CC38A;
+  --radius-sm: 3px; --radius-md: 6px; --radius-lg: 8px;
+  --shadow-pop: 0 10px 28px rgba(0, 0, 0, 0.45), 0 0 0 1px var(--border-strong);
+  --headword-font: var(--font-ja-serif);
+  --card-border-style: 1px solid var(--border-subtle);
+  --cluster-stripe: 3px solid var(--brand);
+}
+
+/* ---------- DIRECTION B: Modern Knowledge Workspace ---------- */
+[data-style="workspace"][data-theme="light"] {
+  --bg-page: #F5F7FA;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #EDF1F6;
+  --bg-hover: #E3E9F1;
+  --bg-selected: #E5EEFF;
+  --text-primary: #151922;
+  --text-secondary: #4E586B;
+  --text-muted: #828DA1;
+  --border-subtle: #E1E6EE;
+  --border-strong: #C5CFDE;
+  --brand: #2F6FED;
+  --brand-hover: #2159CC;
+  --brand-soft: #EAF1FE;
+  --accent-pitch: #D13438;
+  --accent-inflect: #C27400;
+  --state-ok: #1E8E5A;
+  --radius-sm: 6px; --radius-md: 10px; --radius-lg: 12px;
+  --shadow-pop: 0 10px 24px rgba(21, 25, 34, 0.10), 0 2px 6px rgba(21, 25, 34, 0.05);
+  --headword-font: var(--font-ja);
+  --card-border-style: 1px solid var(--border-subtle);
+  --cluster-stripe: 4px solid var(--brand);
+}
+[data-style="workspace"][data-theme="dark"] {
+  --bg-page: #111418;
+  --bg-surface: #1A1F26;
+  --bg-subtle: #222933;
+  --bg-hover: #2A3240;
+  --bg-selected: #1C2E4F;
+  --text-primary: #F2F4F7;
+  --text-secondary: #A6B0BF;
+  --text-muted: #6F7A8C;
+  --border-subtle: #28303D;
+  --border-strong: #394456;
+  --brand: #5B8CFF;
+  --brand-hover: #76A0FF;
+  --brand-soft: #1B2A47;
+  --accent-pitch: #F06D6D;
+  --accent-inflect: #E5A445;
+  --state-ok: #4CC38A;
+  --radius-sm: 6px; --radius-md: 10px; --radius-lg: 12px;
+  --shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.5), 0 0 0 1px var(--border-strong);
+  --headword-font: var(--font-ja);
+  --card-border-style: 1px solid var(--border-subtle);
+  --cluster-stripe: 4px solid var(--brand);
+}
+
+/* ---------- DIRECTION C: Quiet Technical Minimalism ---------- */
+[data-style="minimal"][data-theme="light"] {
+  --bg-page: #FFFFFF;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #F4F5F6;
+  --bg-hover: #EAECEF;
+  --bg-selected: #EDF3FF;
+  --text-primary: #111111;
+  --text-secondary: #555555;
+  --text-muted: #888888;
+  --border-subtle: #E5E7EB;
+  --border-strong: #CBD0D8;
+  --brand: #1D4ED8;
+  --brand-hover: #1E40AF;
+  --brand-soft: #EFF6FF;
+  --accent-pitch: #DC2626;
+  --accent-inflect: #B45309;
+  --state-ok: #15803D;
+  --radius-sm: 2px; --radius-md: 4px; --radius-lg: 4px;
+  --shadow-pop: 0 4px 14px rgba(0, 0, 0, 0.08);
+  --headword-font: var(--font-ja);
+  --card-border-style: 1px solid var(--border-subtle);
+  --cluster-stripe: 2px solid var(--text-primary);
+}
+[data-style="minimal"][data-theme="dark"] {
+  --bg-page: #0D0E10;
+  --bg-surface: #131518;
+  --bg-subtle: #1B1E23;
+  --bg-hover: #242830;
+  --bg-selected: #172542;
+  --text-primary: #F3F4F6;
+  --text-secondary: #9CA3AF;
+  --text-muted: #6B7280;
+  --border-subtle: #23272F;
+  --border-strong: #373D49;
+  --brand: #60A5FA;
+  --brand-hover: #93C5FD;
+  --brand-soft: #172542;
+  --accent-pitch: #F87171;
+  --accent-inflect: #FBBF24;
+  --state-ok: #4ADE80;
+  --radius-sm: 2px; --radius-md: 4px; --radius-lg: 4px;
+  --shadow-pop: 0 8px 24px rgba(0, 0, 0, 0.55), 0 0 0 1px var(--border-strong);
+  --headword-font: var(--font-ja);
+  --card-border-style: 1px solid var(--border-subtle);
+  --cluster-stripe: 2px solid var(--text-primary);
+}
+
+/* ---------- Base Reset ---------- */
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg-page); color: var(--text-primary);
+  font-family: var(--font-ui); font-size: var(--text-base); line-height: 1.6;
+  transition: background var(--dur-base) var(--ease), color var(--dur-base) var(--ease);
+}
+button, input { font-family: inherit; font-size: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.ja { font-family: var(--font-ja); }
+.ja-serif { font-family: var(--headword-font); }
+.mono { font-family: var(--font-mono); }
+
+/* ---------- Prototype Switcher Bar ---------- */
+.proto-bar {
+  background: var(--bg-subtle); border-bottom: 1px solid var(--border-subtle);
+  padding: 6px 20px; display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; flex-wrap: wrap; font-size: var(--text-xs); color: var(--text-secondary);
+}
+.proto-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.proto-pill {
+  border: 1px solid var(--border-strong); background: var(--bg-surface);
+  padding: 3px 10px; border-radius: 999px; font-size: 12px; transition: all var(--dur-fast) var(--ease);
+}
+.proto-pill:hover { background: var(--bg-hover); }
+.proto-pill.active { background: var(--brand); color: #fff; border-color: var(--brand); }
+
+/* ---------- App Header ---------- */
+.app-header {
+  position: sticky; top: 0; z-index: var(--z-sticky);
+  height: 52px; padding: 0 24px;
+  background: var(--bg-page); border-bottom: 1px solid var(--border-subtle);
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+}
+.brand { display: flex; align-items: baseline; gap: 8px; }
+.brand-name { font-weight: 700; font-size: 16px; letter-spacing: -0.01em; }
+.brand-sub { font-family: var(--font-ja-serif); font-size: 13px; color: var(--text-muted); }
+.nav-tabs { display: flex; gap: 4px; height: 100%; }
+.nav-tab {
+  background: none; border: none; padding: 0 14px; height: 100%;
+  color: var(--text-secondary); font-weight: 500; position: relative;
+  transition: color var(--dur-fast) var(--ease);
+}
+.nav-tab:hover { color: var(--text-primary); }
+.nav-tab.active { color: var(--text-primary); }
+.nav-tab.active::after {
+  content: ""; position: absolute; left: 12px; right: 12px; bottom: 0;
+  height: 2px; background: var(--brand);
+}
+.header-actions { display: flex; align-items: center; gap: 6px; }
+.icon-btn {
+  height: 32px; padding: 0 10px; border-radius: var(--radius-md);
+  border: 1px solid transparent; background: transparent; color: var(--text-secondary);
+  display: inline-flex; align-items: center; gap: 6px; font-size: 13px;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+.icon-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+.kbd {
+  font-family: var(--font-mono); font-size: 11px; padding: 1px 5px;
+  border: 1px solid var(--border-strong); border-radius: 3px; color: var(--text-muted);
+}
+
+/* ---------- Main Container ---------- */
+.container { max-width: 1280px; margin: 0 auto; padding: 20px 24px 64px; }
+
+/* ---------- Unified Search Console (Simplified 2-State) ---------- */
+.search-console {
+  background: var(--bg-page); padding-bottom: 14px; margin-bottom: 16px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.search-row { display: flex; gap: 8px; align-items: center; }
+.search-input-wrap {
+  flex: 1; display: flex; align-items: center; background: var(--bg-surface);
+  border: 1px solid var(--border-strong); border-radius: var(--radius-md);
+  padding: 0 12px; height: 42px; transition: border-color var(--dur-fast), box-shadow var(--dur-fast);
+}
+.search-input-wrap:focus-within { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-soft); }
+.search-input {
+  flex: 1; border: none; background: transparent; outline: none;
+  font-size: 16px; font-family: var(--font-ja);
+}
+.btn-primary {
+  height: 42px; padding: 0 18px; border-radius: var(--radius-md);
+  border: none; background: var(--brand); color: #fff; font-weight: 500;
+  transition: background var(--dur-fast) var(--ease);
+}
+.btn-primary:hover { background: var(--brand-hover); }
+.btn-ghost {
+  height: 42px; padding: 0 12px; border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle); background: var(--bg-surface);
+  color: var(--text-secondary); font-size: 13px; transition: all var(--dur-fast);
+}
+.btn-ghost:hover { background: var(--bg-hover); color: var(--text-primary); }
+.btn-ghost.active { border-color: var(--brand); color: var(--brand); background: var(--brand-soft); }
+
+/* Single-row filter bar (expandable) */
+.filter-drawer {
+  margin-top: 10px; padding: 10px 14px; background: var(--bg-subtle);
+  border-radius: var(--radius-md); display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+}
+.filter-drawer.hidden { display: none; }
+.seg { display: inline-flex; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 2px; }
+.seg button { border: none; background: transparent; padding: 3px 10px; font-size: 12px; border-radius: var(--radius-sm); color: var(--text-secondary); }
+.seg button.active { background: var(--brand-soft); color: var(--brand); font-weight: 600; }
+.chip {
+  padding: 3px 10px; border-radius: 999px; font-size: 12px;
+  border: 1px solid var(--border-subtle); background: var(--bg-surface); color: var(--text-secondary);
+}
+.chip.active { background: var(--brand-soft); color: var(--brand); border-color: var(--brand); }
+
+/* Nav & View Row */
+.sub-nav {
+  margin-top: 12px; display: flex; align-items: center; justify-content: space-between;
+  font-size: 13px; color: var(--text-secondary); flex-wrap: wrap; gap: 8px;
+}
+.breadcrumb { display: flex; align-items: center; gap: 6px; }
+.crumb-current { color: var(--text-primary); font-weight: 600; padding: 2px 6px; border-radius: var(--radius-sm); background: var(--bg-subtle); }
+
+/* ---------- Scene 1: Today Shelf (Empty State) ---------- */
+.shelf-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+.shelf-title { font-size: 15px; font-weight: 600; letter-spacing: 0.02em; }
+.shelf-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 20px; }
+@media (max-width: 1024px) { .shelf-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .shelf-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.word-card {
+  background: var(--bg-surface); border: var(--card-border-style); border-radius: var(--radius-md);
+  padding: 14px 16px; text-align: left; position: relative;
+  transition: border-color var(--dur-fast), transform var(--dur-fast);
+}
+.word-card:hover { border-color: var(--brand); }
+.word-card-main { font-family: var(--headword-font); font-size: 19px; font-weight: 600; margin-bottom: 4px; color: var(--text-primary); }
+.word-card-read { font-family: var(--font-ja); font-size: 13px; color: var(--text-secondary); }
+.pitch-nuc { color: var(--accent-pitch); font-weight: 600; }
+.pitch-num { font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); margin-left: 4px; }
+
+/* ---------- Scene 2: Results (PitchStrip + Masonry + Selection Peek) ---------- */
+.pitch-strip {
+  display: flex; align-items: center; gap: 16px; padding: 10px 14px;
+  background: var(--bg-surface); border: var(--card-border-style); border-radius: var(--radius-md);
+  margin-bottom: 16px; flex-wrap: wrap;
+}
+.pitch-moras { display: inline-flex; align-items: flex-end; gap: 1px; padding-top: 8px; }
+.mora {
+  font-family: var(--font-ja); font-size: 15px; padding: 2px 5px; position: relative;
+  border-top: 2px solid transparent;
+}
+.mora.high { transform: translateY(-6px); border-top-color: var(--brand); }
+.mora.drop { border-right: 2px solid var(--accent-pitch); }
+
+.results-layout { display: grid; grid-template-columns: 1fr 140px; gap: 20px; align-items: start; }
+@media (max-width: 1024px) { .results-layout { grid-template-columns: 1fr; } .side-index { display: none; } }
+
+.cluster {
+  border-left: var(--cluster-stripe); padding-left: 16px; margin-bottom: 28px;
+}
+.cluster-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 12px; }
+.cluster-word { font-family: var(--headword-font); font-size: 24px; font-weight: 700; }
+.cluster-meta { font-size: 12px; color: var(--text-muted); }
+
+.masonry { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: start; }
+@media (max-width: 1024px) { .masonry { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .masonry { grid-template-columns: 1fr; } }
+
+.dict-card {
+  background: var(--bg-surface); border: var(--card-border-style); border-radius: var(--radius-md);
+  overflow: hidden;
+}
+.dict-head {
+  padding: 8px 12px; background: var(--bg-subtle); border-bottom: 1px solid var(--border-subtle);
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px;
+}
+.dict-name { font-weight: 600; color: var(--text-primary); }
+.dict-tag {
+  font-size: 11px; padding: 1px 7px; border-radius: 999px;
+  background: var(--brand-soft); color: var(--brand); font-weight: 500;
+}
+.dict-body { padding: 14px 16px; font-family: var(--font-ja); font-size: 14.5px; line-height: 1.78; }
+.dict-body p { margin: 0 0 8px; }
+.dict-body .ex { color: var(--text-secondary); font-size: 13.5px; padding-left: 10px; border-left: 2px solid var(--border-subtle); }
+.selectable-demo {
+  background: var(--bg-selected); padding: 1px 3px; border-radius: 2px; cursor: pointer;
+  border-bottom: 1px dashed var(--brand);
+}
+
+/* Right Side Index (Safe Gutter, No Overlap) */
+.side-index {
+  position: sticky; top: 72px; text-align: right; font-size: 12px; color: var(--text-muted);
+}
+.side-index a {
+  display: block; padding: 4px 0; color: inherit; text-decoration: none;
+  font-family: var(--font-ja); transition: color var(--dur-fast);
+}
+.side-index a:hover, .side-index a.active { color: var(--brand); font-weight: 600; }
+
+/* ---------- Selection Capsule + Ribbon + Peek (Dark-Mode Safe!) ---------- */
+.sel-demo-box {
+  margin-top: 16px; padding: 14px; background: var(--bg-surface);
+  border: 1px solid var(--border-strong); border-radius: var(--radius-md);
+  box-shadow: var(--shadow-pop); max-width: 560px;
+}
+.sel-ribbon-head {
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 12px; color: var(--text-muted); margin-bottom: 10px;
+}
+.sel-tokens { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.sel-tok {
+  background: var(--bg-subtle); border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm); padding: 4px 8px; display: inline-flex;
+  flex-direction: column; align-items: center; transition: border-color var(--dur-fast);
+}
+.sel-tok:hover, .sel-tok.active { border-color: var(--brand); background: var(--brand-soft); }
+.sel-tok.inflected { border-style: dashed; }
+.sel-tok-surf { font-family: var(--font-ja); font-size: 14px; font-weight: 600; }
+.sel-tok-read { font-family: var(--font-ja); font-size: 11px; color: var(--text-secondary); }
+.inf-badge { font-size: 10px; color: var(--accent-inflect); margin-left: 3px; font-weight: 700; }
+.sel-conn { font-family: var(--font-ja); font-size: 13px; color: var(--text-muted); padding: 0 2px; }
+.sel-peek {
+  margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border-subtle);
+  font-size: 13px;
+}
+.sel-peek-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+
+/* ---------- Scene 3: Library Shelves ---------- */
+.lib-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 900px) { .lib-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.lib-card {
+  background: var(--bg-surface); border: var(--card-border-style); border-radius: var(--radius-md);
+  padding: 12px 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+}
+.lib-path { font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+
+/* ---------- Command Palette Modal ---------- */
+.modal-backdrop {
+  position: fixed; inset: 0; z-index: var(--z-modal);
+  background: rgba(0, 0, 0, 0.35); display: flex; justify-content: center; align-items: flex-start;
+  padding-top: 14vh;
+}
+.modal-backdrop.hidden { display: none; }
+.palette {
+  width: min(520px, 92vw); background: var(--bg-surface); border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg); box-shadow: var(--shadow-pop); overflow: hidden;
+}
+.palette input {
+  width: 100%; border: none; border-bottom: 1px solid var(--border-subtle);
+  background: transparent; padding: 14px 16px; font-size: 15px; outline: none;
+}
+.palette-item {
+  padding: 10px 16px; display: flex; justify-content: space-between; font-size: 13px;
+  cursor: pointer;
+}
+.palette-item:hover, .palette-item.active { background: var(--brand-soft); color: var(--brand); }
+.hidden { display: none !important; }
+</style>
+</head>
+<body>
+
+<!-- Interactive Prototype Controls -->
+<div class="proto-bar">
+  <div class="proto-group">
+    <strong>视觉方向对比：</strong>
+    <button class="proto-pill active" data-set-style="editorial">方向 A：Japanese Editorial（推荐）</button>
+    <button class="proto-pill" data-set-style="workspace">方向 B：Modern Workspace</button>
+    <button class="proto-pill" data-set-style="minimal">方向 C：Quiet Minimalism</button>
+  </div>
+  <div class="proto-group">
+    <strong>主题：</strong>
+    <button class="proto-pill active" data-set-theme="light">浅色 Light</button>
+    <button class="proto-pill" data-set-theme="dark">深色 Dark</button>
+  </div>
+</div>
+
+<!-- App Header -->
+<header class="app-header">
+  <div class="brand">
+    <span class="brand-name">Touitsu</span>
+    <span class="brand-sub">統一辞書</span>
+  </div>
+  <nav class="nav-tabs">
+    <button class="nav-tab active" data-scene="results">查词（并置结果）</button>
+    <button class="nav-tab" data-scene="today">首页（今日词单）</button>
+    <button class="nav-tab" data-scene="library">词典库</button>
+  </nav>
+  <div class="header-actions">
+    <button class="icon-btn" id="open-palette">命令 <span class="kbd">Ctrl K</span></button>
+    <button class="icon-btn" id="toggle-theme-btn">☾ 深色</button>
+    <button class="icon-btn">⚙ 设置</button>
+  </div>
+</header>
+
+<main class="container">
+  <!-- Unified 2-State Search Console -->
+  <section class="search-console">
+    <div class="search-row">
+      <div class="search-input-wrap">
+        <input class="search-input" value="切ない" aria-label="输入日语词条" />
+        <span style="font-size:12px;color:var(--text-muted)">智能 · 31部</span>
+      </div>
+      <button class="btn-primary">查询</button>
+      <button class="btn-ghost" id="toggle-filter">筛选 ▾</button>
+      <button class="btn-ghost" data-scene-jump="today">今日词单</button>
+    </div>
+
+    <div class="filter-drawer hidden" id="filter-drawer">
+      <div class="seg">
+        <button class="active">智能</button><button>前方</button><button>后方</button><button>正文</button>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button class="chip active">日中</button>
+        <button class="chip active">国语</button>
+        <button class="chip">音调</button>
+        <button class="chip">类语</button>
+        <button class="chip">语法</button>
+      </div>
+    </div>
+
+    <div class="sub-nav">
+      <div class="breadcrumb">
+        <span>歴史：</span>
+        <span>儚い</span><span>›</span>
+        <span class="crumb-current ja">切ない ▾</span>
+      </div>
+      <div class="seg">
+        <button class="active">并置</button><button>列表</button><button>星图</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- SCENE: Results (Parallel Reading + Pitch + Selection Ribbon/Peek) -->
+  <section id="scene-results">
+    <div class="pitch-strip">
+      <div class="pitch-moras" lang="ja">
+        <span class="mora">せ</span>
+        <span class="mora high">つ</span>
+        <span class="mora high drop">な</span>
+        <span class="mora">い</span>
+      </div>
+      <span style="font-size:13px;color:var(--text-secondary)">
+        <strong class="ja">切ない</strong> · 中高型 <span class="mono">[3]</span> · UniDic
+      </span>
+    </div>
+
+    <div class="results-layout">
+      <div>
+        <article class="cluster">
+          <div class="cluster-head">
+            <h2 class="cluster-word" lang="ja">切ない</h2>
+            <span class="cluster-meta">3 条 / 3 部词典 · 収録 19/31</span>
+          </div>
+          <div class="masonry">
+            <div class="dict-card">
+              <div class="dict-head"><span class="dict-name">大辞林 第四版</span><span class="dict-tag">国语</span></div>
+              <div class="dict-body" lang="ja">
+                <p>① 悲しさや恋しさなどで胸が締めつけられるような気持ちである。やりきれない。</p>
+                <p class="ex">「別れを思うと<span class="selectable-demo" id="demo-sel-trigger" title="点击体验划词词带与 Peek">胸が切なくなる</span>」</p>
+              </div>
+            </div>
+            <div class="dict-card">
+              <div class="dict-head"><span class="dict-name">講談社 日中辞典</span><span class="dict-tag">日中</span></div>
+              <div class="dict-body" lang="ja">
+                <p>（因悲伤、思念等）难受，揪心，痛苦，凄切。</p>
+                <p class="ex">切ない思いをする / 感到一阵揪心。</p>
+              </div>
+            </div>
+            <div class="dict-card">
+              <div class="dict-head"><span class="dict-name">使い方の分かる類語例解</span><span class="dict-tag">类语</span></div>
+              <div class="dict-body" lang="ja">
+                <p><strong>切ない・やるせない・やりきれない</strong></p>
+                <p class="ex">「切ない」は胸が締め付けられるような感情に重点がある。</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Interactive Dark-Mode-Safe Selection Ribbon & Peek Demo -->
+          <div class="sel-demo-box">
+            <div class="sel-ribbon-head">
+              <span>划词词带（暗色模式已完全适配语义 Token · 点击词片切换 Peek）</span>
+              <div class="seg"><button class="active">变形</button><button>原形</button></div>
+            </div>
+            <div class="sel-tokens" lang="ja">
+              <button class="sel-tok" data-peek="mune">
+                <span class="sel-tok-surf">胸</span>
+                <span class="sel-tok-read">む<span class="pitch-nuc">ね</span>[2]</span>
+              </button>
+              <span class="sel-conn">が</span>
+              <button class="sel-tok inflected active" data-peek="setsunai">
+                <span class="sel-tok-surf">切なく<span class="inf-badge">活</span></span>
+                <span class="sel-tok-read">せつ<span class="pitch-nuc">な</span>く[3]</span>
+              </button>
+              <button class="sel-tok" data-peek="naru">
+                <span class="sel-tok-surf">なる</span>
+                <span class="sel-tok-read"><span class="pitch-nuc">な</span>る[1]</span>
+              </button>
+            </div>
+            <div class="sel-peek" id="sel-peek-content">
+              <div class="sel-peek-head">
+                <strong class="ja">切ない（せつない [3]）</strong>
+                <span style="font-size:12px;color:var(--brand);cursor:pointer">打开完整词条 →</span>
+              </div>
+              <div style="color:var(--text-secondary)">講談社 日中辞典：难受，揪心，痛苦，凄切。（Peek 不写入查询历史）</div>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <aside class="side-index">
+        <div style="margin-bottom:6px;font-size:11px">本页词头</div>
+        <a href="#" class="active">切ない —</a>
+        <a href="#">切なさ —</a>
+        <a href="#">切なく —</a>
+      </aside>
+    </div>
+  </section>
+
+  <!-- SCENE: Today Shelf -->
+  <section id="scene-today" class="hidden">
+    <div class="shelf-header">
+      <div class="shelf-title">今日词单 · 熟悉词群</div>
+      <div style="display:flex;gap:8px">
+        <button class="icon-btn">类语探索</button>
+        <button class="icon-btn">换一批</button>
+        <button class="icon-btn">导出 Anki</button>
+      </div>
+    </div>
+    <div class="shelf-grid" lang="ja">
+      <button class="word-card"><div class="word-card-main">余韻</div><div class="word-card-read">よいん<span class="pitch-num">[0]</span></div></button>
+      <button class="word-card"><div class="word-card-main">佇む</div><div class="word-card-read">たた<span class="pitch-nuc">ず</span>む<span class="pitch-num">[3]</span></div></button>
+      <button class="word-card"><div class="word-card-main">儚い</div><div class="word-card-read">はか<span class="pitch-nuc">な</span>い<span class="pitch-num">[3]</span></div></button>
+      <button class="word-card"><div class="word-card-main">木漏れ日</div><div class="word-card-read">こもれび<span class="pitch-num">[0]</span></div></button>
+      <button class="word-card"><div class="word-card-main">潔い</div><div class="word-card-read">いさぎ<span class="pitch-nuc">よ</span>い<span class="pitch-num">[4]</span></div></button>
+    </div>
+  </section>
+
+  <!-- SCENE: Library -->
+  <section id="scene-library" class="hidden">
+    <div class="shelf-header">
+      <div class="shelf-title">国语词典（3 部已启用）</div>
+      <div style="display:flex;gap:8px">
+        <button class="btn-ghost" style="height:32px">多选</button>
+        <button class="btn-primary" style="height:32px;padding:0 12px">+ 添加词典</button>
+      </div>
+    </div>
+    <div class="lib-grid">
+      <div class="lib-card">
+        <div>
+          <div class="dict-name ja">大辞林 第四版</div>
+          <div class="lib-path">mdicts/大辞林4.mdx · 已索引</div>
+        </div>
+        <span style="color:var(--state-ok);font-size:12px;font-weight:600">● 启用</span>
+      </div>
+      <div class="lib-card">
+        <div>
+          <div class="dict-name ja">明鏡国語辞典 第三版</div>
+          <div class="lib-path">mdicts/明鏡3.mdx · 已索引</div>
+        </div>
+        <span style="color:var(--state-ok);font-size:12px;font-weight:600">● 启用</span>
+      </div>
+      <div class="lib-card">
+        <div>
+          <div class="dict-name ja">広辞苑 第六版</div>
+          <div class="lib-path">mdicts/広辞苑6.mdx · 已索引</div>
+        </div>
+        <span style="color:var(--text-muted);font-size:12px">○ 停用</span>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- Command Palette -->
+<div class="modal-backdrop hidden" id="palette-modal">
+  <div class="palette">
+    <input placeholder="输入命令或切换视图…（Esc 关闭）" />
+    <div class="palette-item active"><span>切换至并置视图</span><span class="kbd">View</span></div>
+    <div class="palette-item"><span>打开今日词单</span><span class="kbd">Shelf</span></div>
+    <div class="palette-item"><span>打开类语探索</span><span class="kbd">Explore</span></div>
+    <div class="palette-item"><span>切换浅色 / 深色主题</span><span class="kbd">Theme</span></div>
+    <div class="palette-item"><span>打开设置面板</span><span class="kbd">Settings</span></div>
+  </div>
+</div>
+
+<script>
+const root = document.documentElement;
+document.querySelectorAll('[data-set-style]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    root.dataset.style = btn.dataset.setStyle;
+    document.querySelectorAll('[data-set-style]').forEach(b => b.classList.toggle('active', b === btn));
+  });
+});
+function setTheme(t) {
+  root.dataset.theme = t;
+  document.querySelectorAll('[data-set-theme]').forEach(b => b.classList.toggle('active', b.dataset.setTheme === t));
+  document.getElementById('toggle-theme-btn').textContent = t === 'dark' ? '☀ 浅色' : '☾ 深色';
+}
+document.querySelectorAll('[data-set-theme]').forEach(b => b.addEventListener('click', () => setTheme(b.dataset.setTheme)));
+document.getElementById('toggle-theme-btn').addEventListener('click', () => setTheme(root.dataset.theme === 'dark' ? 'light' : 'dark'));
+
+function showScene(name) {
+  ['results', 'today', 'library'].forEach(s => {
+    document.getElementById('scene-' + s).classList.toggle('hidden', s !== name);
+  });
+  document.querySelectorAll('.nav-tab').forEach(t => t.classList.toggle('active', t.dataset.scene === name));
+}
+document.querySelectorAll('.nav-tab').forEach(t => t.addEventListener('click', () => showScene(t.dataset.scene)));
+document.querySelector('[data-scene-jump="today"]').addEventListener('click', () => showScene('today'));
+
+document.getElementById('toggle-filter').addEventListener('click', e => {
+  const d = document.getElementById('filter-drawer');
+  d.classList.toggle('hidden');
+  e.currentTarget.classList.toggle('active', !d.classList.contains('hidden'));
+});
+
+const peeks = {
+  mune: ['胸（むね [2]）', '講談社 日中辞典：胸部；胸怀，内心，心情。'],
+  setsunai: ['切ない（せつない [3]）', '講談社 日中辞典：难受，揪心，痛苦，凄切。（Peek 不写入查询历史）'],
+  naru: ['成る / なる（なる [1]）', '講談社 日中辞典：变成，成为，达到某种状态。']
+};
+document.querySelectorAll('.sel-tok').forEach(tok => {
+  tok.addEventListener('click', () => {
+    document.querySelectorAll('.sel-tok').forEach(t => t.classList.remove('active'));
+    tok.classList.add('active');
+    const [head, body] = peeks[tok.dataset.peek];
+    document.getElementById('sel-peek-content').innerHTML =
+      `<div class="sel-peek-head"><strong class="ja">${head}</strong><span style="font-size:12px;color:var(--brand);cursor:pointer">打开完整词条 →</span></div><div style="color:var(--text-secondary)">${body}</div>`;
+  });
+});
+
+const modal = document.getElementById('palette-modal');
+document.getElementById('open-palette').addEventListener('click', () => modal.classList.remove('hidden'));
+modal.addEventListener('click', e => { if (e.target === modal) modal.classList.add('hidden'); });
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); modal.classList.toggle('hidden'); }
+  if (e.key === 'Escape') modal.classList.add('hidden');
+});
+</script>
+</body>
+</html>

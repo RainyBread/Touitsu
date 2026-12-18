@@ -1,107 +1,87 @@
-# Touitsu 设计文档索引
+# Touitsu 文档导航
 
-> 更新日期：2026-12-10 ｜ 适用范围：Touitsu 日语阅读与词汇工作台（Web + Edge + Android）
-> 本目录只做设计沉淀与追溯，**不驱动代码改动**；实现状态以各文档内标注为准。
+> 更新日期：2026-12-18 ｜ 适用范围：Touitsu 日语阅读与词汇工作台（Web + Edge 扩展 + Android Flutter）
 
-## 文档入口
+本目录按受众分为**用户使用指南**、**开发者文档**、**设计与决策规范**以及**历史审计与演进记录**。
 
-| 文档 | 一句话摘要 | 状态 |
+---
+
+## 1. 用户使用指南（面向普通用户）
+
+| 文档 | 内容说明 |
+|---|---|
+| [user-guide/getting-started.md](user-guide/getting-started.md) | 安装、启动、导入第一批词典与配置 UniDic 读音/音调 |
+| [user-guide/search-and-reading.md](user-guide/search-and-reading.md) | 搜索模式、多词典并置阅读、划词音调/词带/Peek、连续查词、今日词单、类语探索与快捷键 |
+| [user-guide/library-and-repair.md](user-guide/library-and-repair.md) | 词典库管理、脚本安全模式、诊断修复、数据备份迁移与局域网访问 |
+| [user-guide/faq.md](user-guide/faq.md) | 启动、词典样式、音调、局域网与 Edge 扩展常见故障排查 |
+| [anki-export.md](anki-export.md) | 导出 Anki CSV 与可选 MDD 音频 ZIP 的字段与限制 |
+| [frequency.md](frequency.md) | 词典收录度与自定义语料词频导入、排序说明 |
+| [../edge-plugin/README.md](../edge-plugin/README.md) | Microsoft Edge 划词扩展的安装、使用、隐私边界与测试 |
+| [../flutter-app/README.md](../flutter-app/README.md) | Android 平板离线客户端的功能、导入与构建说明 |
+
+---
+
+## 2. 开发者文档（面向贡献者与维护者）
+
+| 文档 | 内容说明 |
+|---|---|
+| [developer/architecture.md](developer/architecture.md) | 系统架构图、目录结构、开发与测试命令、图标生成 |
+| [api.md](api.md) | REST API 端点、鉴权/局域网配对、后台 Job 与 Edge 扩展契约 |
+| [op-matrix.md](op-matrix.md) | 用户操作 → 原子 op → REST API → 测试文件映射矩阵 |
+| [maintenance-principles.md](maintenance-principles.md) | 工程维护原则与落地检查清单 |
+| [build-pipeline.md](build-pipeline.md) | M4 CLI 制作词典管线（JSONL/CSV/HTML → MDX） |
+| [mcp.md](mcp.md) | M5 MCP stdio 服务接入与 AI Agent 批量任务 |
+| [content-search.md](content-search.md) | 释义正文 FTS5 索引机制、回退扫描与性能边界 |
+| [mdx-support.md](mdx-support.md) | MDX/MDD/CSS 支持矩阵与 iframe 安全边界 |
+| [mdx/README.md](mdx/README.md) | MDX 格式笔记、词典画像、修复手册、清洗管线与验证知识库（7 份） |
+| [pitch-accent-inflection.md](pitch-accent-inflection.md) | 活用形音调推导规则（UniDic、助动词链、例外与回退） |
+| [pitch-inflection-rule-candidates.md](pitch-inflection-rule-candidates.md) | 活用形音调候选规则人工审核表 |
+
+---
+
+## 3. 设计与产品决策规范
+
+| 文档 | 一句话摘要 | 当前状态 |
 |---|---|---|
-| [design-principles.md](design-principles.md) | 「书桌/侧边组件」总体设计倾向与核心原则 | 设计方向（部分待实现） |
-| [operation-logic.md](operation-logic.md) | 查词主路径、匹配模式、标签多选、词典库分组、文件夹扫描、卡片高度修复的操作逻辑与验收 | 部分已实现 |
-| [design-tokens.md](design-tokens.md) | 基础/语义/组件三层 token、标签注册表、深色映射、可访问性、进度/收录度/masonry | 已落地 |
-| [search-experience.md](search-experience.md) | 候选词分区、防抖异步、内联释义、多词典并列、划词跳转、词带/Peek、连续查词、今日词单、类语探索、查词轨迹树、历史栈、频率权重、性能降级、划词变形音调 | 部分已实现（词带/Peek/轨迹树 2026-11-30；连续查词 2026-12-01；今日词单/类语探索 2026-12-03；变形音调/标点 2026-12-09） |
-| [pitch-accent-inflection.md](pitch-accent-inflection.md) | 划词读音的活用形音调规则：UniDic aType 与表层核的差异、五段/一段/サ変/カ変、命令形、て/た/ない/ます/たい/られる等后缀、助动词链、例外与回退 | 已实现（2026-12-11） |
-| [pitch-inflection-rule-candidates.md](pitch-inflection-rule-candidates.md) | 活用形音调候选规则审核表：命令形、意志形、连用形、カ変音便、形容词、助动词、复合动词、aType 多值/缺失；含新明解 rule 41/83/89 来源、UniDic 证据与风险 | IMP-01/02、VOL-01 已批准落地；其余 deferred/omitted（2026-12-11） |
-| [side-panels.md](side-panels.md) | 侧栏/抽屉/轨道/上下文面板的职责边界、书架层板次序、相关性线索、状态记忆、桌面/移动降级、键盘可达性 | 部分已实现（设置/词典/词条抽屉；常驻侧栏待实现） |
-| [mdx-hot-add.md](mdx-hot-add.md) | MDX 热添加全链路：扫描→元数据→注册→增量索引→热挂载层板→高亮；不重启/不打断、冲突处理、异常提示、索引迁移 | 已实现首版（2026-11-27） |
-| [open-questions.md](open-questions.md) | 仍需产品确认的决策项 | 待确认 |
-| [setup.md](setup.md) | 图形化冷启动、导入/索引/查词原子步骤与验收 | 已落地（2026-11-27） |
-| [mdx-support.md](mdx-support.md) | MDX/MDD/CSS 支持矩阵、资源与脚本边界、不承诺 100% | 已落地（2026-11-27） |
-| [mdx/README.md](mdx/README.md) | MDX 修复/画像/清洗知识库索引与阅读顺序；对应 v2 第 6 节 | 已落地（2026-11-28） |
-| [mdx/format-notes.md](mdx/format-notes.md) | header/key block/record block/压缩/加密/链接/重复 key 的格式要点与当前边界 | 已落地（2026-11-28） |
-| [mdx/dictionary-profiles.md](mdx/dictionary-profiles.md) | 词典许可证/来源/格式/key/内容特征画像（脱敏，无正文/路径） | 已落地（2026-11-28） |
-| [mdx/repair-playbook.md](mdx/repair-playbook.md) | R-01…R-14：症状→诊断→修复→验证 | 已落地（2026-11-28） |
-| [mdx/cleaning-pipeline.md](mdx/cleaning-pipeline.md) | 固定 10 阶段清洗管线、当前可执行子集与目标差距 | 已落地（2026-11-28） |
-| [mdx/cleaning-config-schema.md](mdx/cleaning-config-schema.md) | 每本词典的配置项/默认值/三份完整样例 | 目标契约（runner 未实现） |
-| [mdx/verification.md](mdx/verification.md) | 索引计划/P95/链接/去重/资源/真实资产回归 | 已落地（2026-11-28） |
-| [build-pipeline.md](build-pipeline.md) | M4 制作管线：JSONL/JSON/CSV/TSV/HTML → 中间层 → MDX；别名、合并、校验与当前边界 | 首版已实现（2026-11-28） |
-| [content-search.md](content-search.md) | 释义正文 FTS5：懒建索引、短查询回退、API/UI 与当前边界 | 首版已实现（2026-11-28） |
-| [anki-export.md](anki-export.md) | 当前结果卡片导出 Anki CSV/ZIP、字段、音频与限制 | 首版已实现（2026-11-28） |
-| [mcp.md](mcp.md) | M5 MCP stdio：list_ops/call_op、读写确认、参数校验与 Agent 批量任务 | 首版已实现（2026-11-28） |
-| [frequency.md](frequency.md) | 收录度代理与真实语料词频：导入格式、回退、排序与边界 | 首版已实现（2026-11-28） |
-| [maintenance-principles.md](maintenance-principles.md) | 维护原则与落地检查 | 已落地（2026-11-27） |
-| [ui-audit.md](ui-audit.md) | 控件→行为→状态审计基线 | 已落地（2026-11-27） |
-| [op-matrix.md](op-matrix.md) | 操作→原子 op→API→测试 | 已落地（2026-11-27） |
-| [api.md](api.md) | 端点、鉴权、job、弃用时间表；Edge 扩展的 fetch metadata 契约 | 已落地（2026-11-27，扩展契约 2026-12-03） |
-| [../edge-plugin/README.md](../edge-plugin/README.md) | Edge 划词扩展：选区浮层移植、深链查词、权限/隐私、限制与测试 | 0.1.2 已实现（2026-12-09） |
-| [../flutter-app/README.md](../flutter-app/README.md) | Android Flutter 客户端：MDX/UniDic/MeCab 原生读取、查词/音调/划词/词单/Anki 与构建测试 | 已实现（2026-12-10） |
-| [acceptance.md](acceptance.md) | 可测验收指标与基线模板 | 已落地（2026-11-27） |
-| [ux-review-2026-11-27.md](ux-review-2026-11-27.md) | 首次体验/响应时间基准的结论、采纳项、延后项与复测口径 | 已落地（2026-11-27） |
-| [roadmap.md](roadmap.md) | 未完成计划与路线图：M4/M5、竞品缺口剩余、设计方向待实现、待验证项、已知限制 | M4/M5 首版完成（2026-11-28） |
+| [design-principles.md](design-principles.md) | 「书桌与有索引的书架」「星图探索」核心设计原则与反模式 | 设计方向（部分待实现） |
+| [design-tokens.md](design-tokens.md) | 基础/语义/组件三层 Token、标签注册表、深色映射与测高基线 | 已落地 |
+| [search-experience.md](search-experience.md) | 候选、并置、划词、词带/Peek、连续查词、今日词单、类语探索与星图规范 | 核心已实现 |
+| [side-panels.md](side-panels.md) | 侧栏/抽屉/轨道/侧边单词索引的职责边界与移动端降级 | 部分已实现（常驻侧栏待实现） |
+| [operation-logic.md](operation-logic.md) | 主路径、匹配模式、标签多选、词典库与卡片高度修复验收 | 核心已实现 |
+| [mdx-hot-add.md](mdx-hot-add.md) | MDX 热添加全链路、增量索引与冲突处理规范 | 首版已实现 |
+| [open-questions.md](open-questions.md) | 仍需产品确认的决策项与新组件职责登记 | 待确认 |
+| [roadmap.md](roadmap.md) | 路线图、竞品缺口剩余项与已知限制 | 持续更新 |
 
-## 实现状态图例
+---
 
-- **已实现**：代码已合入并通过测试（pytest / node --test / 浏览器实测）。
-- **进行中**：代码已写但未提交或未完整验证。
-- **待实现**：仅有设计，尚未动工。
-- **待确认**：需产品拍板，见 open-questions.md。
+## 4. 演进记录与历史审计
 
-## 当前实现快照（2026-11-27 修订）
+| 文档 | 内容说明 |
+|---|---|
+| [CHANGELOG.md](CHANGELOG.md) | 2026-11-26 至今的完整阶段实现快照与演进记录 |
+| [setup.md](setup.md) | 图形化冷启动 8 步原子验收清单 |
+| [ui-audit.md](ui-audit.md) | UI 控件 / 文案 / 安全审计基线 |
+| [acceptance.md](acceptance.md) | 可测验收指标与多轮回归记录 |
+| [ux-review-2026-11-27.md](ux-review-2026-11-27.md) | 2026-11-27 首次体验与响应时间基准结论 |
 
-- **安全**：iframe sandbox + 严格/兼容两套 CSP；父页面移除词典 HTML innerHTML；资源 containment/主动内容拦截；LAN scan 需配对；公网 bind 拒绝；配对改为短期 HttpOnly 会话 + 限速/退避；ASGI 工厂消除 import 副作用。
-- **数据**：分组=词典源根目录名；tombstone/归档删除与恢复；多 CSS/多分卷 MDD；索引按 dict_id + legacy 迁移/备份/回滚；config 保留无关键。
-- **长操作**：job + 诊断/修复进度/取消/校验；索引/读音/收录度 job；旧同步端点标 Deprecation。
-- **内容**：类感知活用还原；候选精确/读音/活用/前方；收录度（覆盖度代理）固定尺度异步条。
-- **交互**：多选模式/词典详情/自定义标签/分组文案/目录浏览器；行优先 masonry + 同 key 引导 + 折叠；主题太阳/月亮；设置抽屉/UniDic 引导/首次向导/start.bat。
-- **2026-11-27 搜索体验补充**：标签单选/多选并集；无结果不记历史；UniDic 短单位选区回退；底部左右历史键；sticky 搜索控制台 + 紧凑态；行内候选/自动查询（默认关）；单词级侧边索引；前方/后方索引区间查询 + schema v3 反向键；脱敏测试词快照。详见 [ux-review-2026-11-27.md](ux-review-2026-11-27.md)。
-- **2026-11-28 MDX 知识库**：新增 [mdx/](mdx/README.md)，把格式/词典画像/修复手册/清洗配置/验证固化；明确“可执行子集”与“目标契约”的边界。
-- **2026-11-30 学习者流**：选中读音胶囊升级为可展开词带（内容词可点、助词弱化、活用“活”标记）；胶囊与展开词带的音调核假名标红（0 不标、多值取第一个）；单击内容词就地 Peek（纯文本首义，不写历史），卡内可切换词典并默认优先日中/双解，Peek 内滚动不会关闭气泡；面包屑当前词打开会话内查词轨迹树（分支保留、刷新清空）。`/api/peek` 返回全部命中与默认项；`pitch` 增加 `c_type/c_form`。候选未更新时 Enter 搜索当前文本，不再选中上一词的候选。详见 [search-experience.md](search-experience.md)。
-- **2026-12-01 连续查词**：搜索框的空格/全角空格/制表/换行分隔词；整串零结果时自动回退，不再确认；引号保护含空格短语，上限 10 个词。从第一个词开始显示，整批词写入历史与轨迹并列组，底部 ←/→ 按需查询切换，不预加载；无结果词停在当前词并保留，可在轨迹中标记「未找到」。`Ctrl+Enter` 强制连续查词；正文模式/自动查询不触发。纯前端改动，无后端 API 变更。详见 [search-experience.md](search-experience.md)。
-- **2026-12-03 今日词单**：从用户启用词典/键索引/读音/收录度抽取词群（种子在类语/国语/日中/双解/语源等类型轮换；类语 entry:// + 前后缀词族；UniDic POS 过滤功能词/专名；最多 4 部学习参考词典），后台 job 生成 `data/recommend.db`；启动默认收起控制台但保留面包屑/视图行，空态显示只带标题的 2×5 书架（熟悉/新词群），卡片只显示词与 UniDic 书写假名（正常文字色）+ 音调数字/红色音调核，不显示来源类型/收录度；悬停停顿约 420ms 显示大意 Peek（可切换词典/详细查询），直接点击查词；搜索行「今日词单」按钮（替代剪贴板）与命令面板（Ctrl+K）重开，换一批/重建/导出 Anki；不预置词表或主题，不扫正文、不联网、不做 SRS。启动只读池，不发起 10 次词典查询。
-- **2026-12-03 类语探索**：今日词单「类语探索」或命令面板（Ctrl+K）打开；复用已建词群池，按种子行展示全部关系词（每页 12 行、上一页/下一页、不受 10 词限制），支持来源类型/关键词筛选（关键词按词形/读音/活用匹配；纯假名精确/3 字以上前缀，汉字/混写保留子串；种子命中整行，相关词命中只显示匹配卡）；池内无结果时按需实时读取已启用类语词典的单条 `entry://` 关系（只读、最多 28 词，标记 live），因此 せつない 可找到 切ない；卡片沿用书写读音、音调红核，不显示来源/收录度；悬停停顿显示大意 Peek，直接查词；打开写入「类语探索」历史/轨迹，可用箭头或展开菜单恢复页码/筛选/滚动。覆盖层打开时锁定背景滚动，Esc/关闭返回。详见 [search-experience.md](search-experience.md)。
-- **2026-12-03 选区读音上限**：取消选中文字 40 字触发上限（任意长度都显示「查…」并请求读音）；仅**小胶囊**最多显示前 50 个内容词（超出以 `…` 提示），展开词带显示全部分词与音调，不影响查词。
-- **2026-12-03 Edge 划词扩展**：`edge-plugin/` 将站内「查词按钮 + 音调胶囊 + 可展开词带 + 词条 Peek」移植到任意网页（封闭 Shadow DOM、内容脚本只发消息、后台 Service Worker 请求 `/api/pitch`/`/api/peek`）；查词通过 `/?q=词&trim=1` 深链在专用标签页打开本应用，默认复用同一标签页。插件独立版本 0.1.2（2026-12-09 与站内变形音调/标点/助词断句对齐），不内置词典，依赖本地服务；详见 [edge-plugin/README.md](../edge-plugin/README.md)。
-- **2026-12-09 活用形音调**：划词读音胶囊默认「变形」，按 UniDic `aType` + `cType`/`cForm` + 助动词链推导表层核（`助けて[2]`、`食べさせられた[5]`、`働かされた[0]`）；`ない` 形按「`ない` 前一拍」处理（`ならない[2]`、`帰らない[3]`、`出ない[1]`），连母音/ん/っ/ー 会把派生核继续左移（`対して[1]`、`愛して[1]`、`関して[1]`、`帰って[1]`）。音调单位在助词后断句（`ようにならない` → `ように[1]　ならない[2]`、`なっている` → `なって[1]　いる[0]`），非自立动词另起单位，代名詞纳入内容词，重复单位/音调分别显示；已知 0 调在胶囊与词带 chip 都照常显示 `[0]`，只有音调不确定时不标；展开词带顶部提供「原形 / 变形」切换并持久化，标点作为不可点击 `.sel-punct` 连接词显示（连续标点合并）；原形模式保持 `kanaBase + aType`。规则与例外见 [pitch-accent-inflection.md](pitch-accent-inflection.md)；`/api/pitch` 新增 `punct` 字段。
-- **2026-12-10 新人模拟修复**：活用候选按启用词典覆盖度排序（多候选不再把输入自动改成生僻 lemma）；Anki 导出跟随 `@@@LINK` 别名并导出全部音频；同资源后台任务改为 FIFO 排队，正文进度按整体词典数/词条重算；UniDic「auto」不再被误报为回退；导入预览增加全选/全不选/仅未导入/反选，词典源默认不勾选并提示整根目录语义；结果首屏 40 条窗口化 + 加载更多；移动端标签换行与 44px 触控目标，iframe 选区补 `selectionchange`/`touchend`；今日词单按覆盖度抽样并标注 UniDic 读音来源；类语探索单字查询实时回退。回归见 [acceptance.md](acceptance.md) 2026-12-10 记录。
-- **2026-12-11 Android 移植回归**：词条内按住约 100ms 进入自绘划词，锁定页面滚动、实时显示跨行闭区间选区（包含首尾端点字），松手立即显示查词与音调气泡；快速滑动仍是滚动，多指取消。真机首版失效的根因是 Flutter PlatformView 在 gesture arena 未决出胜者前缓存指针序列；现由 100ms `LongPressGestureRecognizer` accept 后调用 `__touitsuBeginAt`，host 模式不再依赖 JS 二次等待。侧边索引按键后逐视口滚动到目标 GlobalKey，再以 `ScrollMetricsNotification` 在 WebView 异步测量/展开期间持续钉住目标，避免结果过多时跳转后漂移。长词条提供“展开完整词条”，展开后由外层列表滚动；标签切换时按词典+词条 key 重建卡片并显式 reload WebView；自定义标签保留原标签名并修复对话框控制器生命周期；词典上移/下移改为在可见标签层板内重排；自动查询时高级控制台仍可展开；选中读音默认开启（v3 迁移旧默认值）；设置开关关闭态提高对比度。索引/正文/读音/收录度/今日词单共用维护队列串行执行，正文构建不再二次解析完整 key 段，读音改为临时库原子替换，收录度改为 SQLite 流式聚合，降低安卓并行建索引+查词时的内存峰值。三端统一使用 `IconDesign.jpg`：Web/Windows favicon 与 manifest、Edge 扩展图标、Android legacy/adaptive launcher icons。
+---
 
-- **2026-12-11 Peek/意志形与规则审核**：变形模式 Peek 新增 segment `lookup`，假名变形词按 `kanaBase` 查原形（たべ→たべる、いっ→いう、し→する、こ→くる），未命中回退表层；web/Edge/Flutter 同源。意志形确认已是倒数第二拍 `N−1`，补全多类动词回归测试，不重写算法。以本机新明解 rule 41/83/89 与 UniDic 建立候选规则审查表（`pitch-inflection-rule-candidates.md`）和只读审计脚本；审核后实现平板规则命令形取末拍（`IMP-01`，形式识别与规则套用分离；含 UniDic 潜在形歧义的 泣け/働け/笑え，`泣けない`/`泣けて` 仍走否定/て规则），`IMP-02`/`VOL-01` 补回归测试；同时修复意志形接 `と`/`か` 等助词时核误用词典形 `aType` 的问题（なしとげようと[5]），其余规则 deferred/omitted。
-
-## 历史快照（2026-11-26）
-
-- **已实现**：离线原子操作内核（mdxio 懒加载随机访问、SQLite 键索引、精确/前缀/后方查词、`@@@LINK` 重定向跟随、日语活用还原、catalog 扫描注册与类型推断）；FastAPI 层；Web 阅读器（iframe 隔离渲染、`sound://`/`entry://` 重写、音频播放含 `.aac`、释义内跳查）；**P1 卡片高度修复**；**P2 三层 token + 标签注册表**（界面不暴露内部字段）；**P3 标签高效多选 + 查词主路径**（Ctrl/Shift/全选/反选/清空、任一·全部、已选 chip 栏、渐进披露、空态最近、状态持久化）；**P4 三匹配模式**（全文/前方/后方分段控件 + 持久化 + 重置 + 过期响应守卫）。
-- **已实现首版（2026-11-27）**：P5 词典库文件管理器式重构（层板/多选/详情/删除归档/文件夹浏览器/配置根/README）；P6 部分（命令面板/历史/深色/无结果建议/并置折叠/主题跟随系统）。**仍待实现**：侧栏书架、相关性连线、完整虚拟滚动、星图交互增强。
-- **设计方向（本轮新增）**：「有索引的书架」侧栏空间秩序（design-principles 七、side-panels 七–十）与 MDX 热添加规范（mdx-hot-add.md），均待实现。
-- **设计方向（星图）**：「星图/探索模式」二维关系视图（design-principles 八、search-experience 十一、side-panels 十一、design-tokens 九）——并置默认、列表一键可切、图为第二层探索，确定性径向布局、缩略/完整分离、节点阈值聚合；当前只读原型。卡片高度阈值规则：低于阈值完全展开无滚动条。
-
-## 统一术语
+## 5. 统一术语表
 
 | 术语 | 含义 |
 |---|---|
-| 词典 | 一部 mdx/mdd 词典资源（dictionary） |
-| 词条 | 词典中的一个词头及其释义（entry / headword） |
-| 候选词 | 输入阶段建议列表中的待选项（suggestion） |
-| 结果卡片 | 查词后每部词典的可折叠展示单元（result card） |
-| 侧边组件 | 服务于上下文与比较的侧栏/抽屉/轨道/面板（side panel） |
-| 匹配模式 | 智能 / 前方 / 后方 三种查询方式（match mode） |
-| 标签注册表 | 内部标签 id → 显示名/颜色/底色/排序 的映射（tag registry） |
-| 分类 | 词典按类型标签归成的用户可读类别（category），侧栏层板的组织单位 |
-| 层板 | 侧栏书架中承载一个分类词典的横向单元（shelf） |
-| 相关词典簇 | 同词条在多部相关词典的结果并置成的组（related dictionary cluster） |
-| 相关性线索 | 表达词典相关性的空间/视觉手段：相邻、连线、色带、同色 chip（relevance cue） |
-| 热添加 | 运行时新增词典并挂载到侧栏，不重启不打断（hot-add） |
-| 增量索引 | 仅对新词典建索引、不动旧索引的构建方式（incremental index） |
-| 中心节点 | 星图探索模式中代表查询词的中心节点（center node） |
-| 层级 | 星图的分类→词典→词条摘要圈层（layer） |
-| 边 | 星图中表达相关性的连线：共享词头/同分类/跳转来源（edge） |
-| 聚合节点 | 超阈值时合并的「+N 部」节点（aggregate node） |
-| 缩略摘要 | 节点跟随浮层：词典名+词性+首义项+高亮片段（thumbnail summary） |
-| 完整词条 | 点击节点后在侧滑面板渲染的完整释义（full entry） |
-| 探索模式 | 显式进入的二维关系视图；列表仍为默认主路径（exploration mode） |
+| **词典** | 一部 `.mdx` / `.mdd` 词典资源（dictionary） |
+| **词条** | 词典中的一个词头及其释义（entry / headword） |
+| **候选词** | 输入阶段建议列表中的待选项（suggestion） |
+| **结果卡片** | 查词后每部词典的可折叠展示单元（result card） |
+| **匹配模式** | 智能 / 前方 / 后方 / 正文 四种查询方式 |
+| **标签注册表** | 内部标签 id（如 `ja_zh`）→ 用户可读名称/颜色的映射 |
+| **相关词典簇** | 同一词头在多部词典中的结果并置成的组（cluster） |
+| **词带 / Peek** | 点击划词音调胶囊展开的分词带，及单击内容词弹出的就地大意预览 |
+| **热添加** | 运行时扫描并挂载新词典，不重启服务、不打断当前查词 |
 
-## 维护约定
+## 6. 文档维护约定
 
-1. 每份文档顶部标注更新日期；结论变更时保留旧结论并注明「已更新 / 待确认」，不静默删除。
-2. 界面与文档一律使用用户可读名称（如「日中」），内部字段（如 `ja_zh`）只出现在配置层与代码层。
-3. 同一页面同一功能只保留一个入口；跨页面快捷跳转不在此限。
+1. 每份文档顶部标注更新日期；结论变更时保留历史追溯并注明更新，不静默删改。
+2. 界面与用户文档一律使用可读名称（如「日中」），内部字段（如 `ja_zh`）仅出现在配置与代码层。
+3. 用户操作说明统一维护在 `docs/user-guide/`，避免在 README、设计规范与验收文档中多处重复。
