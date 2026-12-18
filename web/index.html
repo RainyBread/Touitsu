@@ -8,9 +8,9 @@
 <link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png">
 <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png">
 <link rel="manifest" href="site.webmanifest">
-<meta name="theme-color" content="#19285b">
-<link rel="stylesheet" href="tokens.css?v=20261209b">
-<link rel="stylesheet" href="style.css?v=20261210b">
+<meta name="theme-color" content="#2b59c3">
+<link rel="stylesheet" href="tokens.css?v=20261218c">
+<link rel="stylesheet" href="style.css?v=20261218c">
 </head>
 <body>
 <header>
@@ -24,7 +24,7 @@
     <span class="theme-switch-icon" aria-hidden="true">☀</span>
     <span class="knob" aria-hidden="true"></span>
   </button>
-  <button id="btn-settings" class="link-btn header-icon" aria-label="设置" title="设置">⚙ 设置</button>
+  <button id="btn-settings" class="link-btn header-icon" aria-label="设置" title="设置">⚙ 设置<span id="settings-job-dot" class="job-dot hidden" aria-hidden="true"></span></button>
 </header>
 
 <div id="pair-banner" class="pair-banner hidden">
@@ -40,8 +40,8 @@
       <input id="query" type="text" placeholder="输入单词 / 活用形 / 假名…回车即搜；空格分隔可连续查词" title="整串无结果时，空格分隔的多个词会自动连续查词；Ctrl+Enter 强制连续查词" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="suggest" aria-expanded="false">
       <button id="btn-search">查询</button>
       <button id="btn-recommend" class="adv-toggle" aria-pressed="true" title="展开或收起今日词单">今日词单</button>
-      <button id="btn-advanced" class="adv-toggle" aria-expanded="false" aria-controls="advanced">高级设置</button>
-      <button id="btn-console" class="adv-toggle" aria-expanded="true" title="收起搜索控制台">收起控制台</button>
+      <button id="btn-advanced" class="adv-toggle" aria-expanded="false" aria-controls="advanced" title="展开或收起匹配模式、标签与词典筛选">筛选</button>
+      <button id="btn-console" class="adv-toggle hidden" aria-expanded="true" title="收起搜索控制台">收起控制台</button>
       <div id="suggest" class="suggest hidden" role="listbox" aria-label="候选词"></div>
     </div>
 
@@ -358,6 +358,7 @@
 <script src="lib/commands.js?v=20261209b"></script>
 <script src="lib/graph.js?v=20261209b"></script>
 <script src="lib/pitch.js?v=20261209b"></script>
-<script src="app.js?v=20261210b"></script>
+<script src="lib/peekpos.js?v=20261218c"></script>
+<script src="app.js?v=20261218c"></script>
 </body>
 </html>

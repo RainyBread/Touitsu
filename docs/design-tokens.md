@@ -1,6 +1,6 @@
 # 设计 Token 与标签注册表
 
-> 更新日期：2026-11-27 ｜ 状态：已落地（`web/tokens.css` + `core/tags.py`；新增进度/收录度/masonry/抽屉 token）
+> 更新日期：2026-12-18 ｜ 状态：已落地（`web/tokens.css` + `core/tags.py`；已升级为 **Japanese Editorial 日式编辑书桌** 体系）
 > 关联：[design-principles.md](design-principles.md)、[operation-logic.md](operation-logic.md)
 > 原则：三层结构「基础 → 语义 → 组件」，界面只消费语义/组件 token，**不硬编码色值/间距**。
 
@@ -10,33 +10,39 @@
 - **语义 token**：角色映射（`bg.page`、`text.primary`、`border.default`、`state.success`…）。深色主题只重映射此层。
 - **组件 token**： usage 映射（搜索框、分段控件、chip、词典卡片、分组容器、结果展开、空状态）。
 
-落地文件：`web/tokens.css`（CSS 变量）；`web/style.css` 仅引用 `var(--…)`。
+落地文件：`web/tokens.css`（CSS 变量）；`web/style.css` 仅引用 `var(--…)`（零硬编码 hex）。
 
-## 二、基础 token（首版参考值）
+## 二、基础 token（Japanese Editorial 现行值）
 
 ### 颜色
 | Token | 值 | 用途 |
 |---|---|---|
-| `color.gray.0` | `#FFFFFF` | 页面/卡片底色 |
-| `color.gray.50` | `#F7F8FA` | 页面/分组背景 |
-| `color.gray.100` | `#EEF0F3` | 悬停/弱分隔 |
-| `color.gray.200` | `#DDE1E6` | 边框/分隔线 |
-| `color.gray.400` | `#9AA3AE` | 占位符/次要图标 |
-| `color.gray.600` | `#5C6673` | 次要文字 |
-| `color.gray.800` | `#2B3138` | 主要文字 |
-| `color.gray.900` | `#171B20` | 标题/强调 |
-| `color.brand.500` | `#2F6FED` | 主按钮/选中/焦点 |
-| `color.brand.50` | `#EAF1FE` | 选中背景/轻提示 |
-| `color.success.500` | `#1F9D55` | 启用/成功 |
-| `color.warning.500` | `#C77700` | 冲突/重复 |
-| `color.danger.500` | `#D64545` | 删除/错误 |
+| `color.gray.0` | `#FFFFFF` | 卡片/表面底色 |
+| `color.gray.50` | `#F9F8F5` | 和纸暖白页面底色 |
+| `color.gray.100` | `#F2F0EA` | 弱分隔/辅助表面（`bg.subtle`） |
+| `color.gray.150` | `#EAE7DF` | 悬停底色（`bg.surfaceHover`） |
+| `color.gray.200` | `#E6E3DC` | 默认细边框（`border.default`） |
+| `color.gray.300` | `#CFCBC1` | 强边框/输入框边框（`border.strong`） |
+| `color.gray.400` | `#8A867E` | 占位符/次要图标 |
+| `color.gray.600` | `#5A5751` | 次要文字 |
+| `color.gray.800` | `#2A2825` | 深灰强调 |
+| `color.gray.900` | `#1C1B19` | 墨黑主文字/标题 |
+| `color.brand.500` | `#2B59C3` | 绀青主色/选中/焦点（Hover `#2147A0`） |
+| `color.brand.50` | `#EDF2FC` | 选中背景/轻提示 |
+| `color.success.500` | `#267A52` | 启用/成功 |
+| `color.warning.500` | `#B86E00` | 冲突/活用「活」角标 |
+| `color.danger.500` | `#C43B3B` | 删除/错误/音调核朱红 |
 
 ### 字体 / 间距 / 圆角 / 阴影 / 动效
-- 字体栈：`-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC", "Yu Gothic UI", "Meiryo", sans-serif`；正文 14px、辅助 12–13px、搜索框 16px、标题 20–24px。
+- 字体栈：
+  - UI 中文：`--font-family-base`（`Noto Sans SC`, `Microsoft YaHei UI`, system-ui）
+  - 日文正文/假名：`--font-family-ja`（`Hiragino Kaku Gothic ProN`, `Yu Gothic UI`, `Noto Sans JP`, `Meiryo`），配合 DOM `lang="ja"`
+  - 日文词头：`--font-family-ja-serif`（`Hiragino Mincho ProN`, `Yu Mincho`, `Noto Serif JP`），用于 `≥18px` 词头与副标
+  - 等宽字体：`--font-family-mono`（`JetBrains Mono`, `Cascadia Mono`, `Consolas`），用于路径与覆盖度数值
 - 间距 4px 基数：`space.1=4 … space.10=40`。
-- 圆角：`sm=4 / md=8 / lg=12 / xl=16 / full=999`。
-- 阴影：`sm / md / lg`；层级 `z.dropdown=1000 / sticky=1100 / modal=1200 / toast=1300`。
-- 动效：`fast=120ms / base=180ms / slow=240ms`，`easing=cubic-bezier(.2,0,0,1)`；卡片展开只用 max-height/固定高度+内滚，180ms。
+- 圆角：`sm=3 / md=6 / lg=8 / xl=10 / full=999`。
+- 阴影：`sm / md / lg`；层级 `z.sticky-sub=900 / float=950 / dropdown=1000 / sticky=1100 / modal=1200 / popover=1250 / toast=1300`。
+- 动效：`fast=120ms / base=180ms / slow=240ms`，`easing=cubic-bezier(.2,0,0,1)`；遵守 `prefers-reduced-motion`。
 
 ## 三、语义 token（映射）
 
@@ -55,7 +61,7 @@
 | `state.success/warning/danger` | 对应语义色 | 启用/重复/错误 |
 | `focus.ring` | `0 0 0 2px brand.50, 0 0 0 4px brand.500` | 键盘焦点 |
 
-**深色主题**（`:root[data-theme="dark"]`，仅重映射语义层）：`bg.page→#111418`、`bg.surface→#1A1F24`、`text.primary→#F2F4F7`、`border.default→#2E353D` 等。
+**深色主题**（`:root[data-theme="dark"]`，墨夜暖黑，仅重映射语义层）：`bg.page→#141311`、`bg.surface→#1C1B18`、`bg.subtle→#24221E`、`text.primary→#EDEBE6`、`border.default→#2C2A25`、`border.focus→#6B94F2`、`accent.pitch→#EF6C6C`、`state.success→#4CC38A`、`state.warning→#E5A445` 等，并同步重映射深色轮廓阴影。
 
 ## 四、组件 token（节选）
 

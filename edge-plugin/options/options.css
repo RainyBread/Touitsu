@@ -1,26 +1,29 @@
 :root {
   color-scheme: light dark;
-  --brand: #2f6fed;
-  --brand-soft: #eaf1fe;
-  --bg: #f7f8fa;
+  --brand: #2b59c3;
+  --brand-soft: #edf2fc;
+  --bg: #f9f8f5;
   --surface: #ffffff;
-  --text: #171b20;
-  --text-2: #5c6673;
-  --border: #dde1e6;
-  --ok: #1f9d55;
-  --warn: #c77700;
-  --danger: #d64545;
+  --text: #1c1b19;
+  --text-2: #5a5751;
+  --border: #e6e3dc;
+  --ok: #267a52;
+  --warn: #b86e00;
+  --danger: #c43b3b;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --brand: #5b8cff;
-    --brand-soft: #1e2a44;
-    --bg: #111418;
-    --surface: #1a1f24;
-    --text: #f2f4f7;
-    --text-2: #aab2bd;
-    --border: #2e353d;
+    --brand: #6b94f2;
+    --brand-soft: #1e2c47;
+    --bg: #141311;
+    --surface: #1c1b18;
+    --text: #edebe6;
+    --text-2: #a6a198;
+    --border: #2c2a25;
+    --ok: #4cc38a;
+    --warn: #e5a445;
+    --danger: #ef6c6c;
   }
 }
 
@@ -188,6 +191,23 @@ body {
   flex: 0 0 auto;
   accent-color: var(--brand);
   cursor: pointer;
+}
+
+.toggle-row select {
+  height: 32px;
+  padding: 0 10px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.toggle-row select:focus {
+  outline: none;
+  border-color: var(--brand);
+  box-shadow: 0 0 0 2px var(--brand-soft);
 }
 
 .plain-list {

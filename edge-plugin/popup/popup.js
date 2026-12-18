@@ -112,7 +112,7 @@
     chrome.runtime.openOptionsPage();
   }
   btnOptions.addEventListener("click", openOptions);
-  btnOptionsFoot.addEventListener("click", openOptions);
+  if (btnOptionsFoot) btnOptionsFoot.addEventListener("click", openOptions);
 
   try {
     chrome.storage.onChanged.addListener(function (changes, area) {

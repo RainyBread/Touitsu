@@ -4,6 +4,21 @@
 
 ---
 
+## 2026-12-18
+
+### Japanese Editorial 视觉升级与三阶段体验闭环（Phase 1–3）
+- **设计系统与深色模式修复（Phase 1）**：[web/tokens.css](../web/tokens.css) 升级为 **Japanese Editorial（日式编辑书桌）** 色板（和纸暖白 `#F9F8F5` / 墨夜暖黑 `#141311` / 绀青 `#2B59C3` / 朱红音调核 `#C43B3B`）；新增 `--font-family-ja` / `--font-family-ja-serif` 并落地 `--font-family-mono`；[web/style.css](../web/style.css) 实现零硬编码 hex 色值，彻底修复深色模式下 `.content-hit mark`、划词胶囊与词带可读性；并置词头簇去外框改为左侧 `3px` 色带；宽屏为右侧 `#side-index` 预留安全留白并补齐 `768–1100px` 平板断点。
+- **核心查词交互升级（Phase 2）**：
+  - 新增纯逻辑模块 [web/lib/peekpos.js](../web/lib/peekpos.js)（配 5 项回归单测），解决网页放大/拥挤时悬停词单中间卡片 Peek 遮挡并抢走指针焦点的问题（四向自动翻转 + 动态 `maxHeight` + 指针避让）。
+  - 合并搜索控制台双折叠为单一 **「筛选 (N)」** 两态开关；结果视图切换（并置/列表/星图）直接复用 `state.lastResultData` 零延迟重绘；合并全局 `Escape` 优先级关闭栈并防护方向键误触；为全部动态日文 DOM 节点注入 `lang="ja"`。
+- **体验闭环与 Edge 扩展对齐（Phase 3）**：
+  - 顶栏 `⚙ 设置` 新增后台任务呼吸指示点，词典导入 Toast 提供「查看进度」一键直达设置「数据维护」分区；设置抽屉新增顶部快速分区锚点。
+  - 局域网已配对会话取消高频阻塞式 `window.confirm`（高危操作保留各自显式确认）；命令面板补齐星图/设置/筛选/全部折叠；异步写操作统一接入 `withBusyButton` 防连点保护。
+  - Edge 扩展同步 Japanese Editorial 明暗色板与暗色划词浮层，清理 Popup 底部重复设置按钮，并在 Options 新增「默认音调显示模式（变形 / 原形）」预设。
+- **文档体系重构**：精简 [README.md](../README.md) 为产品首页，建立 `docs/user-guide/` 与 `docs/developer/architecture.md`，独立出本 `CHANGELOG.md`。
+
+---
+
 ## 2026-12-11
 
 ### Peek / 意志形与规则审核

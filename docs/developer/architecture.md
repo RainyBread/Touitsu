@@ -43,7 +43,7 @@ Touitsu/
 │   ├── tokens.css       # 三层设计 Token（基础 / 语义 / 组件）与深色主题映射
 │   ├── style.css        # 组件与响应式样式
 │   ├── app.js           # 交互调度与 DOM 渲染
-│   └── lib/*.js         # 16 个 UMD 纯逻辑模块及对应 *.test.js（Node 20+ 可直接测试）
+│   └── lib/*.js         # 17 个 UMD 纯逻辑模块及对应 *.test.js（Node 20+ 可直接测试）
 ├── edge-plugin/         # Microsoft Edge MV3 划词扩展（独立版本 0.1.2，无构建）
 ├── flutter-app/         # Android 平板离线客户端（Flutter + 内置 MeCab 0.996）
 ├── scripts/             # 辅助脚本（generate_icons.py、refresh_test_words.py 等）
@@ -82,7 +82,7 @@ pip install -e .[dev]
      web/lib/searchstate.test.js web/lib/tags.test.js web/lib/frame.test.js \
      web/lib/masonry.test.js web/lib/frequency.test.js web/lib/resultindex.test.js \
      web/lib/compact.test.js web/lib/trail.test.js web/lib/batch.test.js \
-     web/lib/resultpage.test.js
+     web/lib/resultpage.test.js web/lib/peekpos.test.js
    ```
 3. **Edge 扩展测试**（无 npm 依赖）：
    ```bash

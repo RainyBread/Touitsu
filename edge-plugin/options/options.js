@@ -18,6 +18,7 @@
     capsuleEnabled: document.getElementById("opt-capsule"),
     reuseLookupTab: document.getElementById("opt-reuse"),
   };
+  const pitchModeSelect = document.getElementById("opt-pitch-mode");
 
   let settings = S.normalizeSettings(S.DEFAULTS);
 
@@ -42,6 +43,9 @@
     Object.keys(toggles).forEach(function (key) {
       toggles[key].checked = !!settings[key];
     });
+    if (pitchModeSelect) {
+      pitchModeSelect.value = settings.pitchMode === "lemma" ? "lemma" : "inflected";
+    }
   }
 
   function showStatus(kind, text) {
@@ -65,6 +69,9 @@
     }
     const next = {
       serverOrigin: origin,
+      pitchMode: pitchModeSelect && pitchModeSelect.value === "lemma"
+        ? "lemma"
+        : "inflected",
     };
     Object.keys(toggles).forEach(function (key) {
       next[key] = !!toggles[key].checked;

@@ -1,7 +1,7 @@
-/* Selection overlay ported from web/style.css:519-617, plus the shared
+/* Selection overlay ported from web/style.css, plus the shared
  * button/helper rules the Peek card depends on. Keep visual values in sync
- * with the main app; design tokens are prepended under .sel-pop by
- * scripts/sync-vendor.mjs. */
+ * with the main app (Japanese Editorial Design System); design tokens are
+ * prepended under .sel-pop by scripts/sync-vendor.mjs. */
 
 *,
 *::before,
@@ -11,6 +11,36 @@
 
 .hidden {
   display: none !important;
+}
+
+/* Support system dark mode inside the Shadow DOM overlay */
+@media (prefers-color-scheme: dark) {
+  .sel-pop:not([data-theme="light"]) {
+    --bg-page: #141311;
+    --bg-surface: #1c1b18;
+    --bg-subtle: #24221e;
+    --bg-surface-hover: #2d2b26;
+    --bg-selected: #1e2c47;
+    --bg-toast: #2d2b26;
+    --text-primary: #edebe6;
+    --text-secondary: #a6a198;
+    --text-placeholder: #757068;
+    --text-on-brand: #ffffff;
+    --border-default: #2c2a25;
+    --border-strong: #3e3b34;
+    --border-focus: #6b94f2;
+    --brand-hover: #83a6f5;
+    --accent-pitch: #ef6c6c;
+    --accent-inflect: #e5a445;
+    --state-success: #4cc38a;
+    --state-warning: #e5a445;
+    --state-danger: #ef6c6c;
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+    --shadow-md: 0 8px 22px rgba(0, 0, 0, 0.45), 0 0 0 1px #3e3b34;
+    --shadow-lg: 0 14px 36px rgba(0, 0, 0, 0.55), 0 0 0 1px #3e3b34;
+    --focus-ring: 0 0 0 2px #1e2c47, 0 0 0 4px #6b94f2;
+    color-scheme: dark;
+  }
 }
 
 .sel-pop {
@@ -28,7 +58,7 @@
   color: var(--text-primary);
   direction: ltr;
   text-align: left;
-  color-scheme: light;
+  color-scheme: light dark;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -38,13 +68,14 @@
 
 .sel-bubble {
   position: fixed;
-  z-index: var(--z-toast);
+  z-index: var(--z-popover);
   background: var(--border-focus);
   color: var(--text-on-brand);
   padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-full);
   font-family: inherit;
   font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
   cursor: pointer;
   box-shadow: var(--shadow-md);
   border: 0;
@@ -56,12 +87,12 @@
 }
 
 .sel-bubble:hover {
-  background: #245fce;
+  background: var(--brand-hover);
 }
 
 .sel-bubble:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--border-focus), var(--shadow-md);
+  box-shadow: var(--focus-ring), var(--shadow-md);
 }
 
 .sel-reading {
@@ -69,15 +100,16 @@
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 5px;
-  background: #fff;
-  color: #000;
-  border: 1px solid rgba(0, 0, 0, 0.18);
+  gap: 6px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
   padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-full);
+  font-family: var(--font-family-ja);
   font-size: var(--font-size-sm);
   line-height: 1.5;
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--shadow-md);
   white-space: normal;
   overflow-wrap: anywhere;
   text-align: center;
@@ -87,6 +119,7 @@
 
 .sel-reading.expanded {
   border-radius: var(--radius-lg);
+  padding: var(--space-2) var(--space-3);
   text-align: left;
 }
 
@@ -111,16 +144,17 @@
 
 .sel-reading.expanded .sel-reading-label {
   justify-content: flex-start;
-  color: #444;
+  color: var(--text-secondary);
 }
 
 .pitch-hit {
-  color: #c62828;
+  color: var(--accent-pitch);
+  font-weight: var(--font-weight-semibold);
 }
 
 .sel-label-caret {
   font-size: var(--font-size-xs);
-  opacity: 0.6;
+  opacity: 0.65;
   flex-shrink: 0;
 }
 
@@ -139,9 +173,9 @@
   flex-wrap: wrap;
   align-items: stretch;
   justify-content: center;
-  gap: 4px 6px;
-  padding-top: 5px;
-  border-top: 1px dashed rgba(0, 0, 0, 0.14);
+  gap: 5px 6px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border-strong);
   cursor: default;
 }
 
@@ -157,23 +191,25 @@
   justify-content: space-between;
   gap: var(--space-2);
   padding-bottom: 2px;
+  font-family: var(--font-family-base);
 }
 
 .sel-ribbon-title {
   font-size: var(--font-size-xs);
-  color: #666;
+  color: var(--text-secondary);
 }
 
 .sel-pitch-mode {
   display: inline-flex;
   gap: 2px;
   padding: 2px;
-  background: var(--bg-surface-hover);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
 }
 
 .sel-pitch-mode button {
-  height: 22px;
+  height: 24px;
   padding: 0 8px;
   border: none;
   cursor: pointer;
@@ -186,7 +222,8 @@
 
 .sel-pitch-mode button.on {
   background: var(--bg-surface);
-  color: var(--text-primary);
+  color: var(--border-focus);
+  font-weight: var(--font-weight-semibold);
   box-shadow: var(--shadow-sm);
 }
 
@@ -198,13 +235,13 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 0;
-  padding: 2px 7px;
-  min-height: 30px;
-  background: #fff;
-  color: #000;
-  border: 1px solid rgba(0, 0, 0, 0.22);
-  border-radius: 8px;
+  gap: 1px;
+  padding: 3px 8px;
+  min-height: 32px;
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
   font: inherit;
   line-height: 1.2;
 }
@@ -212,7 +249,7 @@
 .sel-token:hover,
 .sel-token:focus-visible {
   border-color: var(--border-focus);
-  background: #f3f6ff;
+  background: var(--bg-selected);
   outline: none;
   box-shadow: 0 0 0 1px var(--border-focus);
 }
@@ -228,28 +265,30 @@
 
 .tok-reading {
   font-size: var(--font-size-xs);
-  color: #444;
+  color: var(--text-secondary);
 }
 
 .tok-badge {
   position: absolute;
   top: -5px;
   right: -5px;
-  min-width: 13px;
-  height: 13px;
+  min-width: 14px;
+  height: 14px;
   padding: 0 2px;
   border-radius: var(--radius-full);
-  background: #c77700;
-  color: #fff;
+  background: var(--accent-inflect);
+  color: var(--text-on-brand);
+  font-family: var(--font-family-base);
   font-size: 9px;
-  line-height: 13px;
+  font-weight: var(--font-weight-semibold);
+  line-height: 14px;
   text-align: center;
 }
 
 .sel-connector {
   align-self: center;
-  padding: 0 1px;
-  color: #777;
+  padding: 0 2px;
+  color: var(--text-secondary);
   font-size: var(--font-size-sm);
   cursor: default;
 }
@@ -262,7 +301,7 @@
 .sel-punct {
   padding: 0;
   margin: 0 -1px;
-  color: #666;
+  color: var(--text-placeholder);
 }
 
 .sel-peek {
@@ -272,10 +311,10 @@
   overscroll-behavior: contain;
   background: var(--bg-surface);
   color: var(--text-primary);
-  border: 1px solid var(--border-default);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-lg);
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-3);
   text-align: left;
   user-select: text;
 }
@@ -296,20 +335,23 @@
 }
 
 .sel-peek-word {
+  font-family: var(--font-family-ja-serif);
   font-size: var(--font-size-lg);
   font-weight: var(--font-weight-semibold);
 }
 
 .sel-peek-reading {
+  font-family: var(--font-family-ja);
   margin-top: 1px;
   color: var(--border-focus);
   font-size: var(--font-size-sm);
 }
 
 .sel-peek-text {
+  font-family: var(--font-family-ja);
   margin: var(--space-2) 0;
   font-size: var(--font-size-sm);
-  line-height: 1.6;
+  line-height: 1.65;
   white-space: pre-wrap;
 }
 
@@ -327,13 +369,13 @@
 
 .sel-peek-dict {
   max-width: 100%;
-  height: 26px;
-  padding: 0 var(--space-1);
+  min-height: 28px;
+  padding: 0 var(--space-2);
   font-family: inherit;
   font-size: var(--font-size-xs);
   color: var(--text-primary);
   background: var(--bg-surface);
-  border: 1px solid var(--border-default);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
 }
 
@@ -360,11 +402,17 @@
   font-family: inherit;
   font-size: var(--font-size-lg);
   line-height: 1;
-  padding: 2px 4px;
+  min-width: 28px;
+  min-height: 28px;
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .sel-peek-close:hover {
   color: var(--text-primary);
+  background: var(--bg-surface-hover);
 }
 
 .primary-btn {
@@ -377,11 +425,16 @@
   min-height: var(--tap-target);
   font-family: inherit;
   font-size: var(--font-size-md);
+  font-weight: var(--font-weight-medium);
+}
+
+.primary-btn:hover:not(:disabled) {
+  background: var(--brand-hover);
 }
 
 .primary-btn:disabled {
-  opacity: 0.56;
-  cursor: default;
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .link-btn {
@@ -396,8 +449,13 @@
   border-radius: var(--radius-sm);
 }
 
-.link-btn:hover {
+.link-btn:hover:not(:disabled) {
   background: var(--bg-surface-hover);
+}
+
+.link-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
 }
 
 /* Small transient message for lookup/copy failures. Hard-coded colors
@@ -408,15 +466,15 @@
   top: 16px;
   transform: translateX(-50%);
   max-width: min(420px, 92vw);
-  background: #171b20;
+  background: #1c1b19;
   color: #fff;
-  padding: 6px 12px;
-  border-radius: 999px;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC",
-    "Yu Gothic UI", "Meiryo", sans-serif;
+  padding: 6px 14px;
+  border-radius: 6px;
+  font-family: "Noto Sans SC", "Microsoft YaHei UI", -apple-system,
+    BlinkMacSystemFont, "Segoe UI", "Yu Gothic UI", "Meiryo", sans-serif;
   font-size: 13px;
   line-height: 1.4;
-  box-shadow: 0 4px 12px rgba(23, 27, 32, 0.2);
+  box-shadow: 0 6px 18px rgba(28, 27, 25, 0.22);
   pointer-events: none;
   text-align: center;
 }

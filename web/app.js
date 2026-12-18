@@ -112,11 +112,27 @@ function rerunIfQuery() {
   if (q) doSearch(q, { record: false, keepScroll: true });
 }
 
+function activeFilterCount() {
+  let n = state.ui.selectedTags.length;
+  if (state.ui.matchMode && state.ui.matchMode !== "full") n += 1;
+  if (state.ui.group || state.ui.dictFilter) n += 1;
+  if (state.ui.useDeinflect === false) n += 1;
+  return n;
+}
+function updateFilterToggleBadge() {
+  const btn = $("#btn-advanced");
+  if (!btn) return;
+  const count = activeFilterCount();
+  const open = !$("#advanced").classList.contains("hidden");
+  btn.textContent = count > 0 ? `筛选 (${count})` : "筛选";
+  btn.setAttribute("aria-expanded", open ? "true" : "false");
+  btn.classList.toggle("on", open || count > 0);
+}
 function advancedEffectiveOpen() {
   if (state.ui.advancedTouched && typeof state.ui.advancedOpen === "boolean") {
     return state.ui.advancedOpen;
   }
-  return window.innerWidth >= 768;
+  return false;
 }
 function setAdvanced(open, opts = {}) {
   if (!opts.silent) {
@@ -125,8 +141,7 @@ function setAdvanced(open, opts = {}) {
     saveUI();
   }
   $("#advanced").classList.toggle("hidden", !open);
-  $("#btn-advanced").setAttribute("aria-expanded", open ? "true" : "false");
-  $("#btn-advanced").classList.toggle("on", !!open);
+  updateFilterToggleBadge();
 }
 function applyAdvancedPreference() {
   setAdvanced(advancedEffectiveOpen(), { silent: true });
@@ -222,10 +237,13 @@ function initConsoleChrome() {
   setHeaderVar();
   if (window.ResizeObserver && header) new ResizeObserver(setHeaderVar).observe(header);
   window.addEventListener("resize", setHeaderVar);
-  // Keep the startup page quiet and leave room for the daily shelf; the
-  // user can expand with the same button during the session.
-  setConsoleCollapsed(true, { persist: false });
-  $("#btn-console").onclick = () => setConsoleCollapsed(!state.ui.consoleCollapsed);
+  // Unified 2-state console: keep the console visible so status/selected-tags
+  // are never hidden behind a second collapse toggle; #advanced starts quiet
+  // and expands on demand via the single "筛选" button.
+  setConsoleCollapsed(false, { persist: false });
+  setAdvanced(false, { silent: true });
+  const btnConsole = $("#btn-console");
+  if (btnConsole) btnConsole.onclick = () => setConsoleCollapsed(!state.ui.consoleCollapsed);
   // Toggle compact state from a stable sentinel in normal flow. The previous
   // scrollY thresholds oscillated at the boundary: hiding console rows
   // changed the document height, scroll anchoring nudged scrollY back, and
@@ -340,9 +358,10 @@ window.fetch = (url, opts = {}) => {
     toast("只读模式：请先配对设备");
     return Promise.reject(new Error("readonly"));
   }
-  if (isWrite && state.remote && !window.confirm("确认执行此写操作？")) {
-    return Promise.reject(new Error("cancelled"));
-  }
+  // Once paired with a valid short-lived HttpOnly session, routine actions
+  // (toggling dicts, exporting Anki, saving preferences) run without nag
+  // popups. High-impact actions (delete/migrate/rotate/script compat) keep
+  // their own explicit confirmation prompts at the call site.
   return _origFetch(url, opts).then((r) => {
     if (isWrite && r.status === 401) {
       state.readOnly = true;
@@ -829,6 +848,7 @@ function buildSelReading(morphemes, opts) {
     ? options.expanded : el.classList.contains("expanded");
   selMorphemes = morphemes;
   selLabel = label;
+  el.lang = "ja";
   el.textContent = "";
   el.classList.remove("expanded");
   const btn = document.createElement("button");
@@ -938,6 +958,7 @@ function renderSelPeek(view) {
   head.className = "sel-peek-head";
   const word = document.createElement("span");
   word.className = "sel-peek-word";
+  word.lang = "ja";
   word.textContent = wordText;
   const close = document.createElement("button");
   close.type = "button";
@@ -1174,36 +1195,7 @@ if (selReadingEl()) {
     toggleSelRibbon();
   });
 }
-document.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape") return;
-  const rp = recommendPeekEl();
-  if (rp && !rp.classList.contains("hidden")) {
-    hideRecommendPeek();
-    return;
-  }
-  if (state.explore.open) {
-    closeExplore();
-    return;
-  }
-  const trailPop = $("#trail-pop");
-  if (trailPop && !trailPop.classList.contains("hidden")) {
-    hideTrailPop();
-    return;
-  }
-  const pop = selPopRoot();
-  if (!pop || pop.classList.contains("hidden")) return;
-  const peek = selPeekEl();
-  if (peek && !peek.classList.contains("hidden")) {
-    hideSelPeek();
-    return;
-  }
-  const reading = selReadingEl();
-  if (reading && reading.classList.contains("expanded")) {
-    toggleSelRibbon(false);
-    return;
-  }
-  hideSelBubble();
-});
+  // Escape layering is handled by the unified global keydown dispatcher below.
 document.addEventListener("mouseup", (e) => {
   if (e.target.closest && e.target.closest("#sel-pop, #sel-bubble")) return;
   setTimeout(() => {
@@ -1399,6 +1391,7 @@ function renderChips() {
 }
 
 function renderSelectedBar() {
+  updateFilterToggleBadge();
   const bar = $("#selected-bar");
   bar.innerHTML = "";
   if (!state.ui.selectedTags.length) {
@@ -1446,6 +1439,7 @@ function renderMatchMode() {
   document.querySelectorAll("#match-mode button").forEach((b) => {
     b.classList.toggle("on", b.dataset.mode === state.ui.matchMode);
   });
+  updateFilterToggleBadge();
 }
 
 /* ---- persistent recents (always visible) ---- */
@@ -1464,6 +1458,7 @@ function renderRecents() {
   state.ui.recents.forEach((w) => {
     const b = document.createElement("button");
     b.className = "chip";
+    b.lang = "ja";
     b.textContent = w;
     b.title = "点击回跳";
     b.onclick = () => {
@@ -1597,9 +1592,32 @@ function scheduleHideRecommendPeek(delay = 220) {
 function positionRecommendPeek(anchor) {
   const el = recommendPeekEl();
   if (!el || !anchor || el.classList.contains("hidden")) return;
+  // Reset any previous dynamic height cap before measuring natural dimensions.
+  el.style.maxHeight = "";
   const rect = anchor.getBoundingClientRect();
   const w = el.offsetWidth;
   const h = el.offsetHeight;
+  if (window.TouitsuPeekPos && typeof TouitsuPeekPos.placeAroundAnchor === "function") {
+    const pos = TouitsuPeekPos.placeAroundAnchor(
+      rect,
+      { width: w, height: h },
+      { width: window.innerWidth, height: window.innerHeight },
+      { margin: 8, minHeight: 108, pointer: lastMouse }
+    );
+    if (pos.maxHeight != null) {
+      el.style.maxHeight = pos.maxHeight + "px";
+      if (pos.placement === "top") {
+        // Re-align above anchor after applying the tighter maxHeight cap.
+        const cappedH = el.offsetHeight;
+        el.style.left = pos.left + "px";
+        el.style.top = Math.max(8, Math.round(rect.top - cappedH - 8)) + "px";
+        return;
+      }
+    }
+    el.style.left = pos.left + "px";
+    el.style.top = pos.top + "px";
+    return;
+  }
   const margin = 8;
   let left = rect.right + margin;
   if (left + w > window.innerWidth - margin) left = rect.left - w - margin;
@@ -1674,6 +1692,7 @@ function renderRecommendPeek(view) {
   head.className = "rp-head";
   const word = document.createElement("span");
   word.className = "rp-word";
+  word.lang = "ja";
   word.textContent = wordText;
   const close = document.createElement("button");
   close.type = "button";
@@ -1749,6 +1768,7 @@ function makeRecommendCard(w) {
   const card = document.createElement("button");
   card.type = "button";
   card.className = "recommend-card";
+  card.lang = "ja";
   const word = document.createElement("span");
   word.className = "recommend-card-word";
   word.textContent = w.word;
@@ -2968,6 +2988,7 @@ function renderResults(data) {
       head.setAttribute("aria-expanded", "true");
       const k = document.createElement("span");
       k.className = "cluster-key";
+      k.lang = "ja";
       k.textContent = cl.key;
       head.appendChild(k);
       if (cl.shared) {
@@ -3021,6 +3042,10 @@ function renderResults(data) {
       const sec = makeSection(d.dict_name, d.tags, d.matched_via, d.entries, dictById(d.dict_id));
       if (idx >= 3) {
         sec.classList.add("collapsed");
+        const countTag = document.createElement("span");
+        countTag.className = "hint";
+        countTag.textContent = `${d.entries.length} 条 · 点击展开`;
+        sec.querySelector(".dict-head").insertBefore(countTag, sec.querySelector(".card-copy"));
         sec.querySelector(".arrow").textContent = "▶";
         sec.querySelector(".dict-head").setAttribute("aria-expanded", "false");
       }
@@ -3061,6 +3086,7 @@ function renderSideIndex() {
   keys.forEach((key) => {
     const b = document.createElement("button");
     b.className = "side-index-item" + (state.sideIndexKey === key ? " on" : "");
+    b.lang = "ja";
     // The trailing mark keeps the right-aligned word visually attached to
     // the edge without drawing a panel/box over the entry text.
     b.textContent = key + "-";
@@ -3298,6 +3324,7 @@ async function renderPitch(q, seq) {
     const label = TouitsuPitch.typeLabel(morae.length, m.nucleus);
     const word = document.createElement("div");
     word.className = "pitch-word";
+    word.lang = "ja";
     const row = document.createElement("div");
     row.className = "pitch-morae";
     morae.forEach((mo, i) => {
@@ -3482,6 +3509,7 @@ function renderBreadcrumb() {
     b.title = current ? "查看本次查词轨迹" : "回到：" + w;
     const word = document.createElement("span");
     word.className = "crumb-word";
+    if (w !== EXPLORE_LABEL) word.lang = "ja";
     word.textContent = w;
     b.appendChild(word);
     if (current) {
@@ -3866,6 +3894,7 @@ async function fetchSuggest(q) {
       main.className = "suggest-main";
       const key = document.createElement("span");
       key.className = "suggest-key";
+      key.lang = "ja";
       key.textContent = item.key;
       main.appendChild(key);
       const meta = document.createElement("span");
@@ -4084,16 +4113,14 @@ $("#btn-search").onclick = () => doSearch($("#query").value.trim(), {
   record: true, batchFallback: true,
 });
 $("#btn-advanced").onclick = () => {
-  // The console starts collapsed; make the advanced button useful instead
-  // of toggling a hidden section. Expanding the console to reach the
-  // section means the user wants to see it, not to close it.
-  const wasCollapsed = state.ui.consoleCollapsed;
-  if (wasCollapsed) setConsoleCollapsed(false);
+  if (state.ui.consoleCollapsed) setConsoleCollapsed(false);
   document.body.classList.remove("console-compact");
-  setAdvanced(wasCollapsed ? true : !advancedEffectiveOpen());
+  const isOpen = !$("#advanced").classList.contains("hidden");
+  setAdvanced(!isOpen);
 };
 $("#group-select").onchange = (e) => {
   setScopeFromSelect(e.target.value);
+  updateFilterToggleBadge();
   saveUI();
   rerunIfQuery();
 };
@@ -4515,11 +4542,11 @@ function renderDictPanel() {
   const save = document.createElement("button");
   save.className = "primary-btn";
   save.textContent = "保存";
-  save.onclick = () => {
+  save.onclick = () => withBusyButton(save, () => {
     const tags = [...state.dictDraftTags];
     const groups = TouitsuLibrary.parseGroups(gInput.value);
-    saveDict(d.id, { tags, groups });
-  };
+    return saveDict(d.id, { tags, groups });
+  }, "保存中…");
   // Chips need a data-tag so debugging/tests don't depend on display labels.
   [...chips.children].forEach((el, i) => { el.dataset.tag = allTagIds()[i]; });
   const neighbors = TouitsuLibrary.shelfNeighbors(state.dicts, state.tagRegistry, d.id);
@@ -4556,7 +4583,7 @@ function renderDictPanel() {
 $("#dict-panel-close").onclick = closeDictPanel;
 $("#delete-close").onclick = closeDeleteModal;
 $("#delete-cancel").onclick = closeDeleteModal;
-$("#delete-confirm").onclick = confirmDelete;
+$("#delete-confirm").onclick = () => withBusyButton($("#delete-confirm"), confirmDelete, "移除中…");
 $("#btn-select-mode").onclick = () => setSelectMode(!state.libSelectMode);
 $("#batch-all").onclick = () => {
   state.dicts.forEach((d) => state.libSelection.add(d.id));
@@ -4776,12 +4803,16 @@ async function postSetting(key, value) {
   setNested(state.config, key, value);
   return true;
 }
-async function openSettings() {
+async function openSettings(sectionId) {
   closeDictPanel();
   closeEntryPanel();
   $("#settings-panel").classList.remove("hidden");
   await refreshSetupStatus();
   renderSettings();
+  if (typeof sectionId === "string" && sectionId) {
+    const target = document.getElementById(sectionId);
+    if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
 }
 function closeSettings() {
   $("#settings-panel").classList.add("hidden");
@@ -4792,9 +4823,10 @@ async function refreshSetupStatus() {
   try { state.contentStatus = await (await fetch("/api/content/status")).json(); } catch { state.contentStatus = []; }
   try { state.corpusStatus = await (await fetch("/api/corpus/status")).json(); } catch {}
 }
-function settingsSection(title, nodes) {
+function settingsSection(title, nodes, id) {
   const sec = document.createElement("section");
   sec.className = "settings-section";
+  if (id) sec.id = id;
   const h = document.createElement("h3");
   h.textContent = title;
   sec.appendChild(h);
@@ -4844,6 +4876,35 @@ function settingHint(text) {
   d.textContent = text;
   return d;
 }
+function trackSettingsJob(jobId, label, queued) {
+  if (queued) toast(`${label}已排队，当前任务结束后自动开始`, {
+    label: "查看进度", fn: () => openSettings("settings-sec-data"),
+  });
+  const setJobText = (txt) => {
+    state.lastSettingsJobText = txt;
+    const el = $("#settings-job");
+    if (el) el.textContent = txt;
+    updateJobIndicator();
+  };
+  setJobText(`${label}：准备中…`);
+  pollJob(jobId, (job) => {
+    const stateText = job.state === "queued"
+      ? `排队中${job.queue_position ? `（第 ${job.queue_position} 位）` : ""}`
+      : `${job.phase || "处理中"} ${Math.round(job.percent || 0)}%`;
+    setJobText(`${label}：${stateText}` +
+      (job.state !== "queued" && job.total ? `（${job.done}/${job.total}）` : ""));
+  }, () => {
+    setJobText(`${label}：完成`);
+    toast(`${label}完成`);
+    refreshSetupStatus().then(() => {
+      if (isShown("#settings-panel")) renderSettings();
+    });
+  }, (job) => {
+    setJobText(`${label}：${job.error || "失败"}`);
+    toast(job.error || `${label}失败`);
+  });
+}
+
 async function runSettingsJob(path, body, label) {
   let r;
   try {
@@ -4861,24 +4922,7 @@ async function runSettingsJob(path, body, label) {
     return;
   }
   const { job_id, queued } = await r.json();
-  if (queued) toast(`${label}已排队，当前任务结束后自动开始`);
-  const el = $("#settings-job");
-  const render = (job) => {
-    if (!el) return;
-    const stateText = job.state === "queued"
-      ? `排队中${job.queue_position ? `（第 ${job.queue_position} 位）` : ""}`
-      : `${job.phase || "处理中"} ${Math.round(job.percent || 0)}%`;
-    el.textContent = `${label}：${stateText}` +
-      (job.state !== "queued" && job.total ? `（${job.done}/${job.total}）` : "");
-  };
-  pollJob(job_id, render, (job) => {
-    if (el) el.textContent = `${label}：完成`;
-    toast(`${label}完成`);
-    refreshSetupStatus().then(renderSettings);
-  }, (job) => {
-    if (el) el.textContent = `${label}：${job.error || "失败"}`;
-    toast(job.error || `${label}失败`);
-  });
+  trackSettingsJob(job_id, label, queued);
 }
 function renderSettings() {
   const body = $("#settings-body");
@@ -4889,13 +4933,30 @@ function renderSettings() {
   const search = cfg.search || {};
   const st = state.setupStatus || {};
 
+  const anchorNav = document.createElement("nav");
+  anchorNav.className = "settings-anchors";
+  anchorNav.setAttribute("aria-label", "设置分区快速跳转");
+  [
+    ["settings-sec-appearance", "外观"],
+    ["settings-sec-search", "搜索"],
+    ["settings-sec-net", "网络/安全"],
+    ["settings-sec-unidic", "UniDic"],
+    ["settings-sec-data", "数据维护"],
+  ].forEach(([secId, label]) => {
+    anchorNav.appendChild(settingsButton(label, "link-btn", () => {
+      const target = document.getElementById(secId);
+      if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+    }));
+  });
+  body.appendChild(anchorNav);
+
   body.appendChild(settingsSection("外观", [
     settingsLine("主题", settingsSelect(
       [["system", "跟随系统"], ["light", "浅色"], ["dark", "深色"]],
       state.ui.themeMode || "system",
       (v) => { state.ui.themeMode = v; saveUI(); applyTheme(); renderSettings(); }
     )),
-  ]));
+  ], "settings-sec-appearance"));
 
   const modeSel = settingsSelect(
     [["localhost", "仅本机"], ["lan", "局域网"], ["off", "关闭（仅本机，无发现）"]],
@@ -5043,8 +5104,8 @@ function renderSettings() {
       }
     }
   ));
-  body.appendChild(settingsSection("搜索", searchNodes));
-  body.appendChild(settingsSection("网络与连接", netNodes));
+  body.appendChild(settingsSection("搜索", searchNodes, "settings-sec-search"));
+  body.appendChild(settingsSection("网络与连接", netNodes, "settings-sec-net"));
 
   body.appendChild(settingsSection("Anki 导出", [
     settingsCheckbox(state.ui.ankiAudio, "导出时包含音频（生成 ZIP，含 media/ 文件夹）", (v) => {
@@ -5160,7 +5221,7 @@ function renderSettings() {
   link.className = "link-btn";
   uniActions.appendChild(link);
   uniNodes.push(uniActions);
-  body.appendChild(settingsSection("UniDic（读音/音调可选）", uniNodes));
+  body.appendChild(settingsSection("UniDic（读音/音调可选）", uniNodes, "settings-sec-unidic"));
 
   const indexes = st.indexes || [];
   const reverseReady = indexes.filter((x) => x.reverse_ready).length;
@@ -5202,6 +5263,7 @@ function renderSettings() {
   const jobState = document.createElement("div");
   jobState.id = "settings-job";
   jobState.className = "hint";
+  jobState.textContent = state.lastSettingsJobText || "";
   dataNodes.push(jobState);
   dataActions.appendChild(settingsButton("存储迁移检查", "link-btn", async () => {
     const r = await fetch("/api/migrate", {
@@ -5269,13 +5331,13 @@ function renderSettings() {
       dataNodes.push(row);
     });
   }
-  body.appendChild(settingsSection("数据维护", dataNodes));
+  body.appendChild(settingsSection("数据维护", dataNodes, "settings-sec-data"));
 
   body.appendChild(settingsSection("关于", [
     settingHint("Touitsu 統一辞書 · 本地优先；源词典只读，删除只影响词典库注册。"),
   ]));
 }
-$("#btn-settings").onclick = openSettings;
+$("#btn-settings").onclick = () => openSettings();
 $("#settings-close").onclick = closeSettings;
 
 async function maybeShowSetup() {
@@ -5335,25 +5397,33 @@ function closeAddModal() {
 async function scanAdd() {
   const path = $("#add-path").value.trim();
   if (!path) return;
-  $("#add-error").classList.add("hidden");
-  $("#add-preview").textContent = "扫描中…";
-  const r = await fetch("/api/scan", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ path }),
-  });
-  if (!r.ok) {
-    const e = await r.json();
-    $("#add-error").textContent = e.detail || "扫描失败";
-    $("#add-error").classList.remove("hidden");
-    $("#add-preview").innerHTML = "";
-    $("#add-import").disabled = true;
-    return;
-  }
-  const data = await r.json();
-  state.addPreview = data.items;
-  state.addFolder = data.folder;
-  renderAddPreview();
+  return withBusyButton($("#add-scan"), async () => {
+    $("#add-error").classList.add("hidden");
+    $("#add-preview").textContent = "扫描中…";
+    let r;
+    try {
+      r = await fetch("/api/scan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path }),
+      });
+    } catch {
+      $("#add-preview").innerHTML = "";
+      return;
+    }
+    if (!r.ok) {
+      const e = await r.json().catch(() => ({}));
+      $("#add-error").textContent = e.detail || "扫描失败";
+      $("#add-error").classList.remove("hidden");
+      $("#add-preview").innerHTML = "";
+      $("#add-import").disabled = true;
+      return;
+    }
+    const data = await r.json();
+    state.addPreview = data.items;
+    state.addFolder = data.folder;
+    renderAddPreview();
+  }, "扫描中…");
 }
 function addPreviewBoxes() {
   return [...document.querySelectorAll("#add-preview input[type=checkbox]")];
@@ -5501,12 +5571,20 @@ async function importAdd() {
         body: JSON.stringify({ ids: res.ids }),
       }).then(async (jr) => {
         if (!jr.ok) {
-          toast("索引启动失败，可在设置中重试");
+          toast("索引启动失败，可在设置中重试", {
+            label: "打开设置", fn: () => openSettings("settings-sec-data"),
+          });
           return;
         }
         const data = await jr.json().catch(() => ({}));
-        toast(data.queued ? "索引任务已排队（设置中可查看进度）" : "索引任务已启动（设置中可查看进度）");
-      }).catch(() => toast("索引启动失败，可在设置中重试"));
+        if (data.job_id) trackSettingsJob(data.job_id, "导入索引", data.queued);
+        toast(
+          data.queued ? "索引任务已排队" : "后台正在建立词典索引",
+          { label: "查看进度", fn: () => openSettings("settings-sec-data") }
+        );
+      }).catch(() => toast("索引启动失败，可在设置中重试", {
+        label: "打开设置", fn: () => openSettings("settings-sec-data"),
+      }));
     }
   };
   return finishImport();
@@ -5516,7 +5594,7 @@ $("#btn-add-dict").onclick = () => openAddModal();
 $("#add-close").onclick = closeAddModal;
 $("#add-browse").onclick = () => openFolderPicker((path) => { $("#add-path").value = path; }, $("#add-path").value.trim());
 $("#add-scan").onclick = scanAdd;
-$("#add-import").onclick = importAdd;
+$("#add-import").onclick = () => withBusyButton($("#add-import"), importAdd, "导入中…");
 $("#add-select-all").onclick = () => setAddSelection("all");
 $("#add-select-none").onclick = () => setAddSelection("none");
 $("#add-select-new").onclick = () => setAddSelection("new");
@@ -5533,8 +5611,8 @@ $("#lib-filter").oninput = (e) => {
   state.libFilter = e.target.value;
   renderManager();
 };
-$("#batch-enable").onclick = () => batchSet(true);
-$("#batch-disable").onclick = () => batchSet(false);
+$("#batch-enable").onclick = () => withBusyButton($("#batch-enable"), () => batchSet(true));
+$("#batch-disable").onclick = () => withBusyButton($("#batch-disable"), () => batchSet(false));
 
 $("#tab-search").onclick = () => switchTab("search");
 $("#tab-manage").onclick = () => switchTab("manage");
@@ -5618,8 +5696,48 @@ function clearRepairProgress() {
   $("#repair-cancel").classList.add("hidden");
   $("#repair-retry").classList.add("hidden");
 }
+state.activeJobs = new Set();
+state.lastSettingsJobText = "";
+
+function updateJobIndicator() {
+  const dot = $("#settings-job-dot");
+  const btn = $("#btn-settings");
+  const busy = state.activeJobs && state.activeJobs.size > 0;
+  if (dot) dot.classList.toggle("hidden", !busy);
+  if (btn) {
+    btn.title = busy && state.lastSettingsJobText
+      ? `设置（后台任务进行中：${state.lastSettingsJobText}）`
+      : "设置";
+  }
+}
+
+async function withBusyButton(btn, fn, busyLabel) {
+  if (btn && btn.disabled) return;
+  const origText = btn ? btn.textContent : "";
+  if (btn) {
+    btn.disabled = true;
+    if (busyLabel) btn.textContent = busyLabel;
+  }
+  try {
+    return await fn();
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      if (busyLabel) btn.textContent = origText;
+    }
+  }
+}
+
 async function pollJob(jobId, onUpdate, onDone, onError) {
   let stopped = false;
+  state.activeJobs.add(jobId);
+  updateJobIndicator();
+  const finish = (cb, arg) => {
+    stopped = true;
+    state.activeJobs.delete(jobId);
+    updateJobIndicator();
+    cb(arg);
+  };
   const tick = async () => {
     if (stopped) return;
     try {
@@ -5627,14 +5745,14 @@ async function pollJob(jobId, onUpdate, onDone, onError) {
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || "任务已失效");
       const job = await r.json();
       onUpdate(job);
-      if (job.state === "done") { onDone(job); return; }
+      if (job.state === "done") { finish(onDone, job); return; }
       if (job.state === "error" || job.state === "cancelled") {
-        onError(job);
+        finish(onError, job);
         return;
       }
       setTimeout(tick, 350);
     } catch (err) {
-      onError({ state: "error", error: err.message || String(err), phase: "任务已失效" });
+      finish(onError, { state: "error", error: err.message || String(err), phase: "任务已失效" });
     }
   };
   tick();
@@ -5795,13 +5913,20 @@ function renderResultView() {
     b.classList.toggle("on", b.dataset.view === state.ui.resultView);
   });
 }
-document.querySelectorAll("#result-view button").forEach((b) => {
-  b.onclick = () => {
-    state.ui.resultView = b.dataset.view;
-    saveUI();
-    renderResultView();
+function switchResultView(view) {
+  if (!view || state.ui.resultView === view) return;
+  state.ui.resultView = view;
+  saveUI();
+  renderResultView();
+  if (state.lastResultData && state.lastQuery === $("#query").value.trim()) {
+    renderResults(state.lastResultData);
+    renderSideIndex();
+  } else {
     rerunIfQuery();
-  };
+  }
+}
+document.querySelectorAll("#result-view button").forEach((b) => {
+  b.onclick = () => switchResultView(b.dataset.view);
 });
 $("#fold-all").onclick = () => {
   const clusters = [...document.querySelectorAll("#results .cluster")];
@@ -5824,17 +5949,43 @@ $("#fold-all").onclick = () => {
   if (!anyOpen) document.querySelectorAll("#results iframe").forEach((f) => f.contentWindow.postMessage({ type: "remeasure" }, "*"));
   document.querySelectorAll("#results .cluster").forEach(scheduleMasonry);
 };
+function isShown(sel) {
+  const el = typeof sel === "string" ? $(sel) : sel;
+  return !!(el && !el.classList.contains("hidden"));
+}
+function closeTopEscapeLayer() {
+  if (isShown("#palette")) { closePalette(); return true; }
+  if (isShown("#folder-modal")) { closeFolderPicker(); return true; }
+  if (isShown("#delete-modal")) { closeDeleteModal(); return true; }
+  if (isShown("#add-modal")) { closeAddModal(); return true; }
+  if (isShown("#setup-modal")) { closeSetup(); return true; }
+  if (isShown("#entry-panel")) { closeEntryPanel(); return true; }
+  if (isShown("#dict-panel")) { closeDictPanel(); return true; }
+  if (isShown("#settings-panel")) { closeSettings(); return true; }
+  if (isShown(recommendPeekEl())) { hideRecommendPeek(); return true; }
+  if (isShown("#trail-pop")) { hideTrailPop(); return true; }
+  const pop = selPopRoot();
+  if (isShown(pop)) {
+    if (isShown(selPeekEl())) { hideSelPeek(); return true; }
+    const reading = selReadingEl();
+    if (reading && reading.classList.contains("expanded")) {
+      toggleSelRibbon(false);
+      return true;
+    }
+    hideSelBubble();
+    return true;
+  }
+  if (state.explore && state.explore.open) { closeExplore(); return true; }
+  if (suggestVisible()) { hideSuggest(); return true; }
+  if (state.libSelectMode) { setSelectMode(false); return true; }
+  if (isShown("#advanced")) { setAdvanced(false); return true; }
+  return false;
+}
 document.addEventListener("keydown", (e) => {
   const inField = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
   if (e.key === "Escape") {
-    closeEntryPanel();
-    closeDictPanel();
-    closeSettings();
-    closeDeleteModal();
-    closeAddModal();
-    closeFolderPicker();
-    if (state.libSelectMode) setSelectMode(false);
-    hideSuggest();
+    if (closeTopEscapeLayer()) e.preventDefault();
+    return;
   }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
     e.preventDefault();
@@ -5853,8 +6004,12 @@ document.addEventListener("keydown", (e) => {
     navForward();
   } else if (!inField && !e.ctrlKey && !e.metaKey && !e.altKey
       && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
-    const overlayOpen = [...document.querySelectorAll(".modal, .entry-panel")]
-      .some((m) => !m.classList.contains("hidden"));
+    const overlayOpen =
+      (state.explore && state.explore.open) ||
+      isShown("#trail-pop") ||
+      isShown(recommendPeekEl()) ||
+      isShown(selPopRoot()) ||
+      [...document.querySelectorAll(".modal, .entry-panel")].some(isShown);
     if (!overlayOpen && !$("#view-search").classList.contains("hidden")) {
       e.preventDefault();
       if (e.key === "ArrowLeft") navBack(); else navForward();
@@ -5870,13 +6025,17 @@ const COMMANDS = [
   { id: "clipboard", label: "剪贴板查词", keywords: "clipboard paste 剪贴板", run: clipboardLookup },
   { id: "library", label: "打开词典库", keywords: "library 词典库", run: () => switchTab("manage") },
   { id: "repair", label: "打开修复词典", keywords: "repair 修复 修复词典", run: () => switchTab("repair") },
+  { id: "settings", label: "打开设置", keywords: "settings config 设置 配置 unidic", run: () => openSettings() },
+  { id: "filter", label: "展开/收起筛选面板", keywords: "filter advanced 筛选 标签 匹配", run: () => { switchTab("search"); $("#btn-advanced").click(); } },
   { id: "add", label: "添加词典", keywords: "add import 添加", run: () => { switchTab("manage"); openAddModal(); } },
   { id: "theme", label: "切换深色/浅色", keywords: "dark theme 深色", run: () => $("#btn-theme").click() },
+  { id: "fold-all", label: "全部收起 / 展开结果", keywords: "fold collapse expand 收起 展开 折叠", run: () => { switchTab("search"); $("#fold-all").click(); } },
   { id: "clear-tags", label: "清空标签", keywords: "clear tags 清空", run: () => { state.ui.selectedTags = []; saveUI(); renderChips(); renderSelectedBar(); rerunIfQuery(); } },
   { id: "all-tags", label: "全选标签", keywords: "all tags 全选", run: () => { if (state.ui.tagSelectMode === "single") return; state.ui.selectedTags = TouitsuTags.selectAll(allTagIds()); saveUI(); renderChips(); renderSelectedBar(); rerunIfQuery(); } },
   { id: "reset-mode", label: "重置匹配模式", keywords: "reset mode 重置", run: () => { state.ui.matchMode = "full"; saveUI(); renderMatchMode(); rerunIfQuery(); } },
-  { id: "cluster", label: "结果并置视图", keywords: "cluster 并置", run: () => { state.ui.resultView = "cluster"; saveUI(); renderResultView(); rerunIfQuery(); } },
-  { id: "list", label: "结果列表视图", keywords: "list 列表", run: () => { state.ui.resultView = "list"; saveUI(); renderResultView(); rerunIfQuery(); } },
+  { id: "cluster", label: "结果并置视图", keywords: "cluster 并置", run: () => switchResultView("cluster") },
+  { id: "list", label: "结果列表视图", keywords: "list 列表", run: () => switchResultView("list") },
+  { id: "graph", label: "结果星图视图", keywords: "graph 星图 关系", run: () => switchResultView("graph") },
   { id: "back", label: "后退", keywords: "back 后退", run: navBack },
   { id: "forward", label: "前进", keywords: "forward 前进", run: navForward },
 ];
@@ -5911,7 +6070,7 @@ $("#palette-input").addEventListener("keydown", (e) => {
   if (e.key === "ArrowDown") { e.preventDefault(); paletteSel = TouitsuCommands.moveSelection(paletteSel, 1, list.length); renderPalette(); }
   else if (e.key === "ArrowUp") { e.preventDefault(); paletteSel = TouitsuCommands.moveSelection(paletteSel, -1, list.length); renderPalette(); }
   else if (e.key === "Enter") { e.preventDefault(); const c = list[paletteSel]; if (c) { closePalette(); c.run(); } }
-  else if (e.key === "Escape") { closePalette(); }
+  else if (e.key === "Escape") { e.stopPropagation(); closePalette(); }
 });
 $("#palette").onclick = (e) => { if (e.target.id === "palette") closePalette(); };
 
@@ -5942,10 +6101,15 @@ renderTagSelectMode();
 updateFloatNav();
 window.addEventListener("resize", () => {
   if (!state.ui.advancedTouched) applyAdvancedPreference();
+  const rp = recommendPeekEl();
+  if (rp && !rp.classList.contains("hidden") && state.recommendPeek.anchor) {
+    positionRecommendPeek(state.recommendPeek.anchor);
+  }
 });
 $("#use-deinflect").checked = state.ui.useDeinflect;
 $("#use-deinflect").onchange = (e) => {
   state.ui.useDeinflect = e.target.checked;
+  updateFilterToggleBadge();
   saveUI();
   rerunIfQuery();
 };
