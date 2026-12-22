@@ -264,9 +264,19 @@ class _TodayShelfState extends State<TodayShelf> {
     }
   }
 
+  void _reopen() {
+    setState(() {
+      _closed = false;
+      _autoTried = false;
+    });
+    if (_today == null) _bootstrap();
+  }
+
   @override
   Widget build(BuildContext context) {
-    if (_closed) return const _ClosedShelf();
+    if (_closed) {
+      return _ClosedShelf(onReopen: _reopen, onExplore: _openExplore);
+    }
     final palette = Theme.of(context).brightness == Brightness.dark
         ? TouitsuPalette.dark
         : TouitsuPalette.light;
@@ -484,7 +494,10 @@ class _TodayCard extends StatelessWidget {
 }
 
 class _ClosedShelf extends StatelessWidget {
-  const _ClosedShelf();
+  const _ClosedShelf({required this.onReopen, required this.onExplore});
+
+  final VoidCallback onReopen;
+  final VoidCallback onExplore;
 
   @override
   Widget build(BuildContext context) {
@@ -504,6 +517,24 @@ class _ClosedShelf extends StatelessWidget {
           Text(
             '输入单词 / 活用形 / 假名开始查词',
             style: TextStyle(color: palette.textSecondary),
+          ),
+          const SizedBox(height: 16),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                onPressed: onReopen,
+                icon: const Icon(Icons.menu_book_outlined, size: 18),
+                label: const Text('展开今日词单'),
+              ),
+              TextButton.icon(
+                onPressed: onExplore,
+                icon: const Icon(Icons.hub_outlined, size: 18),
+                label: const Text('类语探索'),
+              ),
+            ],
           ),
         ],
       ),

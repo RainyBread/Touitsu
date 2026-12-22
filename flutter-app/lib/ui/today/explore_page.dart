@@ -335,6 +335,9 @@ class _ExplorePageState extends State<ExplorePage> {
   }
 
   Widget _wordChip(Map<String, Object?> word) {
+    final palette = Theme.of(context).brightness == Brightness.dark
+        ? TouitsuPalette.dark
+        : TouitsuPalette.light;
     final text = '${word['word'] ?? ''}';
     final reading = '${word['reading'] ?? ''}';
     final tokens = _morphemes[text];
@@ -350,7 +353,7 @@ class _ExplorePageState extends State<ExplorePage> {
               parts: parts,
               fallback: reading,
               maxLines: 1,
-              style: const TextStyle(fontSize: 10, color: Color(0xff5c6673)),
+              style: TextStyle(fontSize: 10, color: palette.textSecondary),
             ),
         ],
       ),

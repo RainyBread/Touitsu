@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart' hide SearchController;
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -22,12 +24,10 @@ class SelectionLayer extends StatefulWidget {
 }
 
 class _SelectionLayerState extends State<SelectionLayer> {
-  static const Color _paper = Color(0xffffffff);
-  static const Color _paperText = Color(0xff171b20);
-  static const Color _hit = Color(0xffc62828);
-  static const Color _connector = Color(0xff777777);
-  static const Color _punct = Color(0xff666666);
-  static const Color _badge = Color(0xffc77700);
+  TouitsuPalette get _palette => Theme.of(context).brightness == Brightness.dark
+      ? TouitsuPalette.dark
+      : TouitsuPalette.light;
+  SelectionController? _selectionController;
 
   String? _activeText;
   String? _loadAttemptedFor;
@@ -39,8 +39,45 @@ class _SelectionLayerState extends State<SelectionLayer> {
   PitchSegment? _peekSegment;
   PeekResult? _peek;
   bool _peekLoading = false;
+  String? _peekError;
   int _peekIndex = 0;
   int _peekSeq = 0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final controller = context.read<SelectionController>();
+    if (!identical(controller, _selectionController)) {
+      _selectionController?.escapeHandler = null;
+      _selectionController = controller;
+      controller.escapeHandler = _handleEscapeKey;
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_selectionController?.escapeHandler == _handleEscapeKey) {
+      _selectionController?.escapeHandler = null;
+    }
+    super.dispose();
+  }
+
+  bool _handleEscapeKey() {
+    if (!mounted) return false;
+    if (_peek != null || _peekLoading) {
+      setState(() {
+        _peek = null;
+        _peekSegment = null;
+        _peekLoading = false;
+      });
+      return true;
+    }
+    if (_expanded) {
+      setState(() => _expanded = false);
+      return true;
+    }
+    return false;
+  }
 
   String get _mode {
     final app = context.read<AppState>();
@@ -97,23 +134,32 @@ class _SelectionLayerState extends State<SelectionLayer> {
       _peekSegment = segment;
       _peek = null;
       _peekLoading = true;
+      _peekError = null;
       _peekIndex = 0;
     });
     PeekResult? result;
     for (final query in queries) {
       try {
-        result = await app.lookup.peek(
-          query: query,
-          dictionaries: search.filteredDictionaries,
-          limit: 220,
-        );
-      } catch (_) {
+        result = await app.lookup
+            .peek(
+              query: query,
+              dictionaries: search.filteredDictionaries,
+              limit: 220,
+            )
+            .timeout(const Duration(seconds: 12));
+      } on TimeoutException {
+        _peekError = '预览加载超时：本地词典可能仍在建立索引或刚载入，请稍后重试。';
         result = null;
+        break;
+      } catch (_) {
+        _peekError = '预览加载失败：无法读取词典预览。';
+        result = null;
+        break;
       }
       if (!mounted || seq != _peekSeq) return;
       // A transport/error result stops here; only a successful miss falls
       // through to the surface-matched query.
-      if (result == null || result.found) break;
+      if (result.found) break;
     }
     if (!mounted || seq != _peekSeq) return;
     setState(() {
@@ -203,6 +249,7 @@ class _SelectionLayerState extends State<SelectionLayer> {
           segment: peekSegment,
           result: null,
           loading: true,
+          error: _peekError,
           child: null,
         ),
       );
@@ -212,7 +259,18 @@ class _SelectionLayerState extends State<SelectionLayer> {
           segment: peekSegment,
           result: peek,
           loading: false,
+          error: _peekError,
           child: _peekBody(peek, peekSegment),
+        ),
+      );
+    } else if (_peekError != null && peekSegment != null) {
+      children.add(
+        _peekCard(
+          segment: peekSegment,
+          result: null,
+          loading: false,
+          error: _peekError,
+          child: null,
         ),
       );
     }
@@ -269,11 +327,13 @@ class _SelectionLayerState extends State<SelectionLayer> {
     return Align(
       alignment: Alignment.center,
       child: Material(
-        color: TouitsuTokens.brand,
+        color: _palette.brand,
         elevation: 8,
-        shape: const StadiumBorder(),
+        shape: StadiumBorder(side: BorderSide(color: _palette.borderStrong)),
         child: InkWell(
-          customBorder: const StadiumBorder(),
+          customBorder: StadiumBorder(
+            side: BorderSide(color: _palette.borderStrong),
+          ),
           onTap: () {
             final selection = context.read<SelectionController>();
             final search = context.read<SearchController>();
@@ -311,11 +371,13 @@ class _SelectionLayerState extends State<SelectionLayer> {
     return Align(
       alignment: Alignment.center,
       child: Material(
-        color: _paper,
+        color: _palette.surface,
         elevation: 8,
-        shape: const StadiumBorder(),
+        shape: StadiumBorder(side: BorderSide(color: _palette.borderStrong)),
         child: InkWell(
-          customBorder: const StadiumBorder(),
+          customBorder: StadiumBorder(
+            side: BorderSide(color: _palette.borderStrong),
+          ),
           onTap: () {
             if (_expanded) {
               setState(() => _expanded = false);
@@ -335,8 +397,8 @@ class _SelectionLayerState extends State<SelectionLayer> {
                 Flexible(
                   child: Text.rich(
                     TextSpan(
-                      style: const TextStyle(
-                        color: _paperText,
+                      style: TextStyle(
+                        color: _palette.textPrimary,
                         fontSize: 14,
                         height: 1.5,
                       ),
@@ -350,7 +412,7 @@ class _SelectionLayerState extends State<SelectionLayer> {
                 Icon(
                   _expanded ? Icons.expand_less : Icons.expand_more,
                   size: 18,
-                  color: _paperText,
+                  color: _palette.textPrimary,
                 ),
               ],
             ),
@@ -369,7 +431,7 @@ class _SelectionLayerState extends State<SelectionLayer> {
         spans.add(
           TextSpan(
             text: mora.text,
-            style: mora.hit ? const TextStyle(color: _hit) : null,
+            style: mora.hit ? TextStyle(color: _palette.accentPitch) : null,
           ),
         );
       }
@@ -385,7 +447,7 @@ class _SelectionLayerState extends State<SelectionLayer> {
     final mode = app.ui.pitchMode == 'lemma' ? 'lemma' : 'inflected';
     final screen = MediaQuery.sizeOf(context);
     return Material(
-      color: _paper,
+      color: _palette.surface,
       elevation: 10,
       borderRadius: BorderRadius.circular(TouitsuTokens.radiusMd),
       child: ConstrainedBox(
@@ -398,10 +460,10 @@ class _SelectionLayerState extends State<SelectionLayer> {
               padding: const EdgeInsets.fromLTRB(12, 8, 8, 4),
               child: Row(
                 children: [
-                  const Text(
+                  Text(
                     '音调',
                     style: TextStyle(
-                      color: _paperText,
+                      color: _palette.textPrimary,
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                     ),
@@ -452,7 +514,7 @@ class _SelectionLayerState extends State<SelectionLayer> {
     if (segment.punct) {
       return Text(
         segment.surface,
-        style: const TextStyle(color: _punct, fontSize: 15),
+        style: TextStyle(color: _palette.textPlaceholder, fontSize: 15),
       );
     }
     if (!segment.content) {
@@ -464,20 +526,20 @@ class _SelectionLayerState extends State<SelectionLayer> {
             segment.reading,
             segment.accent,
             showNumber: false,
-            color: _connector,
+            color: _palette.textSecondary,
             fontSize: 13,
           ),
         ),
       );
     }
     return Material(
-      color: _paper,
+      color: _palette.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(6),
         side: BorderSide(
           color: segment.inflected
-              ? _badge.withValues(alpha: 0.6)
-              : const Color(0xffdde1e6),
+              ? _palette.accentInflect.withValues(alpha: 0.6)
+              : _palette.borderStrong,
         ),
       ),
       child: InkWell(
@@ -493,8 +555,8 @@ class _SelectionLayerState extends State<SelectionLayer> {
                   segment.surface != segment.reading)
                 Text(
                   segment.surface,
-                  style: const TextStyle(
-                    color: _paperText,
+                  style: TextStyle(
+                    color: _palette.textPrimary,
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
                   ),
@@ -505,7 +567,7 @@ class _SelectionLayerState extends State<SelectionLayer> {
                   segment.reading,
                   segment.accent,
                   showNumber: true,
-                  color: _paperText,
+                  color: _palette.textPrimary,
                   fontSize: 13,
                 ),
               ),
@@ -517,12 +579,15 @@ class _SelectionLayerState extends State<SelectionLayer> {
                     vertical: 0,
                   ),
                   decoration: BoxDecoration(
-                    border: Border.all(color: _badge),
+                    border: Border.all(color: _palette.accentInflect),
                     borderRadius: BorderRadius.circular(3),
                   ),
-                  child: const Text(
+                  child: Text(
                     '活',
-                    style: TextStyle(fontSize: 9, color: _badge),
+                    style: TextStyle(
+                      fontSize: 9,
+                      color: _palette.accentInflect,
+                    ),
                   ),
                 ),
             ],
@@ -548,7 +613,7 @@ class _SelectionLayerState extends State<SelectionLayer> {
         spans.add(
           TextSpan(
             text: mora.text,
-            style: mora.hit ? const TextStyle(color: _hit) : null,
+            style: mora.hit ? TextStyle(color: _palette.accentPitch) : null,
           ),
         );
       }
@@ -568,6 +633,7 @@ class _SelectionLayerState extends State<SelectionLayer> {
     required PitchSegment? segment,
     required PeekResult? result,
     required bool loading,
+    required String? error,
     required Widget? child,
   }) {
     final palette = Theme.of(context).brightness == Brightness.dark
@@ -580,7 +646,7 @@ class _SelectionLayerState extends State<SelectionLayer> {
     return Align(
       alignment: Alignment.center,
       child: Material(
-        color: Colors.white,
+        color: _palette.surface,
         elevation: 12,
         borderRadius: BorderRadius.circular(TouitsuTokens.radiusMd),
         clipBehavior: Clip.antiAlias,
@@ -602,8 +668,8 @@ class _SelectionLayerState extends State<SelectionLayer> {
                         word,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: _paperText,
+                        style: TextStyle(
+                          color: _palette.textPrimary,
                           fontSize: 15,
                           fontWeight: FontWeight.w600,
                         ),
@@ -620,6 +686,7 @@ class _SelectionLayerState extends State<SelectionLayer> {
                         _peek = null;
                         _peekSegment = null;
                         _peekLoading = false;
+                        _peekError = null;
                       }),
                       icon: const Icon(Icons.close, size: 18),
                     ),
@@ -640,7 +707,7 @@ class _SelectionLayerState extends State<SelectionLayer> {
                             segment.reading,
                             segment.accent,
                             showNumber: true,
-                            color: _paperText,
+                            color: _palette.textPrimary,
                             fontSize: 12,
                           ),
                         ),
@@ -673,6 +740,18 @@ class _SelectionLayerState extends State<SelectionLayer> {
                           padding: const EdgeInsets.only(top: 4),
                           child: child,
                         )
+                      else if (error != null)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: Text(
+                            error,
+                            style: TextStyle(
+                              color: palette.danger,
+                              fontSize: 12,
+                              height: 1.45,
+                            ),
+                          ),
+                        )
                       else
                         const SizedBox.shrink(),
                       // With several hits the body already shows a dictionary
@@ -704,6 +783,14 @@ class _SelectionLayerState extends State<SelectionLayer> {
                   runSpacing: 4,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
+                    if (error != null && !loading)
+                      OutlinedButton(
+                        onPressed: () {
+                          final retry = _peekSegment;
+                          if (retry != null) _openPeek(retry);
+                        },
+                        child: const Text('重试'),
+                      ),
                     FilledButton(
                       onPressed: _openFullEntry,
                       child: Text(found ? '打开完整词条' : '直接查询'),
@@ -728,7 +815,7 @@ class _SelectionLayerState extends State<SelectionLayer> {
       final shown = segment.word.isNotEmpty ? segment.word : result.query;
       return Text(
         '未在已启用词典中找到「$shown」。',
-        style: const TextStyle(color: _paperText, fontSize: 12),
+        style: TextStyle(color: _palette.textPrimary, fontSize: 12),
       );
     }
     final index = _peekIndex.clamp(0, result.results.length - 1);
@@ -738,8 +825,8 @@ class _SelectionLayerState extends State<SelectionLayer> {
       children: [
         Text(
           entry.snippet,
-          style: const TextStyle(
-            color: _paperText,
+          style: TextStyle(
+            color: _palette.textPrimary,
             fontSize: 12.5,
             height: 1.5,
           ),

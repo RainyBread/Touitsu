@@ -43,6 +43,38 @@
   }
 }
 
+/* Explicit dark opt-in even on a light system theme (options.html). */
+.sel-pop[data-theme="dark"] {
+  --bg-page: #141311;
+  --bg-surface: #1c1b18;
+  --bg-subtle: #24221e;
+  --bg-surface-hover: #2d2b26;
+  --bg-selected: #1e2c47;
+  --bg-toast: #2d2b26;
+  --text-primary: #edebe6;
+  --text-secondary: #a6a198;
+  --text-placeholder: #757068;
+  --text-on-brand: #ffffff;
+  --border-default: #2c2a25;
+  --border-strong: #3e3b34;
+  --border-focus: #6b94f2;
+  --brand-hover: #83a6f5;
+  --accent-pitch: #ef6c6c;
+  --accent-inflect: #e5a445;
+  --state-success: #4cc38a;
+  --state-warning: #e5a445;
+  --state-danger: #ef6c6c;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 8px 22px rgba(0, 0, 0, 0.45), 0 0 0 1px #3e3b34;
+  --shadow-lg: 0 14px 36px rgba(0, 0, 0, 0.55), 0 0 0 1px #3e3b34;
+  --focus-ring: 0 0 0 2px #1e2c47, 0 0 0 4px #6b94f2;
+  color-scheme: dark;
+}
+
+.sel-pop[data-theme="light"] {
+  color-scheme: light;
+}
+
 .sel-pop {
   all: initial;
   position: fixed;

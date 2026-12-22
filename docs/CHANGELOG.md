@@ -16,6 +16,12 @@
   - 局域网已配对会话取消高频阻塞式 `window.confirm`（高危操作保留各自显式确认）；命令面板补齐星图/设置/筛选/全部折叠；异步写操作统一接入 `withBusyButton` 防连点保护。
   - Edge 扩展同步 Japanese Editorial 明暗色板与暗色划词浮层，清理 Popup 底部重复设置按钮，并在 Options 新增「默认音调显示模式（变形 / 原形）」预设。
 - **文档体系重构**：精简 [README.md](../README.md) 为产品首页，建立 `docs/user-guide/` 与 `docs/developer/architecture.md`，独立出本 `CHANGELOG.md`。
+- **Android Flutter 与 Edge 扩展同步升级**：
+  - Flutter `TouitsuTokens`/`TouitsuPalette` 对齐 Japanese Editorial 色板与圆角，新增 `subtle`/`borderStrong`/`accentPitch`/`accentInflect`；修复 `SelectionLayer`、正文搜索 `<mark>` 高亮、`PitchStrip` 与 `ExplorePage` 的深色硬编码。搜索页合并为单一「筛选 (N)」两态并默认收起（展开区限高 34%/280px）；并置词头簇去外框、左置 3px 绀青色带；今日词单关闭后新增「展开今日词单 / 类语探索」入口；设置弹窗增加外观/搜索/UniDic/数据维护锚点；外接键盘支持 `Esc` 分层关闭与 `/` 聚焦搜索框。
+  - Edge 扩展 `position.js` 在上下均无法容纳浮层栈时选出较宽松一侧并返回 `maxHeight` 动态限高（`main.js` 仅压缩 Peek 主体内部滚动），防止遮住选区；新增 `overlayTheme`（跟随系统/浅色/深色）设置并在 Shadow DOM 支持明暗强制切换；`sync-vendor.mjs` 生成 `shared/tokens.css` 供 Popup/Options/Offline 复用，三处不再手写色板；`/api/pitch` 失败时在查词按钮 title 给出原因提示。
+  - **词单 Peek 超时反馈**：`web/app.js` 为今日词单悬停 Peek 的 `/api/peek` 请求增加 12 秒超时与错误态；超时/HTTP 失败/断网不再永久停留在「载入大意…」，而是显示原因与「重试 / 直接查询」入口。
+  - **智能查询慢的排查结论**：该现象不是 HTML/CSS 大更新引入。直接 `curl /api/lookup` 也需约 50–68 秒；启用词典已达 52 部，超过后端 `lookup._READER_CACHE_SIZE = 40`，导致每次查询都在 52 个 `LazyMDict` 之间发生 LRU 抖动（实测缓存 40 时第二轮 49.8 秒，调至 80 后第二轮 0.10 秒）。
+  - **动态 reader 缓存修复**：新增 `lookup.ensure_reader_cache_capacity()`（按启用词典数 + 16 增长、下限 40、不缩小），服务端预热与 `get_dicts()` 均会刷新容量；Flutter `LookupService` 同步动态扩容。实测修复后 `/api/lookup` 与 `/api/peek` 约 0.13–0.28 秒。Flutter 划词 Peek 与 Edge `/api/peek` 同步为 12 秒超时，并为超时给出「本地词典可能仍在建立索引或刚载入」提示与重试入口。
 
 ---
 

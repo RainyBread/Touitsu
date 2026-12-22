@@ -19,7 +19,8 @@ const state = {
   recommendOpen: true,
   recommendPeek: {
     seq: 0, abort: null, word: "", data: null, results: [], selectedId: null,
-    anchor: null, hideTimer: null, showTimer: null, fullWord: "",
+    anchor: null, hideTimer: null, showTimer: null, timeoutTimer: null,
+    error: "", fullWord: "",
   },
   explore: {
     open: false, rows: [], total: 0, types: {}, offset: 0, limit: 12,
@@ -1544,8 +1545,10 @@ function hideRecommendPeek() {
   const p = state.recommendPeek;
   clearTimeout(p.showTimer);
   clearTimeout(p.hideTimer);
+  clearTimeout(p.timeoutTimer);
   p.showTimer = null;
   p.hideTimer = null;
+  p.timeoutTimer = null;
   p.seq += 1;
   if (p.abort) { p.abort.abort(); p.abort = null; }
   const el = recommendPeekEl();
@@ -1559,9 +1562,11 @@ function hideRecommendPeek() {
   p.results = [];
   p.selectedId = null;
   p.anchor = null;
+  p.error = "";
 }
 
 const RECOMMEND_PEEK_HOVER_DELAY = 420;
+const RECOMMEND_PEEK_TIMEOUT = 12000;
 
 function recommendPeekHoverEnabled() {
   return !window.matchMedia
@@ -1650,19 +1655,42 @@ async function showRecommendPeek(card) {
   p.data = null;
   p.results = [];
   p.selectedId = null;
+  p.error = "";
   const seq = ++p.seq;
+  if (p.timeoutTimer) { clearTimeout(p.timeoutTimer); p.timeoutTimer = null; }
   if (p.abort) p.abort.abort();
   const ac = new AbortController();
   p.abort = ac;
   renderRecommendPeek({ loading: true, word: word });
   positionRecommendPeek(card);
   let data = null;
+  let error = "";
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; ac.abort(); }, RECOMMEND_PEEK_TIMEOUT);
+  p.timeoutTimer = timer;
   try {
     const r = await fetch("/api/peek?q=" + encodeURIComponent(word), { signal: ac.signal });
     if (r.ok) data = await r.json();
-  } catch {}
+    else error = `预览加载失败（HTTP ${r.status}）`;
+  } catch {
+    if (seq !== p.seq || p.word !== word) return;
+    error = timedOut
+      ? "预览加载超时：本地词典可能仍在建立索引或刚载入，请稍后重试。"
+      : "预览加载失败：无法连接本地服务。";
+  }
+  clearTimeout(timer);
+  if (p.timeoutTimer === timer) p.timeoutTimer = null;
   if (seq !== p.seq || p.word !== word) return;
   if (p.abort === ac) p.abort = null;
+  if (!data) {
+    p.error = error || "预览加载失败，请重试。";
+    renderRecommendPeek({
+      loading: false, error: p.error, word: word,
+      data: null, results: [], selectedId: null,
+    });
+    positionRecommendPeek(card);
+    return;
+  }
   const results = data && data.found
     ? (Array.isArray(data.results) && data.results.length ? data.results : [data])
     : [];
@@ -1708,6 +1736,32 @@ function renderRecommendPeek(view) {
     loading.className = "rp-text";
     loading.textContent = "载入大意…";
     el.appendChild(loading);
+    el.classList.remove("hidden");
+    return;
+  }
+  if (view.error) {
+    const errorText = document.createElement("div");
+    errorText.className = "rp-text rp-error";
+    errorText.textContent = view.error;
+    el.appendChild(errorText);
+    const errorActions = document.createElement("div");
+    errorActions.className = "rp-actions";
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "primary-btn";
+    retry.textContent = "重试";
+    retry.onclick = (e) => { e.stopPropagation(); showRecommendPeek(p.anchor); };
+    const direct = document.createElement("button");
+    direct.type = "button";
+    direct.className = "link-btn";
+    direct.textContent = "直接查询";
+    direct.onclick = (e) => {
+      e.stopPropagation();
+      hideRecommendPeek();
+      openRecommendWord(view.word);
+    };
+    errorActions.append(retry, direct);
+    el.appendChild(errorActions);
     el.classList.remove("hidden");
     return;
   }

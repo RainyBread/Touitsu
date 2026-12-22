@@ -269,23 +269,24 @@ class _ContentSnippet extends StatelessWidget {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-      color: palette.brandSoft,
+      color: palette.subtle,
       child: Text.rich(
         TextSpan(
           style: TextStyle(fontSize: 12.5, color: palette.textPrimary),
-          children: _markedSpans(snippet),
+          children: _markedSpans(snippet, palette),
         ),
       ),
     );
   }
 
-  List<TextSpan> _markedSpans(String value) {
+  List<TextSpan> _markedSpans(String value, TouitsuPalette palette) {
     final spans = <TextSpan>[];
     var cursor = 0;
     var marked = false;
     final marker = RegExp(r'</?mark>');
     final highlight = TextStyle(
-      backgroundColor: const Color(0xffffe082),
+      backgroundColor: palette.selected,
+      color: palette.textPrimary,
       fontWeight: FontWeight.w600,
     );
     for (final match in marker.allMatches(value)) {

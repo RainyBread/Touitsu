@@ -20,6 +20,7 @@
     capsuleEnabled: true,
     reuseLookupTab: true,
     pitchMode: "inflected",
+    overlayTheme: "system",
   };
 
   function bool(value, fallback) {
@@ -36,6 +37,10 @@
       capsuleEnabled: bool(input.capsuleEnabled, DEFAULTS.capsuleEnabled),
       reuseLookupTab: bool(input.reuseLookupTab, DEFAULTS.reuseLookupTab),
       pitchMode: input.pitchMode === "lemma" ? "lemma" : "inflected",
+      overlayTheme:
+        input.overlayTheme === "light" || input.overlayTheme === "dark"
+          ? input.overlayTheme
+          : "system",
     };
   }
 

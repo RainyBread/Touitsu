@@ -6,6 +6,10 @@ class SelectionController extends ChangeNotifier {
   Rect? globalRect;
   bool visible = false;
 
+  /// Optional layer-level handler (Peek → ribbon → bubble). Returns true when
+  /// the Escape key was consumed without dismissing the whole selection.
+  bool Function()? escapeHandler;
+
   void show({required String selectionText, required Rect rect}) {
     final cleaned = selectionText.replaceAll(RegExp(r'\s+'), ' ').trim();
     if (cleaned.isEmpty) {
@@ -24,5 +28,14 @@ class SelectionController extends ChangeNotifier {
     text = null;
     globalRect = null;
     notifyListeners();
+  }
+
+  /// Handles Escape from a hardware keyboard: collapse one layer per press,
+  /// then hide the selection stack.
+  void handleEscape() {
+    if (!visible) return;
+    final handler = escapeHandler;
+    if (handler != null && handler()) return;
+    hide();
   }
 }

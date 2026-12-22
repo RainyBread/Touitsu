@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/catalog/tags.dart';
 import '../../core/models/search_models.dart';
+import '../../core/state/ui_state.dart';
 import '../../state/app_state.dart';
 import '../../state/search_controller.dart';
 import '../results/results_view.dart';
@@ -13,6 +14,15 @@ import '../theme/tokens.dart';
 import '../today/today_shelf.dart';
 import 'advanced_panel.dart';
 import 'candidate_panel.dart';
+
+/// Counts the non-default search filters, mirroring web/app.js activeFilterCount.
+int activeFilterCount(UiState ui) {
+  var count = ui.selectedTags.length;
+  if (ui.matchMode.isNotEmpty && ui.matchMode != 'full') count++;
+  if (ui.group.isNotEmpty || ui.dictFilter.isNotEmpty) count++;
+  if (!ui.useDeinflect) count++;
+  return count;
+}
 
 class SearchScreen extends StatefulWidget {
   const SearchScreen({super.key});
@@ -27,6 +37,7 @@ class _SearchScreenState extends State<SearchScreen> {
   Timer? _autoTimer;
   bool _advancedOpen = true;
   bool _advancedInitialized = false;
+  int _lastFocusRequest = 0;
 
   @override
   void initState() {
@@ -42,15 +53,17 @@ class _SearchScreenState extends State<SearchScreen> {
     if (!_advancedInitialized) {
       _advancedInitialized = true;
       final app = context.read<AppState>();
-      final size = MediaQuery.sizeOf(context);
-      _advancedOpen =
-          app.ui.advancedOpen ?? (size.width >= 900 && size.height >= 600);
+      _advancedOpen = app.ui.advancedOpen ?? false;
     }
   }
 
   void _syncText() {
     if (!mounted) return;
     final search = context.read<SearchController>();
+    if (_lastFocusRequest != search.focusRequest) {
+      _lastFocusRequest = search.focusRequest;
+      _focus.requestFocus();
+    }
     if (_text.text == search.query) return;
     _text.value = TextEditingValue(
       text: search.query,
@@ -114,6 +127,8 @@ class _SearchScreenState extends State<SearchScreen> {
     final palette = Theme.of(context).brightness == Brightness.dark
         ? TouitsuPalette.dark
         : TouitsuPalette.light;
+    final filterCount = activeFilterCount(app.ui);
+    final filterLabel = filterCount > 0 ? '筛选 ($filterCount)' : '筛选';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -170,7 +185,7 @@ class _SearchScreenState extends State<SearchScreen> {
                               onPressed: () => setState(
                                 () => _advancedOpen = !_advancedOpen,
                               ),
-                              child: Text(_advancedOpen ? '收起' : '高级'),
+                              child: Text(filterLabel),
                             ),
                           ],
                         ),
@@ -191,7 +206,7 @@ class _SearchScreenState extends State<SearchScreen> {
                       OutlinedButton(
                         onPressed: () =>
                             setState(() => _advancedOpen = !_advancedOpen),
-                        child: Text(_advancedOpen ? '收起控制台' : '高级设置'),
+                        child: Text(filterLabel),
                       ),
                     ],
                   );
@@ -200,8 +215,8 @@ class _SearchScreenState extends State<SearchScreen> {
               ConstrainedBox(
                 constraints: BoxConstraints(
                   maxHeight: math.min(
-                    MediaQuery.sizeOf(context).height * 0.42,
-                    360,
+                    MediaQuery.sizeOf(context).height * 0.34,
+                    280,
                   ),
                 ),
                 child: SingleChildScrollView(

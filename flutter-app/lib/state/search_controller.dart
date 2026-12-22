@@ -31,7 +31,14 @@ class SearchController extends ChangeNotifier {
   int batchIndex = 0;
   int _searchSeq = 0;
   int _suggestSeq = 0;
+  int focusRequest = 0;
   Timer? _suggestTimer;
+
+  /// Asks the mounted SearchScreen to focus its query field (keyboard `/`).
+  void requestSearchFocus() {
+    focusRequest++;
+    notifyListeners();
+  }
 
   List<Dictionary> get filteredDictionaries {
     final selected = app.ui.selectedTags;

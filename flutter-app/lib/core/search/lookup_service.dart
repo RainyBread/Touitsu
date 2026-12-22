@@ -19,7 +19,19 @@ class LookupService {
   final String indexDir;
 
   final LinkedHashMap<String, MdictReader> _readers = LinkedHashMap();
-  static const int _readerCacheSize = 40;
+  static const int _readerCacheFloor = 40;
+  int _readerCacheSize = _readerCacheFloor;
+
+  int get readerCacheCapacity => _readerCacheSize;
+
+  /// Keep the LRU large enough for every enabled dictionary (plus working
+  /// headroom), mirroring the web backend's dynamic reader cache. A fixed 40
+  /// thrashes when the user enables more than 40 dictionaries: each sequential
+  /// lookup evicts readers that are needed again on the very next query.
+  void ensureReaderCacheCapacity(int dictionaryCount) {
+    final wanted = dictionaryCount + 8;
+    if (wanted > _readerCacheSize) _readerCacheSize = wanted;
+  }
 
   Future<LookupResponse> lookup({
     required String query,
@@ -32,8 +44,14 @@ class LookupService {
   }) async {
     final q = query.trim();
     if (q.isEmpty) {
-      return const LookupResponse(query: '', usedQuery: '', results: [], tried: []);
+      return const LookupResponse(
+        query: '',
+        usedQuery: '',
+        results: [],
+        tried: [],
+      );
     }
+    ensureReaderCacheCapacity(dictionaries.length);
     if (trim) {
       final attempts = trimCandidates(q, trimTokens ?? const []);
       LookupResponse? last;
@@ -59,7 +77,8 @@ class LookupService {
           );
         }
       }
-      final fallback = last ??
+      final fallback =
+          last ??
           await _lookupOnce(
             query: q,
             dictionaries: dictionaries,
@@ -95,8 +114,9 @@ class LookupService {
     final errors = <LookupError>[];
     final missing = <MissingIndex>[];
     final tried = <String>[query];
-    final deinflectCandidates =
-        mode == SearchMode.full && useDeinflect ? deinflect(query).skip(1) : const <DeinflectCandidate>[];
+    final deinflectCandidates = mode == SearchMode.full && useDeinflect
+        ? deinflect(query).skip(1)
+        : const <DeinflectCandidate>[];
     for (final dictionary in dictionaries) {
       final indexPath = keyIndexPath(indexDir, dictionary.mdxPath);
       if (!File(indexPath).existsSync()) {
@@ -114,19 +134,19 @@ class LookupService {
                 null,
               )
             : mode == SearchMode.suffix
-                ? await _entriesForKeys(
-                    dictionary,
-                    index,
-                    index.suffixKeys(query, limit: 20),
-                    null,
-                  )
-                : await _exactEntries(
-                    dictionary,
-                    index,
-                    query,
-                    deinflectCandidates,
-                    tried,
-                  );
+            ? await _entriesForKeys(
+                dictionary,
+                index,
+                index.suffixKeys(query, limit: 20),
+                null,
+              )
+            : await _exactEntries(
+                dictionary,
+                index,
+                query,
+                deinflectCandidates,
+                tried,
+              );
         results.addAll(entries);
       } catch (error) {
         errors.add(LookupError(dictionary.id, dictionary.name, '$error'));
@@ -241,7 +261,10 @@ class LookupService {
   ) {
     final trimmed = html.replaceAll('\x00', '').trim();
     if (depth >= 5 || !trimmed.startsWith('@@@LINK=')) return trimmed;
-    final target = trimmed.substring('@@@LINK='.length).replaceAll('\x00', '').trim();
+    final target = trimmed
+        .substring('@@@LINK='.length)
+        .replaceAll('\x00', '')
+        .trim();
     if (target.isEmpty) return trimmed;
     final spans = index.spansForKey(target);
     if (spans.isEmpty) return html;
@@ -276,6 +299,7 @@ class LookupService {
   }) async {
     final q = query.trim();
     if (q.isEmpty) return const [];
+    ensureReaderCacheCapacity(dictionaries.length);
     final qNorm = normKey(q);
     final candidates = deinflect(q).skip(1).toList();
     final merged = <String, _MutableSuggest>{};
@@ -286,13 +310,7 @@ class LookupService {
       try {
         index = KeyIndexReader.open(indexPath);
         for (final key in index.exactKeys(q, limit: 8)) {
-          _mergeSuggest(
-            merged,
-            key,
-            SuggestKind.exact,
-            const [],
-            dictionary,
-          );
+          _mergeSuggest(merged, key, SuggestKind.exact, const [], dictionary);
         }
         for (final key in index.readingMatches(qNorm)) {
           _mergeSuggest(merged, key, SuggestKind.reading, const [], dictionary);
@@ -385,6 +403,7 @@ class LookupService {
     if (q.isEmpty) {
       return const PeekResult(query: '', found: false, results: []);
     }
+    ensureReaderCacheCapacity(dictionaries.length);
     final qNorm = normKey(q);
     final results = <PeekEntry>[];
     for (final dictionary in dictionaries) {
@@ -437,7 +456,10 @@ class LookupService {
     );
   }
 
-  PeekEntry _pickDefault(List<Dictionary> dictionaries, List<PeekEntry> results) {
+  PeekEntry _pickDefault(
+    List<Dictionary> dictionaries,
+    List<PeekEntry> results,
+  ) {
     final priorityById = {
       for (final dictionary in dictionaries) dictionary.id: dictionary.priority,
     };
@@ -499,12 +521,12 @@ class _MutableSuggest {
   final Set<String> dictIds;
 
   SuggestItem freeze() => SuggestItem(
-        key: key,
-        kind: kind,
-        trace: trace,
-        dictName: dictName,
-        dictId: dictId,
-        priority: priority,
-        dictCount: dictIds.length,
-      );
+    key: key,
+    kind: kind,
+    trace: trace,
+    dictName: dictName,
+    dictId: dictId,
+    priority: priority,
+    dictCount: dictIds.length,
+  );
 }

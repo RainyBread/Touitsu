@@ -19,6 +19,7 @@
     reuseLookupTab: document.getElementById("opt-reuse"),
   };
   const pitchModeSelect = document.getElementById("opt-pitch-mode");
+  const overlayThemeSelect = document.getElementById("opt-overlay-theme");
 
   let settings = S.normalizeSettings(S.DEFAULTS);
 
@@ -46,6 +47,12 @@
     if (pitchModeSelect) {
       pitchModeSelect.value = settings.pitchMode === "lemma" ? "lemma" : "inflected";
     }
+    if (overlayThemeSelect) {
+      overlayThemeSelect.value =
+        settings.overlayTheme === "light" || settings.overlayTheme === "dark"
+          ? settings.overlayTheme
+          : "system";
+    }
   }
 
   function showStatus(kind, text) {
@@ -72,6 +79,11 @@
       pitchMode: pitchModeSelect && pitchModeSelect.value === "lemma"
         ? "lemma"
         : "inflected",
+      overlayTheme:
+        overlayThemeSelect &&
+        (overlayThemeSelect.value === "light" || overlayThemeSelect.value === "dark")
+          ? overlayThemeSelect.value
+          : "system",
     };
     Object.keys(toggles).forEach(function (key) {
       next[key] = !!toggles[key].checked;

@@ -221,6 +221,9 @@ class _ClusterView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = Theme.of(context).brightness == Brightness.dark
+        ? TouitsuPalette.dark
+        : TouitsuPalette.light;
     final clusters = <String, List<LookupEntry>>{};
     for (final entry in response.results) {
       (clusters[entry.key] ??= <LookupEntry>[]).add(entry);
@@ -242,8 +245,14 @@ class _ClusterView extends StatelessWidget {
             for (final cluster in clusters.entries)
               KeyedSubtree(
                 key: clusterKeys.putIfAbsent(cluster.key, GlobalKey.new),
-                child: Padding(
-                  padding: const EdgeInsets.only(bottom: 18),
+                child: Container(
+                  margin: const EdgeInsets.only(bottom: 18),
+                  padding: const EdgeInsets.only(left: 12),
+                  decoration: BoxDecoration(
+                    border: Border(
+                      left: BorderSide(color: palette.brand, width: 3),
+                    ),
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -589,7 +598,15 @@ class _ClusterHead extends StatelessWidget {
       children: [
         Text(
           word,
-          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+          style: const TextStyle(
+            fontSize: 22,
+            fontWeight: FontWeight.w600,
+            fontFamilyFallback: [
+              'Hiragino Mincho ProN',
+              'Yu Mincho',
+              'Noto Serif JP',
+            ],
+          ),
         ),
         const SizedBox(width: 10),
         Container(

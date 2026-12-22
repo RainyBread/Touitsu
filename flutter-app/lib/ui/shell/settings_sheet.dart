@@ -19,6 +19,24 @@ class _SettingsSheetState extends State<SettingsSheet> {
   bool _access = false;
   bool _busy = false;
   String? _message;
+  final GlobalKey _appearanceKey = GlobalKey();
+  final GlobalKey _searchKey = GlobalKey();
+  final GlobalKey _unidicKey = GlobalKey();
+  final GlobalKey _dataKey = GlobalKey();
+
+  void _jumpTo(GlobalKey key) {
+    final target = key.currentContext;
+    if (target == null) return;
+    Scrollable.ensureVisible(
+      target,
+      duration: const Duration(milliseconds: 180),
+      alignment: 0.04,
+    );
+  }
+
+  Widget _anchored(GlobalKey key, String title, TouitsuPalette palette) {
+    return KeyedSubtree(key: key, child: _sectionTitle(title, palette));
+  }
 
   @override
   void initState() {
@@ -64,13 +82,39 @@ class _SettingsSheetState extends State<SettingsSheet> {
               ),
             ),
             Divider(height: 1, color: palette.border),
+            SizedBox(
+              height: 40,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                children: [
+                  TextButton(
+                    onPressed: () => _jumpTo(_appearanceKey),
+                    child: const Text('外观'),
+                  ),
+                  TextButton(
+                    onPressed: () => _jumpTo(_searchKey),
+                    child: const Text('搜索'),
+                  ),
+                  TextButton(
+                    onPressed: () => _jumpTo(_unidicKey),
+                    child: const Text('UniDic'),
+                  ),
+                  TextButton(
+                    onPressed: () => _jumpTo(_dataKey),
+                    child: const Text('数据维护'),
+                  ),
+                ],
+              ),
+            ),
+            Divider(height: 1, color: palette.border),
             Expanded(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _sectionTitle('外观', palette),
+                    _anchored(_appearanceKey, '外观', palette),
                     SegmentedButton<String>(
                       segments: const [
                         ButtonSegment(value: 'system', label: Text('跟随系统')),
@@ -83,7 +127,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
                       },
                     ),
                     const SizedBox(height: 16),
-                    _sectionTitle('搜索', palette),
+                    _anchored(_searchKey, '搜索', palette),
                     SwitchListTile(
                       dense: true,
                       contentPadding: EdgeInsets.zero,
@@ -155,7 +199,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
                       },
                     ),
                     const SizedBox(height: 8),
-                    _sectionTitle('UniDic（读音/音调可选）', palette),
+                    _anchored(_unidicKey, 'UniDic（读音/音调可选）', palette),
                     Text(
                       app.config.unidicPath.isEmpty
                           ? '尚未选择 UniDic（需要含 sys.dic 与 dicrc 的编译版目录）'
@@ -263,7 +307,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
                       ],
                     ),
                     const SizedBox(height: 8),
-                    _sectionTitle('数据维护', palette),
+                    _anchored(_dataKey, '数据维护', palette),
                     Wrap(
                       spacing: 8,
                       runSpacing: 8,

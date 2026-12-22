@@ -164,6 +164,7 @@
     bubbleEl = make("button", "sel-bubble");
     bubbleEl.type = "button";
     pop.append(peekEl, readingEl, bubbleEl);
+    applyOverlayTheme();
     toastEl = make("div", "sel-toast hidden");
     toastEl.setAttribute("role", "status");
     toastEl.setAttribute("aria-live", "polite");
@@ -189,6 +190,19 @@
       hideBubble();
       openLookup(word, true);
     });
+  }
+
+  function applyOverlayTheme() {
+    if (!pop) return;
+    var theme =
+      settings && typeof settings.overlayTheme === "string"
+        ? settings.overlayTheme
+        : "system";
+    if (theme === "light" || theme === "dark") {
+      pop.dataset.theme = theme;
+    } else {
+      delete pop.dataset.theme;
+    }
   }
 
   function ensureOverlay() {
@@ -311,9 +325,24 @@
 
   function position() {
     if (!pop || !selRect || pop.classList.contains("hidden")) return;
+    if (peekEl) peekEl.style.maxHeight = "";
     var size = { width: pop.offsetWidth, height: pop.offsetHeight };
     var viewport = { width: window.innerWidth, height: window.innerHeight };
     var next = Position.computePosition(selRect, size, viewport, 8);
+    if (
+      next.maxHeight != null &&
+      peekEl &&
+      !peekEl.classList.contains("hidden")
+    ) {
+      // Cap only the Peek body so the capsule/bubble stay visible while the
+      // preview scrolls; this keeps the whole stack clear of the selection.
+      var peekH = peekEl.offsetHeight;
+      var otherH = Math.max(0, size.height - peekH);
+      var peekCap = Math.max(48, Math.floor(next.maxHeight - otherH));
+      peekEl.style.maxHeight = peekCap + "px";
+      size = { width: pop.offsetWidth, height: pop.offsetHeight };
+      next = Position.computePosition(selRect, size, viewport, 8);
+    }
     pop.style.left = next.left + "px";
     pop.style.top = next.top + "px";
   }
@@ -621,6 +650,7 @@
   function loadReading(text) {
     if (!readingEl) return;
     lastMorphemes = null;
+    if (bubbleEl) bubbleEl.removeAttribute("title");
     var seq = readSeq;
     var requestId = nextRequestId();
     activePitchId = requestId;
@@ -635,9 +665,19 @@
     ).then(function (response) {
       if (seq !== readSeq) return;
       activePitchId = null;
-      if (!response || !response.ok) return;
+      if (!response || !response.ok) {
+        if (bubbleEl) {
+          bubbleEl.title =
+            (response && response.error && response.error.message) ||
+            "音调不可用：本地服务未连接或 UniDic 未配置";
+        }
+        return;
+      }
       var data = response.data;
       if (!data || !Array.isArray(data.morphemes) || !data.morphemes.length) {
+        if (bubbleEl) {
+          bubbleEl.title = "音调不可用：请确认已安装并配置 UniDic";
+        }
         return;
       }
       if (buildReading(data.morphemes)) schedulePosition();
@@ -916,8 +956,12 @@
         };
         if (!response || !response.ok) {
           base.error =
-            (response && response.error && response.error.message) ||
-            "无法连接本地词典服务";
+            response &&
+            response.error &&
+            response.error.code === P.ERRORS.TIMEOUT
+              ? "预览加载超时：本地词典可能仍在建立索引或刚载入，请稍后重试。"
+              : (response && response.error && response.error.message) ||
+                "无法连接本地词典服务";
           base.data = null;
           base.results = [];
           base.selectedId = null;
@@ -966,6 +1010,7 @@
     selRect = rect || selectionRect(window.getSelection ? window.getSelection() : null);
     bubbleText = text;
     bubbleEl.textContent = "查 「" + text.slice(0, 12) + "」";
+    bubbleEl.removeAttribute("title");
     clearReading();
     bubbleEl.classList.remove("hidden");
     pop.classList.remove("hidden");
@@ -1038,6 +1083,7 @@
       if (area !== "local" || !changes[S.STORAGE_KEY]) return;
       var previous = settings;
       settings = S.normalizeSettings(changes[S.STORAGE_KEY].newValue);
+      applyOverlayTheme();
       var modeChanged = previous.pitchMode !== settings.pitchMode;
       var originChanged = previous.serverOrigin !== settings.serverOrigin;
       if (!settings.selectionEnabled) {
@@ -1079,6 +1125,7 @@
   S.load().then(function (loaded) {
     var previousMode = settings.pitchMode;
     settings = loaded;
+    applyOverlayTheme();
     if (!settings.selectionEnabled) {
       hideBubble();
       return;

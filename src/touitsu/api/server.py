@@ -379,12 +379,17 @@ def create_app(
     catalog.scan_catalog(source_dirs, catalog_db)
 
     def warm_readers():
-        for d in catalog.list_dictionaries(catalog_db):
-            if d["enabled"]:
-                try:
-                    lookup.get_reader(d["mdx_path"])
-                except Exception:
-                    pass
+        dictionaries = catalog.list_dictionaries(catalog_db)
+        enabled = [d for d in dictionaries if d["enabled"]]
+        # Size the LRU before warming: a 40-slot cache with >40 enabled
+        # dictionaries evicts the readers it is about to warm, causing every
+        # later lookup to rebuild all LazyMDict key lists (tens of seconds).
+        lookup.ensure_reader_cache_capacity(len(enabled))
+        for d in enabled:
+            try:
+                lookup.get_reader(d["mdx_path"])
+            except Exception:
+                pass
 
     threading.Thread(target=warm_readers, daemon=True).start()
 
@@ -544,7 +549,12 @@ def create_app(
         return {"token": app.state.pairing_token}
 
     def get_dicts() -> list[dict]:
-        return catalog.list_dictionaries(catalog_db)
+        dictionaries = catalog.list_dictionaries(catalog_db)
+        # Dictionaries can be enabled after startup; let the reader cache
+        # follow the active set so it never falls back into LRU thrashing.
+        enabled_count = sum(1 for d in dictionaries if d.get("enabled"))
+        lookup.ensure_reader_cache_capacity(enabled_count)
+        return dictionaries
 
     def find_dict(dict_id: str) -> dict:
         for d in get_dicts():

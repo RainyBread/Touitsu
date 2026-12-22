@@ -179,8 +179,8 @@ class _MoraCell extends StatelessWidget {
       constraints: const BoxConstraints(minWidth: 26),
       height: 26,
       decoration: BoxDecoration(
-        color: palette.surface,
-        border: Border.all(color: palette.border),
+        color: high ? palette.surface : palette.subtle,
+        border: Border.all(color: high ? palette.borderStrong : palette.border),
         borderRadius: BorderRadius.circular(4),
       ),
       child: Stack(
@@ -194,7 +194,7 @@ class _MoraCell extends StatelessWidget {
               child: Container(
                 height: 2,
                 decoration: BoxDecoration(
-                  color: TouitsuTokens.brand,
+                  color: palette.brand,
                   borderRadius: const BorderRadius.vertical(
                     top: Radius.circular(4),
                   ),
@@ -209,7 +209,7 @@ class _MoraCell extends StatelessWidget {
               child: Container(
                 width: 2,
                 decoration: BoxDecoration(
-                  color: TouitsuTokens.danger,
+                  color: palette.accentPitch,
                   borderRadius: const BorderRadius.horizontal(
                     right: Radius.circular(4),
                   ),

@@ -34,7 +34,7 @@
 
   var TIMEOUTS = {
     pitch: 15000,
-    peek: 10000,
+    peek: 12000,
     health: 2500,
     pitchProbe: 8000,
     lookupHealth: 1200,

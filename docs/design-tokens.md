@@ -12,6 +12,8 @@
 
 落地文件：`web/tokens.css`（CSS 变量）；`web/style.css` 仅引用 `var(--…)`（零硬编码 hex）。
 
+三端同步：Flutter 客户端在 [flutter-app/lib/ui/theme/tokens.dart](../flutter-app/lib/ui/theme/tokens.dart) 镜像同一套 `TouitsuPalette`；Edge 扩展通过 [edge-plugin/scripts/sync-vendor.mjs](../edge-plugin/scripts/sync-vendor.mjs) 从 `web/tokens.css` 自动生成 `shared/tokens.css` 与划词浮层样式，禁止各端手写色板。
+
 ## 二、基础 token（Japanese Editorial 现行值）
 
 ### 颜色

@@ -11,6 +11,7 @@ test("defaults favor the full selection experience", () => {
   assert.equal(settings.DEFAULTS.capsuleEnabled, true);
   assert.equal(settings.DEFAULTS.reuseLookupTab, true);
   assert.equal(settings.DEFAULTS.pitchMode, "inflected");
+  assert.equal(settings.DEFAULTS.overlayTheme, "system");
   assert.equal(settings.SCHEMA_VERSION, 1);
 });
 
@@ -20,6 +21,22 @@ test("pitch mode defaults to inflected and validates persisted values", () => {
   assert.equal(
     settings.normalizeSettings({ pitchMode: "garbage" }).pitchMode,
     "inflected"
+  );
+});
+
+test("overlay theme normalizes to system/light/dark", () => {
+  assert.equal(settings.normalizeSettings({}).overlayTheme, "system");
+  assert.equal(
+    settings.normalizeSettings({ overlayTheme: "dark" }).overlayTheme,
+    "dark"
+  );
+  assert.equal(
+    settings.normalizeSettings({ overlayTheme: "light" }).overlayTheme,
+    "light"
+  );
+  assert.equal(
+    settings.normalizeSettings({ overlayTheme: "sepia" }).overlayTheme,
+    "system"
   );
 });
 

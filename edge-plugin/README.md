@@ -54,13 +54,15 @@
 
 ## 设置
 
-扩展弹窗提供三个开关；设置页还可修改本地服务地址并测试连接：
+扩展弹窗提供三个开关；设置页还可修改本地服务地址、默认音调显示模式与浮层外观（跟随系统 / 浅色 / 深色）并测试连接：
 
 | 设置 | 默认 | 说明 |
 |---|---|---|
 | 启用划词浮层 | 开 | 关闭后不监听选区 |
 | 显示音调胶囊与词带 | 开 | 依赖 `/api/pitch` 与 UniDic |
 | 复用同一个查词标签页 | 开 | 关闭后每次新开 |
+| 默认音调显示模式 | 变形 | 展开词带时可随时切换；另可选「原形」 |
+| 划词浮层外观 | 跟随系统 | 可选浅色（和纸）或深色（墨夜），独立于网页底色 |
 | 服务地址 | `http://127.0.0.1:8765` | 仅允许 `127.0.0.1` / `localhost` 的 HTTP 地址 |
 
 「测试连接」会依次探测 `/api/network` 与 `/api/pitch`，可区分「服务未启动」「UniDic 不可用」「重 GET 被 403 拒绝」。
@@ -86,7 +88,7 @@ edge-plugin/
 ├─ content/main.js                选区检测、Shadow DOM 浮层与交互
 ├─ content/overlay.css            选区浮层样式（移植自 web/style.css）
 ├─ content/overlay-styles.js      自动生成：tokens + overlay.css
-├─ shared/                        protocol / settings / urls（UMD，Node 可测）
+├─ shared/                        protocol / settings / urls（UMD，Node 可测）+ tokens.css（自动生成）
 ├─ vendor/                        web/lib/pitch.js、searchstate.js 的生成副本
 ├─ popup/ options/ pages/         弹窗、设置页、离线说明页
 ├─ scripts/sync-vendor.mjs        vendor 与样式同步（--check / --write）

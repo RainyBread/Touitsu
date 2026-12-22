@@ -33,8 +33,27 @@ _SUFFIX_LIKE_SQL = (
 )
 
 _READER_CACHE: OrderedDict[str, LazyMDict] = OrderedDict()
-_READER_CACHE_SIZE = 40
+_READER_CACHE_FLOOR = 40
+_READER_CACHE_SIZE = _READER_CACHE_FLOOR
 _READER_LOCK = threading.Lock()
+
+
+def ensure_reader_cache_capacity(dictionary_count: int, extra: int = 16) -> int:
+    """Grow the reader LRU so a normal scan over all enabled dictionaries
+    keeps every reader resident.
+
+    The old fixed cache of 40 thrashed as soon as more than 40 dictionaries
+    were enabled: each sequential lookup evicted readers needed again on the
+    very next query, rebuilding LazyMDict (full key list) every time. Never
+    shrinks the capacity, so temporarily filtering dictionaries cannot cause
+    immediate re-opens either.
+    """
+    global _READER_CACHE_SIZE
+    wanted = max(_READER_CACHE_FLOOR, int(dictionary_count) + max(0, int(extra)))
+    with _READER_LOCK:
+        if wanted > _READER_CACHE_SIZE:
+            _READER_CACHE_SIZE = wanted
+        return _READER_CACHE_SIZE
 
 
 def get_reader(path: str | Path) -> LazyMDict:

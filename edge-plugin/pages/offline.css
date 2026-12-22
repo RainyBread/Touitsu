@@ -1,26 +1,14 @@
 :root {
   color-scheme: light dark;
-  --brand: #2b59c3;
-  --brand-soft: #edf2fc;
-  --bg: #f9f8f5;
-  --surface: #ffffff;
-  --text: #1c1b19;
-  --text-2: #5a5751;
-  --border: #e6e3dc;
-  --danger: #c43b3b;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --brand: #6b94f2;
-    --brand-soft: #1e2c47;
-    --bg: #141311;
-    --surface: #1c1b18;
-    --text: #edebe6;
-    --text-2: #a6a198;
-    --border: #2c2a25;
-    --danger: #ef6c6c;
-  }
+  /* Aliases mapped onto shared/tokens.css (generated from web/tokens.css). */
+  --brand: var(--border-focus);
+  --brand-soft: var(--bg-selected);
+  --bg: var(--bg-page);
+  --surface: var(--bg-surface);
+  --text: var(--text-primary);
+  --text-2: var(--text-secondary);
+  --border: var(--border-default);
+  --danger: var(--state-danger);
 }
 
 * { box-sizing: border-box; }

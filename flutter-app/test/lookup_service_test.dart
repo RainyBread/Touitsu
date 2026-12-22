@@ -124,4 +124,16 @@ void main() {
       await service.dispose();
     }
   });
+
+  test(
+    'reader cache grows with the enabled dictionary count (no LRU thrash)',
+    () {
+      final service = LookupService(indexDir: temp.path);
+      expect(service.readerCacheCapacity, 40);
+      service.ensureReaderCacheCapacity(52);
+      expect(service.readerCacheCapacity, 60);
+      service.ensureReaderCacheCapacity(5);
+      expect(service.readerCacheCapacity, 60, reason: 'capacity never shrinks');
+    },
+  );
 }

@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Touitsu 划词助手 · 设置</title>
+  <link rel="stylesheet" href="../shared/tokens.css">
   <link rel="stylesheet" href="options.css">
 </head>
 <body>
@@ -70,6 +71,17 @@
         <select id="opt-pitch-mode" aria-label="默认音调显示模式">
           <option value="inflected">变形（推荐）</option>
           <option value="lemma">原形</option>
+        </select>
+      </div>
+      <div class="toggle-row">
+        <span>
+          <strong>划词浮层外观</strong>
+          <small>「跟随系统」在深色网页上也能自然融入；深浅网页可单独指定。</small>
+        </span>
+        <select id="opt-overlay-theme" aria-label="划词浮层外观">
+          <option value="system">跟随系统</option>
+          <option value="light">浅色（和纸）</option>
+          <option value="dark">深色（墨夜）</option>
         </select>
       </div>
     </section>

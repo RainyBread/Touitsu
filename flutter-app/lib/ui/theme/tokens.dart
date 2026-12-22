@@ -1,15 +1,15 @@
 import 'package:flutter/material.dart';
 
-/// Design tokens mirrored from web/tokens.css. Components should consume
-/// these roles rather than raw hex values.
+/// Design tokens mirrored from web/tokens.css (Japanese Editorial).
+/// Components should consume these roles rather than raw hex values.
 class TouitsuTokens {
   const TouitsuTokens._();
 
-  static const brand = Color(0xff2f6fed);
-  static const brand50 = Color(0xffeaf1fe);
-  static const danger = Color(0xffd64545);
-  static const success = Color(0xff1f9d55);
-  static const warning = Color(0xffc77700);
+  static const brand = Color(0xff2b59c3);
+  static const brand50 = Color(0xffedf2fc);
+  static const danger = Color(0xffc43b3b);
+  static const success = Color(0xff267a52);
+  static const warning = Color(0xffb86e00);
 
   static const space1 = 4.0;
   static const space2 = 8.0;
@@ -19,81 +19,97 @@ class TouitsuTokens {
   static const space6 = 24.0;
   static const space8 = 32.0;
 
-  static const radiusSm = 4.0;
-  static const radiusMd = 8.0;
-  static const radiusLg = 12.0;
-  static const radiusXl = 16.0;
+  static const radiusSm = 3.0;
+  static const radiusMd = 6.0;
+  static const radiusLg = 8.0;
+  static const radiusXl = 10.0;
   static const radiusFull = 999.0;
 
   static const touch = 44.0;
 
-  static const pitchHit = Color(0xffc62828);
-  static const pitchConnector = Color(0xff777777);
-  static const pitchPunct = Color(0xff666666);
-  static const inflectedBadge = Color(0xffc77700);
+  static const pitchHit = Color(0xffc43b3b);
+  static const pitchConnector = Color(0xff5a5751);
+  static const pitchPunct = Color(0xff8a867e);
+  static const inflectedBadge = Color(0xffb86e00);
 }
 
 class TouitsuPalette {
   const TouitsuPalette({
     required this.page,
     required this.surface,
+    required this.subtle,
     required this.surfaceHover,
     required this.selected,
     required this.textPrimary,
     required this.textSecondary,
     required this.textPlaceholder,
     required this.border,
+    required this.borderStrong,
     required this.brand,
     required this.brandSoft,
     required this.danger,
     required this.success,
     required this.warning,
+    required this.accentPitch,
+    required this.accentInflect,
   });
 
   final Color page;
   final Color surface;
+  final Color subtle;
   final Color surfaceHover;
   final Color selected;
   final Color textPrimary;
   final Color textSecondary;
   final Color textPlaceholder;
   final Color border;
+  final Color borderStrong;
   final Color brand;
   final Color brandSoft;
   final Color danger;
   final Color success;
   final Color warning;
+  final Color accentPitch;
+  final Color accentInflect;
 
   static const light = TouitsuPalette(
-    page: Color(0xfff7f8fa),
+    page: Color(0xfff9f8f5),
     surface: Color(0xffffffff),
-    surfaceHover: Color(0xffeef0f3),
-    selected: Color(0xffeaf1fe),
-    textPrimary: Color(0xff171b20),
-    textSecondary: Color(0xff5c6673),
-    textPlaceholder: Color(0xff9aa3ae),
-    border: Color(0xffdde1e6),
+    subtle: Color(0xfff2f0ea),
+    surfaceHover: Color(0xffeae7df),
+    selected: Color(0xffedf2fc),
+    textPrimary: Color(0xff1c1b19),
+    textSecondary: Color(0xff5a5751),
+    textPlaceholder: Color(0xff8a867e),
+    border: Color(0xffe6e3dc),
+    borderStrong: Color(0xffcfcbc1),
     brand: TouitsuTokens.brand,
     brandSoft: TouitsuTokens.brand50,
     danger: TouitsuTokens.danger,
     success: TouitsuTokens.success,
     warning: TouitsuTokens.warning,
+    accentPitch: Color(0xffc43b3b),
+    accentInflect: Color(0xffb86e00),
   );
 
   static const dark = TouitsuPalette(
-    page: Color(0xff111418),
-    surface: Color(0xff1a1f24),
-    surfaceHover: Color(0xff232a31),
-    selected: Color(0xff1e2a44),
-    textPrimary: Color(0xfff2f4f7),
-    textSecondary: Color(0xffaab2bd),
-    textPlaceholder: Color(0xff6b7480),
-    border: Color(0xff2e353d),
-    brand: Color(0xff5b8cff),
-    brandSoft: Color(0xff1e2a44),
-    danger: Color(0xffe06c6c),
+    page: Color(0xff141311),
+    surface: Color(0xff1c1b18),
+    subtle: Color(0xff24221e),
+    surfaceHover: Color(0xff2d2b26),
+    selected: Color(0xff1e2c47),
+    textPrimary: Color(0xffedebe6),
+    textSecondary: Color(0xffa6a198),
+    textPlaceholder: Color(0xff757068),
+    border: Color(0xff2c2a25),
+    borderStrong: Color(0xff3e3b34),
+    brand: Color(0xff6b94f2),
+    brandSoft: Color(0xff1e2c47),
+    danger: Color(0xffef6c6c),
     success: Color(0xff4cc38a),
-    warning: Color(0xffe0a04d),
+    warning: Color(0xffe5a445),
+    accentPitch: Color(0xffef6c6c),
+    accentInflect: Color(0xffe5a445),
   );
 }
 
